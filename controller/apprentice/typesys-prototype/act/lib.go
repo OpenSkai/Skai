@@ -28,6 +28,9 @@ const (
 // its name. An act frame's program calls exactly Tools; a delegate frame's
 // program calls no tool, and only delegates.
 type Frame struct {
+	Flags            map[string]map[string]string `json:",omitempty"`
+	WorkingDirectory string                       `json:",omitempty"` // Nonempty only in nodes supporting cd.
+
 	Kind  string // "act" (the default) or "delegate"
 	Held  map[int]any
 	Next  int
@@ -106,6 +109,35 @@ func handleArg(fn string, i int, v starlark.Value) (*Handle, error) {
 	return h, nil
 }
 
+// Node drivers receive origins beside argv. Legacy step drivers still
+// receive their original argument list. A join starts at its leftmost part.
+type originCaller interface {
+	ActWithOrigins(step string, argv, origins []string, flagCount int) (map[string]any, error)
+}
+
+func (r *run) call(step string, argv []string, arguments [][]part) (map[string]any, error) {
+	if c, ok := r.caller.(originCaller); ok {
+		var origins []string
+		flagCount := 0
+		for i, parts := range arguments {
+			if owner := parts[0].flagOwner; owner != "" {
+				if owner != argv[0] || i != flagCount {
+					return nil, &Refusal{"flag", fmt.Sprintf("%s: flags must belong to this executable and precede operands", argv[0])}
+				}
+				flagCount++
+			}
+			if base := parts[0].origin; base != "" {
+				if origins == nil {
+					origins = make([]string, len(argv))
+				}
+				origins[i+1] = base
+			}
+		}
+		return c.ActWithOrigins(step, argv, origins, flagCount)
+	}
+	return r.caller.Act(step, argv)
+}
+
 func (r *run) tool(name, addr string) *starlark.Builtin {
 	return starlark.NewBuiltin(name, func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 		if len(kwargs) > 0 {
@@ -125,12 +157,50 @@ func (r *run) tool(name, addr string) *starlark.Builtin {
 			argv = append(argv, text(h.value()))
 		}
 		s := r.step("final: act:", groups)
-		arrival, err := r.caller.Act(s, argv)
+		arrival, err := r.call(s, argv, groups[1:])
 		if err != nil {
 			return nil, err
 		}
 		return r.arrive(s, arrival), nil
 	})
+}
+
+// cd uses the same pause/observe boundary as tool calls. No process changes
+// directory. The node driver validates the target before updating the frame.
+func (r *run) cd(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	if r.calls >= MaxCalls {
+		return nil, &Refusal{"calls", "program call limit reached"}
+	}
+	var path starlark.Value
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0, &path); err != nil {
+		return nil, err
+	}
+	argv := []string{"cd"}
+	var arguments [][]part
+	step := "final: cd"
+	if path != nil {
+		if path == starlark.String("..") {
+			step += " .."
+			argv = append(argv, "..")
+		} else {
+			h, err := handleArg("cd", 0, path)
+			if err != nil {
+				return nil, err
+			}
+			arguments = [][]part{h.parts}
+			step = r.step("final: cd", arguments)
+			argv = append(argv, text(h.value()))
+		}
+	}
+	arrival, err := r.call(step, argv, arguments)
+	if err != nil {
+		return nil, err
+	}
+	result := r.arrive(step, arrival)
+	if arrival["exit"] != 0 {
+		return nil, &Refusal{"directory", text(arrival["stderr"])}
+	}
+	return result, nil
 }
 
 // arrive records a call that ran, and holds what arrived at the next level.
@@ -140,7 +210,7 @@ func (r *run) arrive(s string, arrival map[string]any) *Handle {
 	n := r.f.Next
 	r.f.Held[n] = arrival
 	r.f.Next++
-	return &Handle{[]part{{addr: fmt.Sprintf("$%d", n), v: arrival}}}
+	return heldHandle(n, arrival)
 }
 
 // handles are the members of a list or tuple, each a handle.
@@ -213,9 +283,17 @@ func (r *run) predeclared() starlark.StringDict {
 		d["delegate"] = r.delegate()
 		return d
 	}
+	if r.f.WorkingDirectory != "" {
+		d["cd"] = starlark.NewBuiltin("cd", r.cd)
+	}
 	tools := starlark.StringDict{}
 	for name, addr := range r.f.Tools {
-		tools[name] = r.tool(name, addr)
+		b := r.tool(name, addr)
+		if flags, ok := r.f.Flags[name]; ok {
+			tools[name] = bindFlags(b, flags)
+		} else {
+			tools[name] = b
+		}
 	}
 	d["tools"] = &starlarkstruct.Module{Name: "tools", Members: tools}
 	return d
@@ -228,7 +306,7 @@ func (r *run) names() starlark.StringDict {
 		if !ok {
 			return nil, fmt.Errorf("$%d is not a var this frame holds", n)
 		}
-		return &Handle{[]part{{addr: fmt.Sprintf("$%d", n), v: v}}}, nil
+		return heldHandle(n, v), nil
 	}
 	received, _ := held(1)
 	return starlark.StringDict{
@@ -257,7 +335,7 @@ func (r *run) names() starlark.StringDict {
 			if !wordsIn(text(p.v), w) {
 				return starlark.None, nil
 			}
-			return &Handle{[]part{{addr: p.addr, words: &w, v: w}}}, nil
+			return &Handle{[]part{{addr: p.addr, words: &w, v: w, origin: p.origin}}}, nil
 		}),
 		"done": starlark.NewBuiltin("done", func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 			if len(kwargs) > 0 || len(args)%2 != 1 {
@@ -284,12 +362,25 @@ func (r *run) names() starlark.StringDict {
 	}
 }
 
-var atLine = regexp.MustCompile(`program:(\d+):`)
+var atLine = regexp.MustCompile(`program(?:-\d+)?:(\d+):`)
 
 // Run runs one program against f, calling c for each act. f.Held and
 // f.Next are updated with what arrived.
 func Run(f *Frame, program string, c Caller) *End {
+	return runProgram(f, program, c, nil, nil)
+}
+
+// RunSilent runs a program without letting Starlark print to process stderr.
+func RunSilent(f *Frame, program string, c Caller) *End {
+	return runProgram(f, program, c, func(*starlark.Thread, string) {}, nil)
+}
+
+func runProgram(f *Frame, program string, c Caller, printFn func(*starlark.Thread, string), session *Session) *End {
 	r := &run{f: f, caller: c}
+	if session != nil {
+		session.current = *r
+		r = &session.current
+	}
 	end := func(e *End) *End {
 		e.Steps, e.Calls = r.steps, r.calls
 		return e
@@ -297,9 +388,15 @@ func Run(f *Frame, program string, c Caller) *End {
 	if len(program) > MaxText {
 		return end(&End{Kind: "refused", Refusal: &Refusal{"starlark", fmt.Sprintf("a program is at most %d bytes", MaxText)}})
 	}
-	thread := &starlark.Thread{Name: "act"} // no Load: a program names only what predeclared gives it
+	thread := &starlark.Thread{Name: "act", Print: printFn} // no Load: a program names only what predeclared gives it
 	thread.SetMaxExecutionSteps(MaxSteps)
-	_, err := starlark.ExecFileOptions(&syntax.FileOptions{TopLevelControl: true, GlobalReassign: true, While: true}, thread, "program", program, r.predeclared())
+	opts := &syntax.FileOptions{TopLevelControl: true, GlobalReassign: true, While: true}
+	var err error
+	if session != nil {
+		err = session.eval(opts, thread, program)
+	} else {
+		_, err = starlark.ExecFileOptions(opts, thread, "program", program, r.predeclared())
+	}
 	if err == nil {
 		return end(&End{Kind: "continue"})
 	}
@@ -348,6 +445,10 @@ func Doc(f *Frame) string {
                       then pairs, a part of the goal and its answer
   give_up()           what this frame holds cannot reach the goal
 `)
+	if f.WorkingDirectory != "" && !f.delegates() {
+		b.WriteString("  Results record .cwd at call time and .origin for relative paths. Listing names stay relative to the listed directory after cd. Joined paths use the left handle’s origin. User text uses the current directory.\n")
+		b.WriteString("  cd(h)               enter a directory by path handle, e.g. cd(tools.ls().stdout.lines()[0]) if the first entry is a directory. The granted root is fixed. Relative paths use the current directory. cd(\"..\") moves up. cd() resets to the granted root. Failure stops the program and preserves the previous directory.\n")
+	}
 	if f.delegates() {
 		b.WriteString(`  delegate(g, [t, ...], details=[h, ...])
                       open a child frame with goal g, a part of what this frame holds, and
@@ -357,9 +458,13 @@ func Doc(f *Frame) string {
 This frame delegates: its program calls no tool.
 `)
 	}
+	if len(f.Flags) > 0 {
+		b.WriteString("  Pass flag handles first, then operands. Flags belong to one executable. Never pass a string as a flag.\n")
+	}
 	for _, n := range names {
 		fmt.Fprintf(&b, "  tools.%s(h, ...)%s run %s; returns a handle on what arrived (.exit, .stdout, .stderr, and .argv, the call)\n",
 			n, strings.Repeat(" ", max(1, 9-len(n))), n)
+		flagDocs(&b, n, f.Flags[n])
 	}
 	b.WriteString("Every argument and answer must be a handle. A program that ends without done or give_up hands the next step back to you.\n")
 	return b.String()

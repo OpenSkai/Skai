@@ -1,0 +1,5 @@
+{
+  "goal": "List the experiment directory",
+  "directory": "experiment/77-act-bootloader",
+  "executables": ["ls"]
+}

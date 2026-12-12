@@ -20,9 +20,20 @@ import (
 // A part is one substitution: an address into a held var, and the words
 // matched in it, if any. Its value is what the address holds.
 type part struct {
-	addr  string
-	words *string
-	v     any
+	flagOwner string // only an executable-supplied flag can set this
+	origin    string // directory for relative paths, empty for non-tool inputs
+	addr      string
+	words     *string
+	v         any
+}
+
+// Reconstruct the same origin for a fresh arrival and a later held(n).
+func heldHandle(n int, v any) *Handle {
+	var origin string
+	if record, ok := v.(map[string]any); ok && n != 1 {
+		origin, _ = record["origin"].(string)
+	}
+	return &Handle{[]part{{addr: fmt.Sprintf("$%d", n), v: v, origin: origin}}}
 }
 
 // line is the part's substitution line, at level n.
@@ -124,7 +135,7 @@ func (h *Handle) Attr(name string) (starlark.Value, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s has no field .%s", h, name)
 	}
-	return &Handle{[]part{{addr: p.addr + "." + name, v: v}}}, nil
+	return &Handle{[]part{{addr: p.addr + "." + name, v: v, origin: p.origin}}}, nil
 }
 
 func (h *Handle) AttrNames() []string {
@@ -162,7 +173,7 @@ func items(v any) []any {
 func item(p part, i, j int) *Handle {
 	all := items(p.v)
 	if j == i+1 {
-		return &Handle{[]part{{addr: fmt.Sprintf("%s[%d]", p.addr, i+1), v: all[i]}}}
+		return &Handle{[]part{{addr: fmt.Sprintf("%s[%d]", p.addr, i+1), v: all[i], origin: p.origin}}}
 	}
 	run := all[i:j]
 	var v any = run
@@ -173,7 +184,7 @@ func item(p part, i, j int) *Handle {
 		}
 		v = strings.Join(s, "\n")
 	}
-	return &Handle{[]part{{addr: fmt.Sprintf("%s[%d:%d]", p.addr, i+1, j), v: v}}}
+	return &Handle{[]part{{addr: fmt.Sprintf("%s[%d:%d]", p.addr, i+1, j), v: v, origin: p.origin}}}
 }
 
 func (h *Handle) Len() int {
@@ -226,6 +237,9 @@ func (h *Handle) Binary(op syntax.Token, y starlark.Value, side starlark.Side) (
 	o, ok := y.(*Handle)
 	if !ok {
 		return nil, fmt.Errorf("literal: %s cannot be joined to a handle; derive it from what the frame holds", y.Type())
+	}
+	if h.parts[0].flagOwner != "" || o.parts[0].flagOwner != "" {
+		return nil, &Refusal{"flag", "a flag cannot be joined to a path"}
 	}
 	if side == starlark.Left {
 		return &Handle{append(append([]part{}, h.parts...), o.parts...)}, nil

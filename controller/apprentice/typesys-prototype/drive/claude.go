@@ -106,6 +106,10 @@ func System(k model.Kind) string {
 // arguments are the provider's: print mode, the user's login and settings,
 // and nothing of Claude Code's own.
 func (m *ClaudeModel) arguments(system, session, prompt string) []string {
+	return append(m.sessionArgs(system, session), "--", prompt)
+}
+
+func (m *ClaudeModel) sessionArgs(system, session string) []string {
 	args := []string{"-p", "--output-format", "json", "--model", m.Model, "--tools", "", "--disable-slash-commands",
 		"--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "user",
 		"--settings", `{"disableAllHooks":true,"switchModelsOnFlag":false}`, "--system-prompt", system}
@@ -115,7 +119,7 @@ func (m *ClaudeModel) arguments(system, session, prompt string) []string {
 	if session != "" {
 		args = append(args, "--resume", session)
 	}
-	return append(args, "--", prompt)
+	return args
 }
 
 // environment refuses inherited API and provider credentials: the CLI uses

@@ -1,0 +1,78 @@
+import SwiftUI
+
+// The helper owns the journal. The picker reads only the node header.
+// Reopening a conversation asks the helper to replay and validate it.
+struct SavedThink: Identifiable {
+  struct Header: Decodable {
+    struct Node: Decodable {
+      var goal: String
+      var directory: String
+      var executables: [String]
+    }
+    let node: Node
+    enum CodingKeys: String, CodingKey { case node = "Node" }
+  }
+  let id: String
+  let node: Header.Node
+  let date: Date
+  static var root: URL {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("Skyra Studio/Think")
+  }
+  static func all() -> [SavedThink] {
+    let entries =
+      (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil))
+      ?? []
+    return entries.compactMap { dir -> SavedThink? in
+      let file = dir.appendingPathComponent("history.json")
+      guard UUID(uuidString: dir.lastPathComponent) != nil,
+        let data = try? Data(contentsOf: file, options: .mappedIfSafe),
+        let header = try? JSONDecoder().decode(Header.self, from: data),
+        let date = try? file.resourceValues(forKeys: [.contentModificationDateKey])
+          .contentModificationDate
+      else { return nil }
+      return SavedThink(id: dir.lastPathComponent, node: header.node, date: date)
+    }.sorted { $0.date > $1.date }
+  }
+}
+
+struct HistoryPicker: View {
+  @ObservedObject var s: Session
+  @Environment(\.dismiss) var dismiss
+  @State private var items: [SavedThink] = []
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("Think history").font(.title2.bold())
+      Text(
+        "Reopen a conversation with its saved folder and read-only tools. Replay runs locally. Claude receives context when you send your next message."
+      ).foregroundStyle(.secondary)
+      List(items) { item in
+        Button {
+          dismiss()
+          s.restore(item)
+        } label: {
+          VStack(alignment: .leading, spacing: 5) {
+            HStack {
+              Text(item.node.goal).lineLimit(1).font(.headline)
+              Spacer()
+              Text(item.date.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(
+                .secondary)
+            }
+            Text(item.node.directory).lineLimit(1).truncationMode(.middle)
+            Text(item.node.executables.joined(separator: "  ")).font(.caption.monospaced())
+              .foregroundStyle(Color.ice)
+          }.padding(.vertical, 6).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+      }.overlay {
+        if items.isEmpty { Text("No completed conversations yet").foregroundStyle(.secondary) }
+      }
+      HStack {
+        Button("Show in Finder") {
+          NSWorkspace.shared.open(SavedThink.root)
+        }.disabled(items.isEmpty)
+        Spacer()
+        Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+      }.buttonStyle(.bordered)
+    }.padding(24).frame(width: 560, height: 400).onAppear { items = SavedThink.all() }
+  }
+}

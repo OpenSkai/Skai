@@ -1,0 +1,29 @@
+#!/bin/bash
+set -eu
+if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app ]; then export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer; fi
+cd "$(dirname "$0")"
+base="$PWD/../build"
+app="$base/Skyra Studio.app/Contents"
+mkdir -p "$app/MacOS" "$app/Resources"
+(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/skyra-node" ./experiment/studio)
+swift build -c release
+cp .build/release/Studio "$app/MacOS/Studio"
+cp -R Sample "$app/Resources/"
+swift ../desktop/Icon/make-icon.swift "$base/Studio.iconset"
+iconutil -c icns "$base/Studio.iconset" -o "$app/Resources/Studio.icns"
+cat > "$app/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Skyra Studio</string>
+<key>CFBundleIdentifier</key><string>local.skyra.studio</string>
+<key>CFBundleExecutable</key><string>Studio</string>
+<key>CFBundleIconFile</key><string>Studio</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+codesign --force --deep --sign - "$base/Skyra Studio.app"
+clang -Os launcher.c -o "$base/skyra-studio"
