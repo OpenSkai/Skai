@@ -16,9 +16,13 @@ enum Mode: String, CaseIterable {
 struct Event: Codable, Identifiable {
   var kind: String
   var text: String
+  var proposal: TreeCommit?
+  var decision: TreeDecision?
+  var delivered: [String]?
   var context: ContextUpdate?
   var citations: [Citation] = []
   var proposals: [IntentProposal] = []
+  var reconstructions: [ThinkValue] = []
   var artifact: ThinkValue?
   var contextRef: ThinkValue?
   var type: String?
@@ -36,7 +40,7 @@ struct Event: Codable, Identifiable {
   var origin: String?
   var id = UUID()
   enum CodingKeys: String, CodingKey {
-    case version, build, previous
+    case version, build, previous, proposal, decision, delivered
     case protocolVersion = "protocol"
     case kind, text, context, exit, output, cwd, origin, type, turn, seq, ts, ref, dropped
   }
@@ -98,7 +102,7 @@ final class Channel {
     process.executableURL = Bundle.main.executableURL!.deletingLastPathComponent()
       .appendingPathComponent(owner == .think ? "skyra-supervisor" : "skyra-node")
     var env = ProcessInfo.processInfo.environment
-    env["PATH"] = NSHomeDirectory() + "/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+    env["PATH"] = NSHomeDirectory() + "/.local/bin:/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
     process.environment = env.merging(environment) { _, new in new }
     process.standardInput = input
     process.standardOutput = output
@@ -156,6 +160,7 @@ final class Channel {
   static let writers = catalog.filter { $0.mutates == true }.map(\.name)
   var canWrite: Bool { !humanGrants.isDisjoint(with: Self.writers) }
   @Published var mode = Mode.think
+  @Published var nativeGo = false
   @Published var inspection = ThinkContext()
   var dragged: (URL, ThinkValue)?
   @Published var editing = false
@@ -198,6 +203,11 @@ final class Channel {
   @Published var draft = ""
   @Published var goal = Recipe.all[0].name
   @Published var source = Recipe.all[0].source
+  @Published var reviewing: TreeCommit?
+  @Published var decisions: [String: TreeDecision] = [:]
+  @Published var deciding = Set<String>()
+  @Published var reviewErrors: [String: String] = [:]
+  var showingDetails: Bool { reviewing != nil || inspection.showing }
   @Published var chat: [Event] = []
   @Published var results: [Event] = []
   @Published var running: Mode?
@@ -225,6 +235,32 @@ final class Channel {
 
   @Published private(set) var saved: SavedThink?
   @Published private(set) var restoring = false
+  @Published private var delivered: Set<String>?
+  private var queuedAcceptances = Set<String>()
+  var outstandingAcceptance: String? {
+    guard let delivered, channels[.think] != nil else { return nil }
+    return decisions.values.first { $0.status == "accepted" && !delivered.contains($0.id) }?.id
+  }
+
+  func accepted(_ id: String) {
+    queuedAcceptances.insert(id)
+    wakeIfNeeded()
+  }
+
+  private func wakeIfNeeded() {
+    guard !busy, let delivered, let channel = channels[.think] else { return }
+    queuedAcceptances.subtract(delivered)
+    guard let id = queuedAcceptances.first else { return }
+    queuedAcceptances.removeAll()
+    running = .think
+    do {
+      try channel.send(["protocol": ThinkRuntime.wireVersion, "op": "turn", "wake": id, "nativeGo": nativeGo])
+    } catch {
+      append(Event(kind: "error", text: error.localizedDescription))
+      disconnect(.think)
+    }
+  }
+
   private var sessionID = UUID().uuidString
   var helperEnvironment: [String: String] = [:]
   private var channels: [Mode: Channel] = [:]
@@ -257,6 +293,8 @@ final class Channel {
     channels.removeValue(forKey: owner)?.stop()
     if owner == .think {
       runtime = nil
+      queuedAcceptances.removeAll()
+      delivered = nil
       switching = false
     }
     if running == owner {
@@ -265,10 +303,16 @@ final class Channel {
     }
   }
   func clear() {
+    nativeGo = false
     runtime = nil
     switching = false
     switchError = nil
     proposals = [:]
+    reviewing = nil
+    delivered = nil
+    queuedAcceptances.removeAll()
+    decisions = [:]
+    reviewErrors = [:]
     reviewNode = nil
     nextFocus = nil
     restoring = false
@@ -291,6 +335,7 @@ final class Channel {
       return
     }
     var event = incoming
+    if let decision = event.decision { decisions[decision.id] = decision }
     if let update = incoming.context {
       for value in update.held ?? [] where value.kind == "intent_proposal" {
         if var proposal = try? JSONDecoder().decode(
@@ -302,8 +347,9 @@ final class Channel {
             UserDefaults.standard.bool(forKey: reviewKey(proposal)) ? nil : proposal
         }
       }
+      event.reconstructions = (update.held ?? []).filter { $0.kind == "reconstruction" }
       inspection.apply(update, to: &event)
-      if !restoring, !inspection.showing, let value = event.artifact, value.name == "tree" {
+      if !restoring, !showingDetails, let value = event.artifact, value.name == "tree" {
         withAnimation(.easeInOut(duration: 0.22)) {
           inspection.focus(value, pin: true, follow: true)
         }
@@ -366,6 +412,7 @@ final class Channel {
     do {
       var payload: [String: Any] = ["text": body]
       if owner == .think {
+        payload["nativeGo"] = nativeGo
         payload["protocol"] = ThinkRuntime.wireVersion
         payload["op"] = channels[owner] == nil ? "open" : "turn"
       }
@@ -406,6 +453,7 @@ final class Channel {
               self.runtime = runtime
               self.switching = false
               if event.kind == "switch_failed" { self.switchError = event.text }
+              self.wakeIfNeeded()
               return
             }
             if self.switching && (event.kind == "closed" || event.kind == "error") {
@@ -420,10 +468,14 @@ final class Channel {
             return
           }
           guard self.running == owner else { return }
+          if event.kind == "ready" || (event.kind == "reply" && !self.restoring) {
+            self.delivered = event.delivered.map { Set($0) }
+          }
           if event.kind == "ready" {
             self.restoring = false
             if body.isEmpty {
               self.running = nil
+              self.wakeIfNeeded()
             } else {
               self.chat.append(Event(kind: "user", text: body))
               if self.draft == body { self.draft = "" }
@@ -448,6 +500,7 @@ final class Channel {
           case "error", "end": self.disconnect(owner)
           default: break
           }
+          self.wakeIfNeeded()
         }
       }
       if owner == .think && !restoring, let nextFocus { payload["focus"] = nextFocus }

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	writes "skyra/typesys-prototype/experiment/85-first-writes"
+	"skyra/typesys-prototype/experiment/manual"
 	"skyra/typesys-prototype/experiment/node"
 	"skyra/typesys-prototype/experiment/readonly/spec"
 )
@@ -67,16 +68,19 @@ func ParseAllow(arg string) (Human, error) {
 }
 
 type Entry struct {
-	Mutates bool              `json:"mutates,omitempty"`
-	Name    string            `json:"name"`
-	Flags   map[string]string `json:"flags,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Scope       string            `json:"scope,omitempty"`
+	Mutates     bool              `json:"mutates,omitempty"`
+	Name        string            `json:"name"`
+	Flags       map[string]string `json:"flags,omitempty"`
 }
 
 func (h Human) List() string {
 	entries := make([]Entry, 0, len(h.names))
 	for _, name := range h.names {
 		cmd, _ := spec.Lookup(name)
-		entries = append(entries, Entry{Name: name, Flags: cmd.Flags, Mutates: writes.IsWrite(name)})
+		doc, _ := manual.Lookup(name)
+		entries = append(entries, Entry{Name: name, Description: doc.Description, Flags: cmd.Flags, Mutates: writes.IsWrite(name)})
 	}
 	data, _ := json.MarshalIndent(entries, "", "  ")
 	return string(data) + "\n"

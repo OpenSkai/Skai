@@ -15,19 +15,29 @@ import (
 	thinktree "skyra/typesys-prototype/experiment/83-think-tree"
 	humanthink "skyra/typesys-prototype/experiment/84-human-capabilities"
 	firstwrites "skyra/typesys-prototype/experiment/85-first-writes/think"
+	project "skyra/typesys-prototype/experiment/86-living-tree"
 	selective "skyra/typesys-prototype/experiment/88-selective-context"
 	repl "skyra/typesys-prototype/experiment/89-repl-ergonomics"
+	review "skyra/typesys-prototype/experiment/90-intent-review"
 	"skyra/typesys-prototype/experiment/91-runtime-supervisor/protocol"
+	conversion "skyra/typesys-prototype/experiment/93-conversion"
+	commits "skyra/typesys-prototype/experiment/94-tree-commits"
+	conversation "skyra/typesys-prototype/experiment/95-conversation"
+	rebuild "skyra/typesys-prototype/experiment/96-think-reconstruction"
 	"skyra/typesys-prototype/experiment/capabilities"
 	"skyra/typesys-prototype/experiment/node"
 )
 
-type exchange struct{ Delta, Response string }
+type exchange struct {
+	Delta, Response string
+	Decisions       []project.Decision `json:",omitempty"`
+}
 type call struct {
 	Request node.Exec
 	Result  node.Observation
 }
 type turnRecord struct {
+	Wake           string `json:",omitempty"`
 	RuntimeVersion string `json:",omitempty"`
 	Focus          string `json:",omitempty"`
 	context        *refs.Context
@@ -142,6 +152,31 @@ func (h *history) replay(core *images.Runtime, legacy bool) error {
 	}
 	archived[prior.ImageSHA256()] = prior
 	prior, err = repl.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = review.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = conversion.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = commits.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = conversation.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = rebuild.Boot(h.Node, human)
 	if err != nil {
 		return err
 	}

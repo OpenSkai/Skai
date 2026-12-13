@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"skyra/typesys-prototype/act"
+	"skyra/typesys-prototype/experiment/manual"
 	"skyra/typesys-prototype/experiment/readonly/spec"
 )
 
@@ -76,7 +77,19 @@ func (c caller) Act(step string, argv []string) (map[string]any, error) {
 
 func (c caller) ActWithOrigins(_ string, argv, origins []string, flagCount int) (map[string]any, error) {
 	cwd := c.frame.WorkingDirectory
-	o := c.observe(Exec{FlagCount: flagCount, Directory: cwd, Argv: slices.Clone(argv), Origins: origins})
+	var o Observation
+	if len(argv) == 2 && argv[0] == "help" && c.frame.Selection == nil {
+		if _, ok := c.frame.Tools[argv[1]]; !ok {
+			return nil, fmt.Errorf("unbound executable")
+		}
+		doc, err := manual.Help(argv[1])
+		if err != nil {
+			return nil, err
+		}
+		o.Stdout = doc
+	} else {
+		o = c.observe(Exec{FlagCount: flagCount, Directory: cwd, Argv: slices.Clone(argv), Origins: origins})
+	}
 	if o.Origin == "" {
 		o.Origin = cwd
 	}

@@ -14,10 +14,19 @@ import (
 type executable struct {
 	*starlark.Builtin
 	flags *starlarkstruct.Module
+	help  *starlark.Builtin
 }
 
-func (e *executable) AttrNames() []string { return []string{"flags"} }
+func (e *executable) AttrNames() []string {
+	if e.help != nil {
+		return []string{"flags", "help"}
+	}
+	return []string{"flags"}
+}
 func (e *executable) Attr(name string) (starlark.Value, error) {
+	if name == "help" && e.help != nil {
+		return e.help, nil
+	}
 	if name == "flags" {
 		return e.flags, nil
 	}
@@ -30,7 +39,7 @@ func bindFlags(b *starlark.Builtin, flags map[string]string) *executable {
 	for k := range flags {
 		members[k] = &Handle{[]part{{addr: ns + "." + k, flagOwner: b.Name(), v: "-" + k}}}
 	}
-	return &executable{b, &starlarkstruct.Module{Name: ns, Members: members}}
+	return &executable{Builtin: b, flags: &starlarkstruct.Module{Name: ns, Members: members}}
 }
 
 func flagDocs(b *strings.Builder, name string, flags map[string]string) {

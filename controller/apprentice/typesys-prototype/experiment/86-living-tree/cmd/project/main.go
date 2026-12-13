@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	project "skyra/typesys-prototype/experiment/86-living-tree"
 	reconstruct "skyra/typesys-prototype/experiment/92-reconstruction"
@@ -13,7 +14,7 @@ import (
 
 func run() error {
 	if len(os.Args) < 3 {
-		return fmt.Errorf("usage: skyra-project scan|import|show|save|intent|source|reconstruct|verify|build|apply DIRECTORY [REVISION]")
+		return fmt.Errorf("usage: skyra-project scan|import|show|save|intent|decide|source|candidates|reconstruct|verify|build|apply DIRECTORY [REVISION]")
 	}
 	path, err := filepath.Abs(os.Args[2])
 	if err != nil {
@@ -36,6 +37,30 @@ func run() error {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(result)
+	case "candidates":
+		s, err = project.Scan(root)
+		if err != nil {
+			return err
+		}
+		ids := []string{}
+		blocked := map[string]string{}
+		for id := range s.Project.Nodes {
+			n := s.Project.Nodes[id]
+			if n.Kind != "function" && n.Kind != "method" {
+				continue
+			}
+			if reason := reconstruct.IneligibleReason(root, &s, id); reason == "" {
+				ids = append(ids, id)
+			} else {
+				blocked[id] = reason
+			}
+		}
+		slices.Sort(ids)
+		return json.NewEncoder(os.Stdout).Encode(struct {
+			Revision string            `json:"revision"`
+			IDs      []string          `json:"ids"`
+			Blocked  map[string]string `json:"blocked"`
+		}{s.Project.Revision, ids, blocked})
 	case "scan", "import":
 		s, err = project.Scan(root)
 		if err == nil && op == "import" {
@@ -61,6 +86,19 @@ func run() error {
 			return err
 		}
 		return json.NewEncoder(os.Stdout).Encode(text)
+	case "decide":
+		var q struct {
+			Proposal project.Proposal
+			Action   string
+		}
+		if err = json.NewDecoder(os.Stdin).Decode(&q); err != nil {
+			return err
+		}
+		d, err := project.Decide(root, q.Proposal, q.Action)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(d)
 	case "intent":
 		var edit project.IntentEdit
 		if err = json.NewDecoder(os.Stdin).Decode(&edit); err != nil {

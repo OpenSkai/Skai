@@ -78,6 +78,10 @@ func TestEmpty(t *testing.T){if lineCount("")!=0{t.Fatal("empty")}}`)
 	if len(bad.Checks) != 3 || bad.Checks[2].Passed || bad.Verified != "" || !strings.Contains(bad.Checks[2].Detail, "original") {
 		t.Fatal(bad)
 	}
+	evidence, err := ReadEvidence(root, q.TreeID)
+	if err != nil || len(evidence[q.Node]) != 2 || evidence[q.Node][0].Outcome != "divergent" {
+		t.Fatal(err, evidence)
+	}
 	q.Candidate = candidate
 	p := run("verify")
 	if len(p.Checks) != 3 || p.Verified == "" {

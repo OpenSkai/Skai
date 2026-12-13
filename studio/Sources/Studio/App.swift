@@ -2,6 +2,10 @@ import SwiftUI
 
 @main struct StudioApp: App {
   @StateObject var session = Session()
+  @State private var launched = false
+  private var normalLaunch: Bool {
+    !CommandLine.arguments.contains("--check-history") && !CommandLine.arguments.contains("--smoke")
+  }
   @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
   var body: some Scene {
     Window("Skyra Studio", id: "studio") {
@@ -10,6 +14,12 @@ import SwiftUI
         .onDisappear { session.clear() }
         .task {
           if CommandLine.arguments.contains("--check-history") { await checkHistory(session) }
+          guard normalLaunch, !launched else { return }
+          launched = true
+          if let item = SavedThink.last(in: session.folder) { session.restore(item) }
+        }
+        .onChange(of: session.saved?.id) { _, id in
+          if normalLaunch, let id { UserDefaults.standard.set(id, forKey: SavedThink.lastKey) }
         }
     }
     .windowStyle(.hiddenTitleBar)
@@ -27,6 +37,7 @@ struct Workspace: View {
   @State var settings = false
   @State var resetting = false
   @State var history = false
+  @State var confirmNativeGo = false
   @StateObject var actorLoader = BootLoader(planning: false)
   @State var targeting: Mode?
   @State var folder: URL?
@@ -36,7 +47,7 @@ struct Workspace: View {
   @State var composerMonitor: Any?
   var body: some View {
     HStack(spacing: 0) {
-      if s.mode != .plan && (s.mode != .think || !s.inspection.showing) {
+      if s.mode != .plan && (s.mode != .think || !s.showingDetails) {
         sidebar.frame(width: 300).transition(.move(edge: .leading))
       }
       VStack(spacing: 0) {
@@ -46,9 +57,12 @@ struct Workspace: View {
           GeometryReader { geometry in
             HStack(spacing: 0) {
               conversation.frame(
-                width: s.inspection.showing
+                width: s.showingDetails
                   ? max(360, geometry.size.width * 0.40) : geometry.size.width)
-              if s.inspection.showing {
+              if let proposal = s.reviewing {
+                Divider()
+                TreeCommitReview(session: s, proposal: proposal).id(proposal.id)
+              } else if s.inspection.showing {
                 Divider()
                 inspector.transition(.move(edge: .trailing).combined(with: .opacity))
               }
@@ -93,7 +107,10 @@ struct Workspace: View {
     .sheet(isPresented: $settings) { permissions }
     .alert("Start a fresh conversation?", isPresented: $resetting) {
       Button("Cancel", role: .cancel) {}
-      Button("Start fresh") { s.clear() }
+      Button("Start fresh") {
+        UserDefaults.standard.set("", forKey: SavedThink.lastKey)
+        s.clear()
+      }
     } message: {
       Text("Completed Think turns remain in History. Your program stays in the editor.")
     }
@@ -228,6 +245,7 @@ struct Workspace: View {
         Spacer()
         Button("Cancel") { settings = false }.keyboardShortcut(.cancelAction)
         Button("Apply") {
+          UserDefaults.standard.set("", forKey: SavedThink.lastKey)
           s.clear()
           s.folder = folder ?? s.folder
           s.grants = grants
@@ -293,7 +311,10 @@ struct Workspace: View {
         }
         Button {
           withAnimation(.easeInOut(duration: 0.22)) {
-            if s.inspection.showing {
+            if s.reviewing != nil {
+              s.reviewing = nil
+              if !s.inspection.showing { s.inspection.focus(s.inspection.current, follow: true) }
+            } else if s.inspection.showing {
               s.inspection.close()
             } else {
               s.inspection.focus(s.inspection.current, follow: true)

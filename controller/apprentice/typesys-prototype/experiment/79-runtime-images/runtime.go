@@ -28,6 +28,7 @@ var actSource string
 
 // Image is trusted application code. Never take it from a model or workspace.
 type Image struct {
+	Suites       map[string][]string
 	Name, Source string
 	// Normalize is a pure, deterministic codec available only to the image.
 	Normalize func(string) (string, error)
@@ -151,7 +152,7 @@ func Boot(n node.Node, image Image, extra ...string) (*Runtime, error) {
 		}
 	}
 	if globals["selective"] == starlark.True && image.Name == "think" {
-		r.frame.Selection = &act.Selection{Focus: ".", IntentReview: globals["intent_review"] == starlark.True, Ergonomics: globals["ergonomics"] == starlark.True, Legacy: globals["bounded_pages"] != starlark.True}
+		r.frame.Selection = &act.Selection{Suites: image.Suites, Focus: ".", IntentReview: globals["intent_review"] == starlark.True, Ergonomics: globals["ergonomics"] == starlark.True, Legacy: globals["bounded_pages"] != starlark.True}
 	}
 	r.system = sys
 	r.main, ok = globals["main"].(starlark.Callable)

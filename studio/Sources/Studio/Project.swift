@@ -178,6 +178,7 @@ struct ProjectView: View {
   @State private var search = ""
   @State private var revision = "HEAD"
   @State private var filter = "All"
+  @State private var findingCandidates = false
   init(folder: URL, focus: Binding<String>, session: Session) {
     self.session = session
     _browser = StateObject(wrappedValue: ProjectBrowser(folder: folder))
@@ -253,6 +254,13 @@ struct ProjectView: View {
           if snapshot.historical {
             Label("Read only", systemImage: "lock")
           } else {
+            Button("Reconstruction", systemImage: "hammer") { findingCandidates = true }
+              .disabled(snapshot.base.isEmpty)
+              .help(snapshot.base.isEmpty ? "Import the project first" : "Find eligible Go functions in focus")
+              .sheet(isPresented: $findingCandidates) {
+                ReconstructionPicker(session: session, browser: browser, snapshot: snapshot,
+                  scope: Set(scoped.map(\.id)))
+              }
             Button(snapshot.base.isEmpty ? "Import project" : "Save tree") {
               Task {
                 await browser.load(

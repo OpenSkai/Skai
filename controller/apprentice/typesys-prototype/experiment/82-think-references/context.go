@@ -38,6 +38,9 @@ func describe(v any) Value {
 		kind = "dictionary"
 		if x["argv"] != nil && x["exit"] != nil {
 			kind = "result"
+			if x["type"] == "reconstruction" && x["candidate"] != nil {
+				kind = "reconstruction"
+			}
 		}
 	case []any:
 		kind = "list"
@@ -69,6 +72,8 @@ func Capture(r *images.Runtime, from, turn int) *Context {
 		} else if v.Source == "" {
 			if result, ok := raw.(map[string]any); ok && result["verdict"] != nil {
 				v.Source = "judge"
+			} else if v.Kind == "reconstruction" {
+				v.Source = "Act"
 			} else if v.Kind == "result" {
 				v.Source = "executable"
 			} else {

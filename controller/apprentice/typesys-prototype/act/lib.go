@@ -355,6 +355,9 @@ func (r *run) predeclared() starlark.StringDict {
 			tools["tree"] = starlark.NewBuiltin("tree", r.selectionEffect)
 		}
 	}
+	if r.f.Selection == nil || r.f.Selection.Suites != nil {
+		r.bindDiscovery(tools)
+	}
 	d["tools"] = &starlarkstruct.Module{Name: "tools", Members: tools}
 	return d
 }

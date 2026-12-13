@@ -131,7 +131,7 @@ func TestResumeAcrossContextRules(t *testing.T) {
 		if len(record.Exchanges) == 0 {
 			raw = `{"program":"filename = \"note.md\"\ntools.cat(filename)"}`
 		}
-		record.Exchanges = append(record.Exchanges, exchange{delta, raw})
+		record.Exchanges = append(record.Exchanges, exchange{Delta: delta, Response: raw})
 		return raw, nil
 	}, func(node.Exec) node.Observation { t.Fatal("old context allowed literal"); return node.Observation{} }, &act.Notifications{})
 	if err != nil {
@@ -188,7 +188,7 @@ func TestRestoreCatalogBeforeWrites(t *testing.T) {
 			if len(record.Exchanges) == 0 {
 				reply = `{"program":"caps=tools.capabilities()"}`
 			}
-			record.Exchanges = append(record.Exchanges, exchange{delta, reply})
+			record.Exchanges = append(record.Exchanges, exchange{Delta: delta, Response: reply})
 			return reply, nil
 		},
 		Exec: func(e node.Exec) node.Observation {

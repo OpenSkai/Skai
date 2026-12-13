@@ -24,22 +24,32 @@ struct SavedThink: Identifiable {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("Skyra Studio/Think")
   }
+  static let lastKey = "lastThinkConversation"
+  static func last(in workspace: URL) -> SavedThink? {
+    if let id = UserDefaults.standard.string(forKey: lastKey) {
+      guard UUID(uuidString: id) != nil else { return nil }
+      return read(root.appendingPathComponent(id))
+    }
+    // First launch after upgrading an existing installation.
+    return all().first { $0.node.directory == workspace.path }
+  }
   static func all() -> [SavedThink] {
     let entries =
       (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil))
       ?? []
-    return entries.compactMap { dir -> SavedThink? in
-      let file = dir.appendingPathComponent("history.json")
-      guard UUID(uuidString: dir.lastPathComponent) != nil,
-        let data = try? Data(contentsOf: file, options: .mappedIfSafe),
-        let header = try? JSONDecoder().decode(Header.self, from: data),
-        let date = try? file.resourceValues(forKeys: [.contentModificationDateKey])
-          .contentModificationDate
-      else { return nil }
-      return SavedThink(
-        id: dir.lastPathComponent, node: header.node,
-        human: header.human ?? header.node.executables, date: date)
-    }.sorted { $0.date > $1.date }
+    return entries.compactMap(read).sorted { $0.date > $1.date }
+  }
+  static func read(_ dir: URL) -> SavedThink? {
+    let file = dir.appendingPathComponent("history.json")
+    guard UUID(uuidString: dir.lastPathComponent) != nil,
+      let data = try? Data(contentsOf: file, options: .mappedIfSafe),
+      let header = try? JSONDecoder().decode(Header.self, from: data),
+      let date = try? file.resourceValues(forKeys: [.contentModificationDateKey])
+        .contentModificationDate
+    else { return nil }
+    return SavedThink(
+      id: dir.lastPathComponent, node: header.node,
+      human: header.human ?? header.node.executables, date: date)
   }
 }
 

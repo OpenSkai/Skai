@@ -82,19 +82,33 @@ func (e *Effects) Exec(req node.Exec) node.Observation {
 	return node.Observation{Stdout: output, Origin: e.Node.Directory}
 }
 
-func (e *Effects) tree(scope, query string) (string, error) {
+type Row struct {
+	Revision     string `json:"revision,omitempty"`
+	IntentSource string `json:"intent_source,omitempty"`
+	ID           string `json:"id"`
+	Parent       string `json:"parent"`
+	Name         string `json:"name"`
+	Path         string `json:"path"`
+	Kind         string `json:"kind"`
+	Intent       string `json:"intent"`
+	Signature    string `json:"signature"`
+	Missing      bool   `json:"missing"`
+}
+
+// Rows uses the same immutable per-turn project for all read-only views.
+func (e *Effects) Rows(scope, query string) (*project.Snapshot, []Row, error) {
 	if !filepath.IsLocal(scope) {
-		return "", fmt.Errorf("focus outside workspace")
+		return nil, nil, fmt.Errorf("focus outside workspace")
 	}
 	if e.snapshot == nil {
 		root, err := os.OpenRoot(e.Node.Directory)
 		if err != nil {
-			return "", err
+			return nil, nil, err
 		}
 		defer root.Close()
 		s, err := project.Scan(root)
 		if err != nil {
-			return "", err
+			return nil, nil, err
 		}
 		e.snapshot = &s
 	}
@@ -108,21 +122,9 @@ func (e *Effects) tree(scope, query string) (string, error) {
 		}
 	}
 	if root == "" {
-		return "", fmt.Errorf("unknown project directory %q", scope)
+		return nil, nil, fmt.Errorf("unknown project directory %q", scope)
 	}
-	type row struct {
-		Revision     string `json:"revision,omitempty"`
-		IntentSource string `json:"intent_source,omitempty"`
-		ID           string `json:"id"`
-		Parent       string `json:"parent"`
-		Name         string `json:"name"`
-		Path         string `json:"path"`
-		Kind         string `json:"kind"`
-		Intent       string `json:"intent"`
-		Signature    string `json:"signature"`
-		Missing      bool   `json:"missing"`
-	}
-	rows := []row{}
+	rows := []Row{}
 	query = strings.ToLower(query)
 	queue := []string{root}
 	for len(queue) > 0 {
@@ -157,7 +159,7 @@ func (e *Effects) tree(scope, query string) (string, error) {
 			kind = "slot"
 		}
 		missing := impl.Missing || (n.Implementation == "" && kind != "package" && kind != "directory")
-		item := row{ID: id, Parent: n.Parent, Name: n.Name, Path: path, Kind: kind, Intent: p.Intents[n.Intent], Signature: n.Signature, Missing: missing}
+		item := Row{ID: id, Parent: n.Parent, Name: n.Name, Path: path, Kind: kind, Intent: p.Intents[n.Intent], Signature: n.Signature, Missing: missing}
 		if e.Versioned {
 			item.Revision = n.Revision
 			item.IntentSource = n.IntentSource
@@ -167,6 +169,14 @@ func (e *Effects) tree(scope, query string) (string, error) {
 		}
 		rows = append(rows, item)
 	}
+	return e.snapshot, rows, nil
+}
+func (e *Effects) tree(scope, query string) (string, error) {
+	_, rows, err := e.Rows(scope, query)
+	if err != nil {
+		return "", err
+	}
+	p := &e.snapshot.Project
 	var out any = rows
 	if e.Versioned {
 		out = map[string]any{"tree_id": p.ID, "revision": p.Revision, "branch": e.snapshot.Branch, "head": e.snapshot.Head, "imported": e.snapshot.Base != "", "nodes": rows}

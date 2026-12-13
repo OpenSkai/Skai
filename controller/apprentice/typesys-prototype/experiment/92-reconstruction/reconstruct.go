@@ -34,11 +34,14 @@ type Request struct {
 	Candidate, Verified                  string
 }
 type Report struct {
-	Candidate string  `json:"candidate"`
-	Checks    []Check `json:"checks"`
-	Verified  string  `json:"verified"`
-	Binary    string  `json:"binary"`
-	Version   string  `json:"version"`
+	Review
+	Samples        *Samples        `json:"samples,omitempty"`
+	Counterexample *Counterexample `json:"counterexample,omitempty"`
+	Candidate      string          `json:"candidate"`
+	Checks         []Check         `json:"checks"`
+	Verified       string          `json:"verified"`
+	Binary         string          `json:"binary"`
+	Version        string          `json:"version"`
 }
 type Check struct {
 	Name   string `json:"name"`
@@ -51,6 +54,7 @@ type contract struct {
 	Dependencies      []string
 }
 type target struct {
+	review Review
 	contract
 	path, name, pkg    string
 	data               []byte
@@ -73,6 +77,56 @@ func resolve(r *os.Root, q Request) (target, error) {
 	if err != nil {
 		return t, err
 	}
+	return resolveSnapshot(r, &s, q)
+}
+
+// Eligible uses the same validation as generation, without invoking a model,
+// compiler or writing any files.
+func Eligible(r *os.Root, s *project.Snapshot, id string) bool {
+	return IneligibleReason(r, s, id) == ""
+}
+
+// IneligibleReason reports the first blocker. Review provenance is advisory.
+func IneligibleReason(r *os.Root, s *project.Snapshot, id string) string {
+	n, ok := s.Project.Nodes[id]
+	if !ok {
+		return "unknown node"
+	}
+	if s.Base == "" {
+		return "import project first"
+	}
+	if n.Kind == "method" {
+		return "method requires receiver support"
+	}
+	if n.Kind != "function" {
+		if n.Kind == "" {
+			return "not a Go function"
+		}
+		return n.Kind + " is not a standalone function"
+	}
+	i := s.Project.Implementations[n.Implementation]
+	if n.Absent || i.Missing || i.Path == "" || n.Imported != n.Implementation {
+		return "missing imported implementation"
+	}
+	if strings.HasSuffix(i.Path, "_test.go") {
+		return "test file"
+	}
+	if n.Intent == "" {
+		return "no saved intent"
+	}
+	if !strings.Contains(n.Signature, "string") {
+		return "expected one string input and an int, bool or string result"
+	}
+	_, err := resolveSnapshot(r, s, Request{TreeID: s.Project.ID, Node: id, Revision: n.Revision, Branch: s.Branch, Head: s.Head})
+	if err != nil {
+		return strings.TrimPrefix(err.Error(), "unsupported original function: ")
+	}
+	return ""
+}
+
+func resolveSnapshot(r *os.Root, s *project.Snapshot, q Request) (target, error) {
+	var t target
+	var err error
 	n, ok := s.Project.Nodes[q.Node]
 	if !ok || s.Base == "" || s.Project.ID != q.TreeID || s.Head != q.Head || s.Branch != q.Branch || n.Revision != q.Revision {
 		return t, errors.New("project or node changed, reload Plan and review again")
@@ -94,6 +148,7 @@ func resolve(r *os.Root, q Request) (target, error) {
 	t.pkg = f.Name.Name
 	t.name = i.Symbol
 	t.Intent = s.Project.Intents[n.Intent]
+	t.review = IntentReview(n.IntentSource)
 	t.Signature = n.Signature
 	for _, imp := range f.Imports {
 		if imp.Name == nil && imp.Path.Value == "\"strings\"" {

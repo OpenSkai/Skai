@@ -40,6 +40,13 @@ extension Workspace {
         log(s.chat)
       }
       VStack(spacing: 12) {
+        if !s.busy, let id = s.outstandingAcceptance {
+          HStack {
+            Label("Accepted changes waiting for Think", systemImage: "checkmark.circle")
+            Spacer()
+            Button("Continue Think") { s.accepted(id) }.buttonStyle(.bordered)
+          }.font(.callout).foregroundStyle(Color.ice)
+        }
         if let path = s.nextFocus {
           HStack {
             Label("Project focus  " + path, systemImage: "scope").lineLimit(1).truncationMode(.head)
@@ -89,8 +96,20 @@ extension Workspace {
             ProgressView().controlSize(.small)
             liveStatus
           } else {
-            Image(systemName: "sparkles")
-            Text("Claude · Read only")
+            Button {
+              if s.nativeGo { s.nativeGo = false } else { confirmNativeGo = true }
+            } label: {
+              Label(s.nativeGo ? "Native Go on" : "Native Go off",
+                systemImage: s.nativeGo ? "checkmark.circle.fill" : "hammer")
+                .foregroundStyle(s.nativeGo ? Color.ice : Color.quiet)
+            }.buttonStyle(.bordered).disabled(s.busy)
+              .help("Let Think verify reconstruction handles and build matched runtimes")
+              .alert("Allow native Go tests and builds?", isPresented: $confirmNativeGo) {
+                Button("Cancel", role: .cancel) {}
+                Button("Enable Native Go") { s.nativeGo = true }
+              } message: {
+                Text("Think can run this workspace’s Go tests with generated candidates using your account’s permissions. Test output goes to Claude. Builds are saved under build/runtimes. Enable only for trusted workspaces. Access resets when you reopen the conversation.")
+              }
           }
           Spacer()
           Button {
@@ -116,6 +135,17 @@ extension Workspace {
     }
   }
 
+  func reconstructionLinks(_ event: Event) -> some View {
+    ForEach(event.reconstructions, id: \.ref) { value in
+      if let candidate = value.reconstruction {
+        let title = "\(candidate.label) · \(candidate.name)  \(value.ref ?? "")"
+        Button { focus(value, pin: true) } label: {
+          Label(title, systemImage: "hammer")
+        }.buttonStyle(.bordered).contextMenu { pinActions(value) }
+      }
+    }
+  }
+
   func log(_ events: [Event]) -> some View {
     ScrollViewReader { reader in
       ScrollView {
@@ -125,6 +155,8 @@ extension Workspace {
             let accent = event.kind == "user" ? Color.lavender : Color.ice
             VStack(alignment: .leading, spacing: 8) {
               switch event.kind {
+              case "tree_commit":
+                if let proposal = event.proposal { CommitCard(session: s, proposal: proposal) }
               case "exec", "end":
                 DisclosureGroup {
                   if let cwd = event.cwd {
@@ -175,6 +207,7 @@ extension Workspace {
                         systemImage: "text.badge.checkmark")
                     }.buttonStyle(.bordered)
                   }
+                  reconstructionLinks(event)
                   if let artifact = event.artifact { valueRow(artifact) }
                   if let context = event.contextRef {
                     Button {
@@ -210,7 +243,7 @@ extension Workspace {
             )
             .textSelection(.enabled).id(event.id)
           }
-        }.padding(.horizontal, s.inspection.showing ? 20 : 36).padding(.vertical, 20)
+        }.padding(.horizontal, s.showingDetails ? 20 : 36).padding(.vertical, 20)
       }.onChange(of: events.last?.id, initial: true) { _, id in
         if let id { reader.scrollTo(id, anchor: .bottom) }
       }

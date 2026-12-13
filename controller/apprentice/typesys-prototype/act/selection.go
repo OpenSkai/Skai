@@ -14,6 +14,7 @@ import (
 // Selection controls only the model projection. Held observations and the
 // human's snapshot keep the original values and addresses.
 type Selection struct {
+	Suites         map[string][]string
 	RuntimeVersion string
 	Legacy         bool
 	Ergonomics     bool
@@ -300,6 +301,20 @@ func (r *run) proposeIntent(_ *starlark.Thread, _ *starlark.Builtin, args starla
 	if err := starlark.UnpackArgs("propose_intent", args, kw, "node", &row, "text", &goal); err != nil {
 		return nil, err
 	}
+	draft, err := r.intentChange(row, goal)
+	if err != nil {
+		return nil, err
+	}
+	n := r.f.Next
+	r.f.Next++
+	r.f.Held[n] = draft
+	if r.f.Authored == nil {
+		r.f.Authored = map[int]string{}
+	}
+	r.f.Authored[n] = r.f.Author
+	return heldHandle(n, draft), nil
+}
+func (r *run) intentChange(row, goal starlark.Value) (map[string]any, error) {
 	h, err := handleArg("propose_intent", 0, row)
 	if err != nil {
 		return nil, err
@@ -326,12 +341,5 @@ func (r *run) proposeIntent(_ *starlark.Thread, _ *starlark.Builtin, args starla
 		return nil, fmt.Errorf("provide a new nonempty intent")
 	}
 	draft := map[string]any{"type": "intent_proposal", "treeID": tree["tree_id"], "treeRevision": tree["revision"], "branch": tree["branch"], "head": tree["head"], "node": node["id"], "name": node["name"], "revision": node["revision"], "goal": text, "previous": node["intent"]}
-	n := r.f.Next
-	r.f.Next++
-	r.f.Held[n] = draft
-	if r.f.Authored == nil {
-		r.f.Authored = map[int]string{}
-	}
-	r.f.Authored[n] = r.f.Author
-	return heldHandle(n, draft), nil
+	return draft, nil
 }

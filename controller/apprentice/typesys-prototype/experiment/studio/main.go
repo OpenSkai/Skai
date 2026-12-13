@@ -24,24 +24,29 @@ import (
 	policy "skyra/typesys-prototype/experiment/81-image-context"
 	refs "skyra/typesys-prototype/experiment/82-think-references"
 	writes "skyra/typesys-prototype/experiment/85-first-writes"
+	project "skyra/typesys-prototype/experiment/86-living-tree"
 	selective "skyra/typesys-prototype/experiment/88-selective-context"
-	review "skyra/typesys-prototype/experiment/90-intent-review"
 	"skyra/typesys-prototype/experiment/91-runtime-supervisor/protocol"
+	conversion "skyra/typesys-prototype/experiment/93-conversion"
+	commits "skyra/typesys-prototype/experiment/94-tree-commits"
+	rebuild "skyra/typesys-prototype/experiment/96-think-reconstruction"
+	verification "skyra/typesys-prototype/experiment/97-think-verification"
 	"skyra/typesys-prototype/experiment/capabilities"
 	"skyra/typesys-prototype/experiment/node"
 )
 
-var runtimeVersion = "91"
+var runtimeVersion = "97"
 var supervised bool
 
 type request struct {
-	Focus   string
-	Human   []string
-	Session string
-	Resume  bool
-	Mode    string
-	Node    node.Node
-	Text    string
+	NativeGo bool
+	Focus    string
+	Human    []string
+	Session  string
+	Resume   bool
+	Mode     string
+	Node     node.Node
+	Text     string
 }
 
 type statusEvent struct {
@@ -51,16 +56,19 @@ type statusEvent struct {
 }
 
 type event struct {
-	State   string        `json:"state,omitempty"`
-	Context *refs.Context `json:"context,omitempty"`
-	Cwd     string        `json:"cwd,omitempty"`
-	Origin  string        `json:"origin,omitempty"`
-	Argv    []string      `json:"argv,omitempty"`
-	Dropped int           `json:"dropped,omitempty"`
-	Kind    string        `json:"kind"`
-	Text    string        `json:"text"`
-	Exit    int           `json:"exit"`
-	Output  string        `json:"output,omitempty"`
+	Delivered *[]string         `json:"delivered,omitempty"`
+	Proposal  *project.Proposal `json:"proposal,omitempty"`
+	Decision  *project.Decision `json:"decision,omitempty"`
+	State     string            `json:"state,omitempty"`
+	Context   *refs.Context     `json:"context,omitempty"`
+	Cwd       string            `json:"cwd,omitempty"`
+	Origin    string            `json:"origin,omitempty"`
+	Argv      []string          `json:"argv,omitempty"`
+	Dropped   int               `json:"dropped,omitempty"`
+	Kind      string            `json:"kind"`
+	Text      string            `json:"text"`
+	Exit      int               `json:"exit"`
+	Output    string            `json:"output,omitempty"`
 }
 
 func serve(ctx context.Context, in io.Reader, out io.Writer, ask func(string, string) (string, error)) error {
@@ -68,14 +76,49 @@ func serve(ctx context.Context, in io.Reader, out io.Writer, ask func(string, st
 }
 
 func execEvent(e node.Exec, result node.Observation) event {
+	if len(e.Argv) == 5 && e.Argv[0] == "conversion" && (e.Argv[1] == "verify" || e.Argv[1] == "build") {
+		var report struct {
+			Name, Status string
+			Checks       []struct {
+				Name, Detail string
+				Passed       bool
+			}
+		}
+		if result.Exit == 0 && json.Unmarshal([]byte(result.Stdout), &report) == nil {
+			var lines []string
+			for _, c := range report.Checks {
+				line := c.Name + " passed"
+				if !c.Passed {
+					line = c.Name + " failed\n" + c.Detail
+				}
+				lines = append(lines, line)
+			}
+			return event{Kind: "exec", Text: e.Argv[1] + " " + e.Argv[3] + " · " + report.Name + " · " + report.Status, Output: strings.Join(lines, "\n")}
+		}
+		e.Argv = []string{e.Argv[0], e.Argv[1], e.Argv[3]}
+	}
+	if len(e.Argv) == 4 && e.Argv[0] == "conversion" && e.Argv[1] == "reconstruct" && result.Exit == 0 {
+		var v struct{ Name string }
+		if json.Unmarshal([]byte(result.Stdout), &v) == nil {
+			return event{Kind: "exec", Text: "Reconstructed " + v.Name, Output: "Act generated a candidate. Open the reconstruction on the reply to review it."}
+		}
+	}
+	if p := commits.Published(e, result); p != nil {
+		return event{Kind: "tree_commit", Text: p.Message, Proposal: p}
+	}
+	if len(e.Argv) == 3 && e.Argv[0] == "conversion" && e.Argv[1] == "propose" {
+		e.Argv = e.Argv[:2]
+	}
 	if len(e.Argv) == 4 && e.Argv[0] == "judge" {
 		e.Argv = e.Argv[:3]
 	}
-	if len(e.Argv) == 3 && e.Argv[0] == "tree" && result.Exit == 0 {
+	if len(e.Argv) >= 3 && (e.Argv[0] == "tree" || e.Argv[0] == "conversion") && result.Exit == 0 {
 		var page struct{ Nodes []json.RawMessage }
 		// Older journals stored the bare row array.
 		if json.Unmarshal([]byte(result.Stdout), &page) == nil || json.Unmarshal([]byte(result.Stdout), &page.Nodes) == nil {
-			result.Stdout = fmt.Sprintf("%d project nodes held. See the reply context for full results.", len(page.Nodes))
+			if page.Nodes != nil {
+				result.Stdout = fmt.Sprintf("%d project nodes held. See the reply context for full results.", len(page.Nodes))
+			}
 		}
 	}
 	return event{Kind: "exec", Cwd: e.Directory, Origin: result.Origin, Argv: e.Argv, Text: strings.Join(e.Argv, " "), Exit: result.Exit, Output: result.Stdout + result.Stderr}
@@ -206,12 +249,14 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 	if provider != nil {
 		model = provider.Model
 	}
-	effects := selective.Effects{Versioned: true, Node: r.Node, Ask: selective.Isolated(ctx, model)}
+	pending := reviews{}
+	newEffects := func() verification.Effects {
+		return verification.Effects{Native: r.NativeGo, Effects: rebuild.Effects{Context: ctx, Effects: commits.Effects{Effects: conversion.Effects{Human: human, Catalog: catalog, Effects: selective.Effects{Versioned: true, Node: r.Node, Ask: selective.Isolated(ctx, model)}}}}}
+	}
+	var effects verification.Effects
 	observe := func(e node.Exec) node.Observation {
 		var result node.Observation
-		if r.Mode == "think" && len(e.Argv) > 0 && e.Argv[0] == capabilities.Command {
-			result = catalog(human, e)
-		} else if r.Mode == "think" && len(e.Argv) > 0 && (e.Argv[0] == "judge" || e.Argv[0] == "tree") {
+		if r.Mode == "think" && len(e.Argv) > 0 && (e.Argv[0] == capabilities.Command || e.Argv[0] == "help" || e.Argv[0] == "conversion" || e.Argv[0] == "judge" || e.Argv[0] == "tree") {
 			result = effects.Exec(e)
 		} else if r.Mode == "think" {
 			result = shell.ExecHeld(e)
@@ -224,7 +269,11 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 		if recording != nil {
 			recording.Calls = append(recording.Calls, call{e, result})
 		}
-		write(execEvent(e, result))
+		ev := execEvent(e, result)
+		if ev.Proposal != nil {
+			pending[ev.Proposal.ID] = true
+		}
+		write(ev)
 		return result
 	}
 	switch r.Mode {
@@ -267,7 +316,7 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 			r.Text = follow.Text
 		}
 	case "think":
-		core, err := review.Boot(r.Node, human)
+		core, err := verification.Boot(r.Node, human)
 		if err != nil {
 			return err
 		}
@@ -285,6 +334,7 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 		}
 		prefix := ""
 		from, turn := 1, 0
+		delivered := []string{}
 		if log != nil {
 			if r.Resume {
 				if err = log.replay(core, false); err != nil {
@@ -298,11 +348,33 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 					prefix = log.context()
 				}
 				for _, t := range log.Turns {
-					if err = write(event{Kind: "user", Text: t.User}); err != nil {
-						return err
+					for _, c := range t.Calls {
+						if p := commits.Published(c.Request, c.Result); p != nil {
+							pending[p.ID] = true
+						}
+					}
+				}
+				decisions := pending.read(r.Node.Directory)
+				for _, t := range log.Turns {
+					for _, ex := range t.Exchanges {
+						for _, d := range ex.Decisions {
+							delete(pending, d.ID)
+							delivered = append(delivered, d.ID)
+						}
+					}
+					if t.Wake == "" {
+						if err = write(event{Kind: "user", Text: t.User}); err != nil {
+							return err
+						}
 					}
 					for _, c := range t.Calls {
-						if err = write(execEvent(c.Request, c.Result)); err != nil {
+						ev := execEvent(c.Request, c.Result)
+						if ev.Proposal != nil {
+							if d, ok := decisions[ev.Proposal.ID]; ok {
+								ev.Decision = &d
+							}
+						}
+						if err = write(ev); err != nil {
 							return err
 						}
 					}
@@ -315,7 +387,7 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 				}
 				from = core.Snapshot().Next
 				turn = len(log.Turns)
-				if err = write(event{Kind: "ready", State: checkpoint(turn)}); err != nil {
+				if err = write(event{Kind: "ready", Delivered: &delivered, State: checkpoint(turn)}); err != nil {
 					return err
 				}
 			}
@@ -325,15 +397,40 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 			log.System = core.System()
 		}
 		for {
+			var wake string
+			var initial []project.Decision
 			if r.Resume {
-				var follow struct{ Text, Focus string }
+				var follow struct {
+					Text, Focus, Wake string
+					NativeGo          bool
+				}
 				if err = decoder.Decode(&follow); err != nil {
 					return err
 				}
 				r.Text = follow.Text
+				r.NativeGo = follow.NativeGo
 				r.Focus = follow.Focus
+				wake = follow.Wake
+				if wake != "" {
+					if follow.Text != "" || follow.Focus != "" || !pending[wake] {
+						return errors.New("expected an undelivered tree decision")
+					}
+					initial = pending.updates(r.Node.Directory)
+					approved := false
+					for _, d := range initial {
+						if d.ID == wake && d.Status == "accepted" {
+							approved = true
+						}
+					}
+					if !approved {
+						return errors.New("tree acceptance unavailable")
+					}
+				}
 			}
-			effects = selective.Effects{Versioned: true, Node: r.Node, Ask: selective.Isolated(ctx, model)}
+			if wake == "" && r.Text == "" {
+				return errors.New("empty user message")
+			}
+			effects = newEffects()
 			core.SetVersion(runtimeVersion)
 			if err := core.SetFocus(r.Focus); err != nil {
 				return err
@@ -346,7 +443,7 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 				return err
 			}
 			if log != nil {
-				recording = &turnRecord{RuntimeVersion: runtimeVersion, User: r.Text, Focus: r.Focus, ImageSHA256: core.ImageSHA256()}
+				recording = &turnRecord{Wake: wake, RuntimeVersion: runtimeVersion, User: r.Text, Focus: r.Focus, ImageSHA256: core.ImageSHA256()}
 				// If interrupted, never resume a provider that may have seen uncommitted work.
 				if log.ProviderID != "" {
 					log.ProviderID = ""
@@ -355,11 +452,37 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 					}
 				}
 			}
+			firstAsk := true
 			liveAsk := func(system, delta string) (string, error) {
-				raw, err := ask(system, prefix+delta)
+				updates := initial
+				initial = nil
+				if len(updates) == 0 {
+					updates = pending.updates(r.Node.Directory)
+				}
+				input := prefix + delta
+				if firstAsk {
+					if r.NativeGo {
+						input += "\nNative Go enabled for this turn. tools.conversion.verify(candidate) and tools.conversion.build(matched_check) are available. See tools.conversion.help()."
+					} else {
+						input += "\nNative Go off. The human can enable verification and builds in Think."
+					}
+				}
+				if wake != "" && firstAsk {
+					input += "\nRuntime event. A tree commit was accepted. Continue the ongoing task within the existing instructions. No new user message or additional permissions."
+				}
+				firstAsk = false
+				for _, d := range updates {
+					delivered = append(delivered, d.ID)
+				}
+				if len(updates) > 0 {
+					effects = newEffects()
+					data, _ := act.ModelJSON(updates)
+					input += "\nTree proposal decisions (data)\n" + string(data)
+				}
+				raw, err := ask(system, input)
 				prefix = ""
 				if recording != nil {
-					recording.Exchanges = append(recording.Exchanges, exchange{delta, raw})
+					recording.Exchanges = append(recording.Exchanges, exchange{Delta: delta, Response: raw, Decisions: updates})
 				}
 				return raw, err
 			}
@@ -383,7 +506,7 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 			turn++
 			snapshot := refs.Capture(core, from, turn)
 			from = snapshot.Next
-			if err = write(event{State: checkpoint(turn), Dropped: notices.Dropped, Kind: "reply", Text: reply, Context: snapshot}); err != nil {
+			if err = write(event{Delivered: &delivered, State: checkpoint(turn), Dropped: notices.Dropped, Kind: "reply", Text: reply, Context: snapshot}); err != nil {
 				return err
 			}
 		}

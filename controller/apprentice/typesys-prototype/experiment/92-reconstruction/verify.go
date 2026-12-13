@@ -59,7 +59,7 @@ func stage(r *os.Root, t target, q Request, dir string) (string, string, error) 
 			return nil
 		}
 		switch filepath.Ext(path) {
-		case ".go", ".star", ".yaml":
+		case ".go", ".star", ".yaml", ".md":
 		default:
 			if path != "go.mod" && path != "go.sum" && !strings.Contains(path, "/testdata/") {
 				return nil
@@ -108,10 +108,12 @@ func runGo(ctx context.Context, dir string, args ...string) (string, error) {
 
 const differential = `package %s
 import "testing"
+import "encoding/json"
+import "fmt"
 
 func TestSkyraReconstruction(t *testing.T) {
  original := %s
- cases:=[]string{"","\n","\n\n","a","a\n","a\n\n","a\nb","\r\n","\x00","\xff","🍵\n世界","\u2028"," \t\r"}
+ cases:=%#v
  // Enumerate every short string over four classes of byte.
  for size:=2;size<=6;size++{
   for n:=0;n<1<<(2*size);n++{
@@ -121,9 +123,16 @@ func TestSkyraReconstruction(t *testing.T) {
   }
  }
  cases=append(cases,string(make([]byte,65536)))
- for _,s:=range cases{
+ display:=func(v any)string{
+ if text,ok:=v.(string);ok&&len(text)>80{return fmt.Sprintf("%%q… (%%d bytes)",text[:80],len(text))}
+ return fmt.Sprintf("%%#v",v)
+ }
+ for i,s:=range cases{
   want,got:=original(s),%s(s)
-  if want!=got{t.Fatalf("input %%.80q, original %%.80v, candidate %%.80v",s,want,got)}
+  if want!=got{
+   data,_:=json.Marshal(map[string]any{"index":i,"input":display(s),"original":display(want),"candidate":display(got)})
+   t.Fatalf("SKYRA_MISMATCH %%s",data)
+  }
  }
  t.Logf("matched %%d inputs",len(cases))
 }
@@ -133,6 +142,18 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string) {
 	pkg := "./" + filepath.Dir(rel)
 	check := func(name string, args ...string) bool {
 		out, err := runGo(ctx, dir, args...)
+		if name == "Behavior" && err != nil {
+			for _, line := range strings.Split(out, "\n") {
+				if _, raw, ok := strings.Cut(line, "SKYRA_MISMATCH "); ok {
+					var c Counterexample
+					if json.Unmarshal([]byte(raw), &c) == nil && c.Input != "" && c.Original != c.Candidate && c.Index >= 0 && c.Index < p.Samples.Total {
+						p.Counterexample = &c
+						p.Samples.Compared = c.Index + 1
+						break
+					}
+				}
+			}
+		}
 		if err != nil {
 			out = err.Error() + "\n" + out
 		}
@@ -155,7 +176,7 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string) {
 	}
 	// Keep the original private to the comparison test. Act never sees it.
 	original := "func" + string(t.data[t.params:t.end])
-	test := fmt.Sprintf(differential, t.pkg, original, t.name)
+	test := fmt.Sprintf(differential, t.pkg, original, edges, t.name)
 	if t.usesStrings {
 		test = strings.Replace(test, "import \"testing\"", "import \"testing\"\nimport \"strings\"", 1)
 	}
@@ -172,10 +193,11 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string) {
 		return
 	}
 	c := &p.Checks[len(p.Checks)-1]
-	if !strings.Contains(c.Detail, "--- PASS: TestSkyraReconstruction") || !strings.Contains(c.Detail, "matched ") {
+	if !strings.Contains(c.Detail, "--- PASS: TestSkyraReconstruction") || !strings.Contains(c.Detail, fmt.Sprintf("matched %d inputs", p.Samples.Total)) {
 		c.Passed = false
 		return
 	}
+	p.Samples.Compared = p.Samples.Total
 	p.Verified = hash
 }
 
@@ -229,6 +251,7 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 	if err != nil {
 		return p, err
 	}
+	p.Review = t.review
 	if op == "reconstruct" {
 		q.Candidate, err = generate(ctx, t.contract, ask)
 		if err != nil {
@@ -241,7 +264,7 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 	}
 	p.Candidate = q.Candidate
 	if op == "reconstruct" {
-		return p, nil
+		return p, record(r, op, q, p)
 	}
 	dir, err := os.MkdirTemp("", "skyra-verify-")
 	if err != nil {
@@ -257,8 +280,9 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 		return p, err
 	}
 	if op == "verify" {
+		p.Samples = SamplePlan()
 		p.verify(ctx, t, dir, rel, hash)
-		return p, nil
+		return p, record(r, op, q, p)
 	}
 	if hash != q.Verified {
 		return p, errors.New("candidate or module changed, verify again")
@@ -282,6 +306,11 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 		}
 	default:
 		err = errors.New("unknown reconstruction operation")
+	}
+	if err == nil {
+		if e := record(r, op, q, p); e != nil {
+			return p, fmt.Errorf("%s completed but evidence could not be saved: %w", op, e)
+		}
 	}
 	return p, err
 }

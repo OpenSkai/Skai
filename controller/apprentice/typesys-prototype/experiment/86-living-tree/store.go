@@ -126,6 +126,9 @@ func Save(r *os.Root, s Snapshot) (Snapshot, error) {
 	if err := r.Mkdir(".skyra", 0755); err != nil && !os.IsExist(err) {
 		return s, err
 	}
+	return withLock(r, func() (Snapshot, error) { return saveLocked(r, s, nil) })
+}
+func withLock(r *os.Root, run func() (Snapshot, error)) (s Snapshot, err error) {
 	// Serialize the compare-and-rename across Studio helper processes.
 	dir, err := r.Open(".skyra")
 	if err != nil {
@@ -136,6 +139,10 @@ func Save(r *os.Root, s Snapshot) (Snapshot, error) {
 		return s, err
 	}
 	defer syscall.Flock(int(dir.Fd()), syscall.LOCK_UN)
+	return run()
+}
+func saveLocked(r *os.Root, s Snapshot, commit *Commit) (Snapshot, error) {
+	s.Project.Commits = nil
 	b, err := load(r)
 	if err != nil {
 		return s, err
@@ -155,6 +162,7 @@ func Save(r *os.Root, s Snapshot) (Snapshot, error) {
 		if s.Project.ID != prior.ID {
 			return s, errors.New("different project identity")
 		}
+		s.Project.Commits = prior.Commits
 		for id, goal := range prior.Intents {
 			if s.Project.Intents[id] != goal {
 				return s, errors.New("cannot remove an immutable intent")
@@ -162,6 +170,12 @@ func Save(r *os.Root, s Snapshot) (Snapshot, error) {
 		}
 	}
 	s.Project.revise()
+	if commit != nil {
+		if s.Project.Commits == nil {
+			s.Project.Commits = map[string]Commit{}
+		}
+		s.Project.Commits[commit.Proposal.ID] = *commit
+	}
 	data, err := json.MarshalIndent(s.Project, "", "  ")
 	if err != nil {
 		return s, err

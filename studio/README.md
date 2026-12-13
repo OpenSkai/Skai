@@ -33,6 +33,25 @@ sharing with your model.
   with `./build-runtime 91b`. The same menu offers rollback. Reopening
   the conversation starts the bundled worker again.
   See [Experiment 91](../controller/apprentice/typesys-prototype/experiment/91-runtime-supervisor/README.md).
+  With ls and cat granted, ask Think how far the workspace has progressed
+  toward a Skyra program. It can discover the conversion suite,
+  inspect gaps and read project evidence across conversations. See
+  [Experiment 93](../controller/apprentice/typesys-prototype/experiment/93-conversion/README.md).
+  After importing in Plan, ask Think to propose a batch of intents as one
+  tree commit. Use **Inspect** in chat to compare the affected nodes or choose
+  **Accept all** or **Reject** directly. Acceptance wakes idle Think.
+  Studio reopens the last conversation without making model requests.
+  Use **Continue Think** for an acceptance missed before restart.
+  See [Experiment 95](../controller/apprentice/typesys-prototype/experiment/95-conversation/README.md)
+  and [Experiment 94](../controller/apprentice/typesys-prototype/experiment/94-tree-commits/README.md).
+  Choose **Plan → Reconstruction** to find eligible Go functions in focus,
+  or ask Think to reconstruct a named function. Click **View reconstruction**
+  on the reply to inspect the candidate beside chat.
+  See [Experiment 96](../controller/apprentice/typesys-prototype/experiment/96-think-reconstruction/README.md).
+  Enable **Native Go** beside the Think composer for trusted workspaces to let
+  Think verify held candidates and build matched runtimes. Native tests run
+  with your account permissions. Applying source and switching workers remain
+  manual. See [Experiment 97](../controller/apprentice/typesys-prototype/experiment/97-think-verification/README.md).
   Ask Think to explore the workspace and draft a tree. The first draft opens
   beside chat when the inspector is closed. Follow `$tree` while revising, then
   select **Review in Act**. A held tree runs relative to the original Think

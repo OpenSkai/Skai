@@ -396,9 +396,19 @@ import SwiftUI
   let replyStub = #"""
     #!/bin/sh
     cat >/dev/null
+    case "$*" in
+      *"Reconstruct one pure Go function"*)
+        printf '%s\n' '{"session_id":"isolated","result":"func Count(s string) int { return len([]byte(s)) }"}'
+        exit 0;;
+    esac
     if [ ! -f "$HOME/asked" ]; then
       touch "$HOME/asked"
-      printf '%s\n' '{"session_id": "test", "result": "{\"program\": \"t=tools.tree(\\\"only-here.txt\\\")\\np=propose_intent(t.nodes[0],\\\"Describe the workspace.\\\")\"}"}'
+      printf '%s\n' '{"session_id": "test", "result": "{\"program\": \"t=tools.tree(\\\"only-here.txt\\\")\\np=propose_intent(t.nodes[0],\\\"Describe the workspace.\\\")\\nm=tools.tree(\\\"batch-\\\")\\nd=tools.conversion.draft()\\nd.set_intent(m.nodes[0],\\\"Describe input.\\\")\\nd.set_intent(m.nodes[1],\\\"Describe output.\\\")\\nreceipt=d.propose(\\\"Document input and output\\\")\\nopts=tools.conversion.candidates()\\ncandidate=tools.conversion.reconstruct(opts.nodes[0])\"}"}'
+      exit 0
+    fi
+    if [ -f "$HOME/verify" ]; then
+      rm "$HOME/verify"
+      printf '%s\n' '{"session_id": "test", "result": "{\"program\": \"check=tools.conversion.verify(candidate)\"}"}'
       exit 0
     fi
     printf '%s\n' '{"session_id":"test","result":"{\"message\":\"background reply\"}"}'
@@ -406,19 +416,30 @@ import SwiftUI
   try replyStub.write(to: provider, atomically: false, encoding: .utf8)
   let think = Session()
   think.folder = subfolder
+  for name in ["batch-a.txt", "batch-b.txt"] {
+    try "test".write(to: subfolder.appendingPathComponent(name), atomically: true, encoding: .utf8)
+  }
+  try "package demo\n// Count returns the byte length.\nfunc Count(s string) int { return len(s) }"
+    .write(to:subfolder.appendingPathComponent("count.go"),atomically:true,encoding:.utf8)
+  try "module demo\ngo 1.25.0\n".write(to: subfolder.appendingPathComponent("go.mod"),atomically:true,encoding:.utf8)
   let browser = ProjectBrowser(folder: subfolder)
   await browser.load("import")
   guard let imported = browser.snapshot else {
     print(browser.error)
     exit(1)
   }
-  think.helperEnvironment = ["HOME": dir.path, "PATH": dir.path + ":/usr/bin:/bin"]
+  think.helperEnvironment = ["HOME": dir.path, "PATH": dir.path + ":/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin",
+    "GOPATH": NSHomeDirectory() + "/go", "GOCACHE": NSHomeDirectory() + "/Library/Caches/go-build"]
   for tab in [Mode.plan, .act] {
+    if tab == .act {
+      think.nativeGo = true
+      try Data().write(to: dir.appendingPathComponent("verify"))
+    }
     think.mode = .think
     think.draft = "offline test"
     think.run()
     think.mode = tab
-    for _ in 0..<100 where think.busy { try await Task.sleep(for: .milliseconds(100)) }
+    for _ in 0..<400 where think.busy { try await Task.sleep(for: .milliseconds(100)) }
     guard !think.busy, think.mode == tab, think.results.isEmpty, think.chat.last?.kind == "reply",
       think.chat.last?.text == "background reply"
     else {
@@ -432,6 +453,49 @@ import SwiftUI
     print("Missing proposal", think.chat.map { $0.text })
     exit(1)
   }
+  guard let handle = think.chat.flatMap(\.reconstructions).first,
+    let result = handle.reconstruction, result.name == "Count", result.candidate.contains("[]byte(s)"),
+    result.original.contains("return len(s)") else {
+    print("Missing candidate", think.chat.map { ($0.text, $0.output ?? "") })
+    exit(1)
+  }
+  guard let verified = think.chat.flatMap(\.reconstructions).last?.reconstruction,
+    verified.status == "matched", verified.report.checks.count == 3, !verified.report.verified.isEmpty
+  else { print("Native verification failed",think.chat.map { $0.output ?? "" }); exit(1) }
+  print("Passed isolated reconstruction, held candidate verification and automatic chat handle")
+  guard let batch = think.chat.compactMap(\.proposal).first, batch.changes.count == 2 else {
+    print("Missing tree commit", think.chat.map { $0.text })
+    exit(1)
+  }
+  think.draft = "Unsent notes"
+  let priorReplies = think.chat.filter { $0.kind == "reply" }.count
+  await think.decide(batch, action: "accept")
+  for _ in 0..<100 where think.busy { try await Task.sleep(for: .milliseconds(100)) }
+  guard !think.busy, think.draft == "Unsent notes", think.mode == .act,
+    think.chat.filter({ $0.kind == "user" }).count == 2,
+    think.chat.filter({ $0.kind == "reply" }).count == priorReplies + 1,
+    think.outstandingAcceptance == nil, let saved = think.saved
+  else {
+    print("Wake failed", think.chat.last?.text ?? "")
+    exit(1)
+  }
+  think.restore(saved)
+  for _ in 0..<100 where think.busy { try await Task.sleep(for: .milliseconds(100)) }
+  guard !think.busy, think.draft == "Unsent notes",
+    think.chat.filter({ $0.kind == "user" }).count == 2,
+    think.chat.filter({ $0.kind == "reply" }).count == priorReplies + 1,
+    think.outstandingAcceptance == nil
+  else {
+    print("Wake replay failed", think.chat.last?.text ?? "")
+    exit(1)
+  }
+  guard !think.nativeGo, think.chat.flatMap(\.reconstructions).last?.reconstruction?.status == "matched", think.chat.flatMap(\.reconstructions).first == handle else { exit(1) }
+  print("Passed acceptance wake, draft preservation and silent replay")
+  guard think.decisions[batch.id]?.status == "accepted" else {
+    print("Batch acceptance failed", think.reviewErrors)
+    exit(1)
+  }
+  print("Passed chat tree commit and batch acceptance")
   await browser.load("intent", edit: proposal.edit(proposal.goal))
   guard let accepted = browser.snapshot, let slot = accepted.project.nodes[proposal.node],
     slot.intentSource == "think",
@@ -557,6 +621,11 @@ import SwiftUI
   guard let snap = browser.snapshot,
     let pair = snap.project.nodes.first(where: { $0.value.name == "Count" })
   else { exit(1) }
+  let eligible = try await ProjectHelper.call(EligibleFunctions.self, "candidates", folder)
+  guard eligible.revision == snap.project.revision, eligible.ids.contains(pair.key) else {
+    print("Eligible function missing from Reconstruction")
+    exit(1)
+  }
   let q = ReconstructionRequest(
     treeID: snap.project.id, node: pair.key, revision: pair.value.revision, branch: snap.branch,
     head: snap.head, candidate: "func Count(s string) int { return len([]byte(s)) }", verified: "")
