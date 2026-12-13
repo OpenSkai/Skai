@@ -5,9 +5,15 @@ cd "$(dirname "$0")"
 base="$PWD/../build"
 app="$base/Skyra Studio.app/Contents"
 mkdir -p "$app/MacOS" "$app/Resources"
+(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/skyra-project" ./experiment/86-living-tree/cmd/project)
+(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/skyra-supervisor" ./experiment/91-runtime-supervisor)
 (cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/skyra-node" ./experiment/studio)
+(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/skyra-boot" ./experiment/80-plan-from-spec/cmd/boot)
+(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/skyra-capabilities" ./experiment/capabilities/cmd/skyra-capabilities)
+"$app/MacOS/skyra-capabilities" > "$app/Resources/capabilities.json"
 swift build -c release
 cp .build/release/Studio "$app/MacOS/Studio"
+cp ../controller/apprentice/typesys-prototype/experiment/80-plan-from-spec/planner.yaml "$app/Resources/"
 cp -R Sample "$app/Resources/"
 swift ../desktop/Icon/make-icon.swift "$base/Studio.iconset"
 iconutil -c icns "$base/Studio.iconset" -o "$app/Resources/Studio.icns"
@@ -26,4 +32,5 @@ cat > "$app/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 codesign --force --deep --sign - "$base/Skyra Studio.app"
+cp "$app/MacOS/skyra-boot" "$base/skyra-boot"
 clang -Os launcher.c -o "$base/skyra-studio"

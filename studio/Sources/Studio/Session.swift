@@ -2,11 +2,25 @@ import SwiftUI
 
 enum Mode: String, CaseIterable {
   case think = "Think"
+  case plan = "Plan"
   case act = "Act"
+
+  var icon: String {
+    switch self {
+    case .think: return "bubble.left.and.bubble.right"
+    case .plan: return "list.bullet.indent"
+    case .act: return "play.fill"
+    }
+  }
 }
 struct Event: Codable, Identifiable {
   var kind: String
   var text: String
+  var context: ContextUpdate?
+  var citations: [Citation] = []
+  var proposals: [IntentProposal] = []
+  var artifact: ThinkValue?
+  var contextRef: ThinkValue?
   var type: String?
   var turn: Int?
   var seq: Int?
@@ -14,13 +28,17 @@ struct Event: Codable, Identifiable {
   var ref: String?
   var dropped: Int?
   var trace: [Event] = []
+  var version, build, previous: String?
+  var protocolVersion: Int?
   var exit: Int?
   var output: String?
   var cwd: String?
   var origin: String?
   var id = UUID()
-  enum CodingKeys: CodingKey {
-    case kind, text, exit, output, cwd, origin, type, turn, seq, ts, ref, dropped
+  enum CodingKeys: String, CodingKey {
+    case version, build, previous
+    case protocolVersion = "protocol"
+    case kind, text, context, exit, output, cwd, origin, type, turn, seq, ts, ref, dropped
   }
 }
 
@@ -74,24 +92,41 @@ final class Channel {
   let process = Process()
   let input = Pipe()
   let output = Pipe()
-  func launch(_ receive: @escaping @MainActor (Event) -> Void) throws {
+  func launch(
+    owner: Mode, environment: [String: String], _ receive: @escaping @MainActor (Event) -> Void
+  ) throws {
     process.executableURL = Bundle.main.executableURL!.deletingLastPathComponent()
-      .appendingPathComponent("skyra-node")
+      .appendingPathComponent(owner == .think ? "skyra-supervisor" : "skyra-node")
     var env = ProcessInfo.processInfo.environment
     env["PATH"] = NSHomeDirectory() + "/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
-    process.environment = env
+    process.environment = env.merging(environment) { _, new in new }
     process.standardInput = input
     process.standardOutput = output
     try process.run()
     let reader = output.fileHandleForReading
-    Task.detached {
+    // Each long-lived pipe needs an independent reader. An idle editor can
+    // otherwise block delivery of a Think reply on FileHandle.bytes.
+    DispatchQueue.global(qos: .userInitiated).async {
+      var pending = Data()
+      let decoder = JSONDecoder()
       do {
-        for try await line in reader.bytes.lines {
-          let event = try JSONDecoder().decode(Event.self, from: Data(line.utf8))
-          await receive(event)
+        while true {
+          let chunk = reader.availableData
+          if chunk.isEmpty { break }
+          var start = chunk.startIndex
+          for end in chunk.indices where chunk[end] == 10 {
+            pending.append(chunk[start..<end])
+            let event = try decoder.decode(Event.self, from: pending)
+            DispatchQueue.main.async { receive(event) }
+            pending.removeAll(keepingCapacity: true)
+            start = end + 1
+          }
+          pending.append(chunk[start...])
         }
-      } catch { await receive(Event(kind: "error", text: error.localizedDescription)) }
-      await receive(Event(kind: "closed", text: "The runtime stopped."))
+      } catch {
+        DispatchQueue.main.async { receive(Event(kind: "error", text: error.localizedDescription)) }
+      }
+      DispatchQueue.main.async { receive(Event(kind: "closed", text: "The runtime stopped.")) }
     }
   }
   func send(_ payload: [String: Any]) throws {
@@ -106,10 +141,60 @@ final class Channel {
 }
 
 @MainActor final class Session: ObservableObject {
-  static let readers = ["ls", "cat", "head", "tail", "grep", "wc", "stat", "file", "du", "pwd"]
+  struct Entry: Decodable {
+    let name: String
+    let mutates: Bool?
+  }
+  static let catalog: [Entry] = {
+    guard let url = Bundle.main.url(forResource: "capabilities", withExtension: "json"),
+      let data = try? Data(contentsOf: url),
+      let entries = try? JSONDecoder().decode([Entry].self, from: data)
+    else { return [] }
+    return entries
+  }()
+  static let readers = catalog.filter { $0.mutates != true }.map(\.name)
+  static let writers = catalog.filter { $0.mutates == true }.map(\.name)
+  var canWrite: Bool { !humanGrants.isDisjoint(with: Self.writers) }
   @Published var mode = Mode.think
-  @Published var folder = Bundle.main.resourceURL!.appendingPathComponent("Sample")
+  @Published var inspection = ThinkContext()
+  var dragged: (URL, ThinkValue)?
+  @Published var editing = false
+  @Published var human = true {
+    didSet { if human != oldValue { resetEditor() } }
+  }
+  private var editorGoal: String?
+  func resetEditor() {
+    channels.removeValue(forKey: .act)?.stop()
+    editorGoal = nil
+    results = []
+  }
+  // The local app lives at <repository>/build/Skyra Studio.app.
+  static var defaultWorkspace: URL {
+    let build = Bundle.main.bundleURL.deletingLastPathComponent()
+    let root = build.deletingLastPathComponent()
+    if build.lastPathComponent == "build",
+      FileManager.default.fileExists(
+        atPath: root.appendingPathComponent("studio/Package.swift").path),
+      FileManager.default.fileExists(
+        atPath: root.appendingPathComponent("controller/apprentice/typesys-prototype/go.mod").path)
+    {
+      return root
+    }
+    return Bundle.main.resourceURL!.appendingPathComponent("Sample")
+  }
+  @Published var folder = Session.defaultWorkspace
   @Published var grants = Set(readers)
+  @Published var humanGrants = Set(readers)
+  @Published var nextFocus: String?
+  @Published var proposals: [String: IntentProposal] = [:]
+  var reviewNode: String?
+  private func reviewKey(_ proposal: IntentProposal) -> String {
+    "intent-review." + sessionID + "." + (proposal.ref ?? proposal.node) + "." + proposal.revision
+  }
+  func dismiss(_ proposal: IntentProposal) {
+    UserDefaults.standard.set(true, forKey: reviewKey(proposal))
+    if proposals[proposal.node] == proposal { proposals[proposal.node] = nil }
+  }
   @Published var draft = ""
   @Published var goal = Recipe.all[0].name
   @Published var source = Recipe.all[0].source
@@ -141,26 +226,55 @@ final class Channel {
   @Published private(set) var saved: SavedThink?
   @Published private(set) var restoring = false
   private var sessionID = UUID().uuidString
+  var helperEnvironment: [String: String] = [:]
   private var channels: [Mode: Channel] = [:]
-  private var channel: Channel? {
-    get { channels[mode] }
-    set { channels[mode] = newValue }
+  @Published private(set) var runtime: ThinkRuntime?
+  @Published private(set) var switching = false
+  @Published var switchError: String?
+  var busy: Bool { running != nil || switching }
+
+  func switchRuntime(to file: URL?) {
+    guard !busy, let channel = channels[.think], saved != nil, runtime != nil else { return }
+    switching = true
+    switchError = nil
+    do {
+      var command: [String: Any] = [
+        "protocol": ThinkRuntime.wireVersion, "op": file == nil ? "rollback" : "switch",
+      ]
+      if let file { command["path"] = file.path }
+      try channel.send(command)
+    } catch {
+      disconnect(.think)
+      switchError = error.localizedDescription
+    }
   }
-  var busy: Bool { running != nil }
   var canRun: Bool {
+    guard mode != .plan else { return false }
     let valid = mode == .think ? [draft] : [goal, source]
     return !busy && valid.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
   }
-  func disconnect() {
-    restoring = false
-    let old = channel
-    channel = nil
-    old?.stop()
-    running = nil
+  private func disconnect(_ owner: Mode) {
+    channels.removeValue(forKey: owner)?.stop()
+    if owner == .think {
+      runtime = nil
+      switching = false
+    }
+    if running == owner {
+      restoring = false
+      running = nil
+    }
   }
   func clear() {
+    runtime = nil
+    switching = false
+    switchError = nil
+    proposals = [:]
+    reviewNode = nil
+    nextFocus = nil
     restoring = false
     saved = nil
+    inspection = ThinkContext()
+    dragged = nil
     sessionID = UUID().uuidString
     clearStatus()
     let old = channels
@@ -177,6 +291,25 @@ final class Channel {
       return
     }
     var event = incoming
+    if let update = incoming.context {
+      for value in update.held ?? [] where value.kind == "intent_proposal" {
+        if var proposal = try? JSONDecoder().decode(
+          IntentProposal.self, from: Data(value.text.utf8))
+        {
+          proposal.ref = value.ref
+          event.proposals.append(proposal)
+          proposals[proposal.node] =
+            UserDefaults.standard.bool(forKey: reviewKey(proposal)) ? nil : proposal
+        }
+      }
+      inspection.apply(update, to: &event)
+      if !restoring, !inspection.showing, let value = event.artifact, value.name == "tree" {
+        withAnimation(.easeInOut(duration: 0.22)) {
+          inspection.focus(value, pin: true, follow: true)
+        }
+      }
+      event.context = nil
+    }
     if ["reply", "end", "error"].contains(event.kind) {
       event.trace = trace
       clearStatus()
@@ -196,68 +329,106 @@ final class Channel {
     mode = .think
     folder = URL(fileURLWithPath: item.node.directory, isDirectory: true)
     grants = Set(item.node.executables)
+    humanGrants = Set(item.human)
     saved = item
     sessionID = item.id
     restoring = true
     running = .think
-    send("")
+    send("", for: .think)
   }
 
   func cancel() {
+    guard let owner = running else { return }
     append(Event(kind: "error", text: "Stopped. Only completed turns are saved."))
-    disconnect()
+    disconnect(owner)
   }
   func run() {
-    guard canRun else { return }
-    if mode == .act { results = [] }
+    if let body = beginRun() { send(body, for: mode) }
+  }
+
+  func beginRun() -> String? {
+    guard canRun else { return nil }
+    if mode == .act {
+      if editorGoal != goal { resetEditor() }
+      editorGoal = goal
+      results = []
+    }
     let body = mode == .think ? draft : source
     if mode == .think {
       chat.append(Event(kind: "user", text: body))
       draft = ""
     }
     running = mode
-    send(body)
+    return body
   }
 
-  private func send(_ body: String) {
+  private func send(_ body: String, for owner: Mode) {
     do {
       var payload: [String: Any] = ["text": body]
-      if channel == nil {
-        if mode == .think {
+      if owner == .think {
+        payload["protocol"] = ThinkRuntime.wireVersion
+        payload["op"] = channels[owner] == nil ? "open" : "turn"
+      }
+      if channels[owner] == nil {
+        if owner == .think {
           payload["session"] = sessionID
           if saved != nil {
             payload["resume"] = true
             restoring = true
             if !body.isEmpty { draft = body }
             chat = []
+            // Replay the same conversation without discarding the open inspector.
+            inspection.beginReplay()
+            dragged = nil
           }
         }
         let next = Channel()
-        channel = next
+        channels[owner] = next
         let node: [String: Any] = [
-          "directory": folder.path, "goal": mode == .act ? goal : body,
-          "executables": grants.sorted(),
+          "directory": folder.path, "goal": owner == .act ? goal : body,
+          "executables": (owner == .think ? grants : humanGrants).sorted(),
         ]
+        payload["human"] = humanGrants.sorted()
         payload["node"] = node
-        payload["mode"] = mode.rawValue.lowercased()
-        let owner = mode
-        try next.launch { [weak self, weak next] event in
+        payload["mode"] = owner == .act && human ? "human" : owner.rawValue.lowercased()
+
+        try next.launch(owner: owner, environment: helperEnvironment) {
+          [weak self, weak next] event in
           guard let self, let next, self.channels[owner] === next else { return }
-          if self.mode != owner {
-            self.channels[owner] = nil
-            self.chat.append(
-              Event(kind: "error", text: "Conversation ended. Send a message to start a new node."))
-            return
+          if owner == .think {
+            if event.kind == "runtime" || event.kind == "switched" || event.kind == "switch_failed"
+            {
+              guard let runtime = ThinkRuntime(event) else {
+                self.disconnect(owner)
+                self.switchError = "Unsupported supervisor response."
+                return
+              }
+              self.runtime = runtime
+              self.switching = false
+              if event.kind == "switch_failed" { self.switchError = event.text }
+              return
+            }
+            if self.switching && (event.kind == "closed" || event.kind == "error") {
+              self.disconnect(owner)
+              self.switchError = event.text
+              return
+            }
           }
           if event.kind == "closed" {
-            if self.busy { self.append(Event(kind: "error", text: event.text)) }
-            self.disconnect()
+            if self.running == owner { self.append(Event(kind: "error", text: event.text)) }
+            self.disconnect(owner)
             return
           }
+          guard self.running == owner else { return }
           if event.kind == "ready" {
             self.restoring = false
-            self.running = nil
-            if !body.isEmpty { self.run() }
+            if body.isEmpty {
+              self.running = nil
+            } else {
+              self.chat.append(Event(kind: "user", text: body))
+              if self.draft == body { self.draft = "" }
+              self.send(body, for: owner)
+            }
             return
           }
           if self.restoring && event.kind != "error" {
@@ -272,16 +443,19 @@ final class Channel {
               id: self.sessionID,
               node: .init(
                 goal: self.saved?.node.goal ?? body, directory: self.folder.path,
-                executables: self.grants.sorted()), date: Date())
-          case "error", "end": self.disconnect()
+                executables: self.grants.sorted()), human: self.humanGrants.sorted(), date: Date())
+          case "end" where self.human: self.running = nil
+          case "error", "end": self.disconnect(owner)
           default: break
           }
         }
       }
-      try channel?.send(payload)
+      if owner == .think && !restoring, let nextFocus { payload["focus"] = nextFocus }
+      try channels[owner]?.send(payload)
+      if payload["focus"] != nil { nextFocus = nil }
     } catch {
       append(Event(kind: "error", text: error.localizedDescription))
-      disconnect()
+      disconnect(owner)
     }
   }
 }

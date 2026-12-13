@@ -1,0 +1,22 @@
+goal: Summarize last night's field notes
+image: act
+directory: .
+executables: [ls, grep, cat]
+children:
+  - goal: Inventory Markdown files
+    image: act
+    directory: archive
+    executables: [ls]
+  - goal: Report observations with sources
+    image: act
+    directory: archive
+    executables: [grep, cat]
+    children:
+      - goal: Find lines containing "sighting"
+        image: act
+        directory: archive
+        executables: [grep]
+      - goal: Cite each filename next to its observation
+        image: act
+        directory: archive
+        executables: [cat]

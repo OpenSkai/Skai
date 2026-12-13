@@ -1,4 +1,4 @@
-// Package node binds the three node fields to the Skyra Starlark library.
+// Package node binds node fields to the Skyra Starlark library.
 package node
 
 import (
@@ -11,9 +11,13 @@ import (
 )
 
 type Node struct {
-	Goal        string   `json:"goal"`
-	Directory   string   `json:"directory"`
-	Executables []string `json:"executables"`
+	// Results are runtime inputs from completed children, never supplied by YAML.
+	Results []string `json:"results,omitempty" yaml:"-"`
+
+	Goal        string   `json:"goal" yaml:"goal"`
+	Image       string   `json:"image,omitempty" yaml:"image"`
+	Directory   string   `json:"directory" yaml:"directory"`
+	Executables []string `json:"executables" yaml:"executables,flow"`
 }
 
 type Exec struct {
@@ -39,6 +43,12 @@ func stringsToValues(ss []string) []any {
 
 func Frame(n Node) *act.Frame {
 	received := map[string]any{"goal": n.Goal, "directory": n.Directory, "executables": stringsToValues(n.Executables)}
+	if n.Image != "" {
+		received["image"] = n.Image
+	}
+	if len(n.Results) > 0 {
+		received["results"] = stringsToValues(n.Results)
+	}
 	tools := make(map[string]string)
 	flags := make(map[string]map[string]string)
 	for i, name := range n.Executables {

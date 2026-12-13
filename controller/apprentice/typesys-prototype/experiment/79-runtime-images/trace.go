@@ -37,6 +37,7 @@ type Call struct {
 func (r *Runtime) NewTrace() *Trace {
 	n := r.n
 	n.Executables = slices.Clone(n.Executables)
+	n.Results = slices.Clone(n.Results)
 	return &Trace{Version: 2, Node: n, System: r.system, ImageSHA256: r.hash}
 }
 
@@ -80,8 +81,8 @@ func (t *Trace) Record(r *Runtime, input string, d Driver) (Result, error) {
 
 // Replay has no live driver. Regenerate all requests, observations of state
 // and notifications, then compare before allowing another turn.
-func (t *Trace) Replay(image Image) (*Runtime, error) {
-	r, err := Boot(t.Node, image)
+func (t *Trace) Replay(image Image, extra ...string) (*Runtime, error) {
+	r, err := Boot(t.Node, image, extra...)
 	if err != nil {
 		return nil, err
 	}

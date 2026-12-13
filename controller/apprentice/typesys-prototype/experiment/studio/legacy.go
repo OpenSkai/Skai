@@ -11,7 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	think "skyra/typesys-prototype/experiment/78-think"
+	images "skyra/typesys-prototype/experiment/79-runtime-images"
+	policy "skyra/typesys-prototype/experiment/81-image-context"
 	"skyra/typesys-prototype/experiment/node"
 )
 
@@ -124,7 +125,7 @@ func importLegacy(base, path string) error {
 	if len(h.Turns) == 0 || h.Node.Goal != h.Turns[0].User || !filepath.IsAbs(h.Node.Directory) {
 		return errors.New("missing Studio node")
 	}
-	core, err := think.Boot(h.Node)
+	core, err := images.Boot(h.Node, policy.Think())
 	if err != nil {
 		return err
 	}

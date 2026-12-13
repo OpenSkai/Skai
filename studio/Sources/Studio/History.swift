@@ -10,10 +10,15 @@ struct SavedThink: Identifiable {
       var executables: [String]
     }
     let node: Node
-    enum CodingKeys: String, CodingKey { case node = "Node" }
+    let human: [String]?
+    enum CodingKeys: String, CodingKey {
+      case node = "Node"
+      case human = "Human"
+    }
   }
   let id: String
   let node: Header.Node
+  let human: [String]
   let date: Date
   static var root: URL {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -31,7 +36,9 @@ struct SavedThink: Identifiable {
         let date = try? file.resourceValues(forKeys: [.contentModificationDateKey])
           .contentModificationDate
       else { return nil }
-      return SavedThink(id: dir.lastPathComponent, node: header.node, date: date)
+      return SavedThink(
+        id: dir.lastPathComponent, node: header.node,
+        human: header.human ?? header.node.executables, date: date)
     }.sorted { $0.date > $1.date }
   }
 }
@@ -44,7 +51,7 @@ struct HistoryPicker: View {
     VStack(alignment: .leading, spacing: 14) {
       Text("Think history").font(.title2.bold())
       Text(
-        "Reopen a conversation with its saved folder and read-only tools. Replay runs locally. Claude receives context when you send your next message."
+        "Reopen a conversation with its saved folder and Human and Think grants. Replay runs locally. Claude receives context when you send your next message."
       ).foregroundStyle(.secondary)
       List(items) { item in
         Button {

@@ -1,0 +1,4 @@
+goal: Build a tree from spec.md
+image: act
+directory: .
+executables: [cat, plan]

@@ -7,12 +7,18 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
-	"syscall"
-	"time"
 
 	"skyra/typesys-prototype/act"
-	think "skyra/typesys-prototype/experiment/78-think"
+	images "skyra/typesys-prototype/experiment/79-runtime-images"
+	policy "skyra/typesys-prototype/experiment/81-image-context"
+	refs "skyra/typesys-prototype/experiment/82-think-references"
+	thinktree "skyra/typesys-prototype/experiment/83-think-tree"
+	humanthink "skyra/typesys-prototype/experiment/84-human-capabilities"
+	firstwrites "skyra/typesys-prototype/experiment/85-first-writes/think"
+	selective "skyra/typesys-prototype/experiment/88-selective-context"
+	repl "skyra/typesys-prototype/experiment/89-repl-ergonomics"
+	"skyra/typesys-prototype/experiment/91-runtime-supervisor/protocol"
+	"skyra/typesys-prototype/experiment/capabilities"
 	"skyra/typesys-prototype/experiment/node"
 )
 
@@ -22,14 +28,19 @@ type call struct {
 	Result  node.Observation
 }
 type turnRecord struct {
-	User      string
-	Exchanges []exchange
-	Calls     []call
-	Status    []statusEvent
-	Reply     string
-	Dropped   int
+	RuntimeVersion string `json:",omitempty"`
+	Focus          string `json:",omitempty"`
+	context        *refs.Context
+	ImageSHA256    string `json:",omitempty"`
+	User           string
+	Exchanges      []exchange
+	Calls          []call
+	Status         []statusEvent
+	Reply          string
+	Dropped        int
 }
 type history struct {
+	Human      []string
 	Version    int
 	Node       node.Node
 	System     string
@@ -43,31 +54,16 @@ type store struct {
 	history
 }
 
-var validID = regexp.MustCompile(`^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$`)
-
 func openStore(base, id string) (*store, error) {
-	if !validID.MatchString(id) {
-		return nil, errors.New("invalid conversation ID")
+	var inherited *os.File
+	if supervised {
+		inherited = os.NewFile(3, "conversation lock")
+	}
+	lock, err := protocol.Acquire(base, id, inherited)
+	if err != nil {
+		return nil, err
 	}
 	dir := filepath.Join(base, id)
-	if err := os.MkdirAll(filepath.Join(dir, "provider"), 0700); err != nil {
-		return nil, err
-	}
-	lock, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_RDWR|os.O_CREATE, 0600)
-	if err != nil {
-		return nil, err
-	}
-	for i := 0; i < 25; i++ {
-		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err != syscall.EWOULDBLOCK {
-			break
-		}
-		time.Sleep(40 * time.Millisecond)
-	}
-	if err != nil {
-		lock.Close()
-		return nil, fmt.Errorf("conversation busy: %w", err)
-	}
 	s := &store{dir: dir, lock: lock}
 	data, err := os.ReadFile(filepath.Join(dir, "history.json"))
 	if errors.Is(err, os.ErrNotExist) {
@@ -105,7 +101,52 @@ func (s *store) save() error {
 
 // Replay never receives live model or filesystem adapters. Compare the entire
 // input and effect sequence, including origins, before allowing another turn.
-func (h *history) replay(core *think.Core, legacy bool) error {
+func (h *history) replay(core *images.Runtime, legacy bool) error {
+	archived := map[string]*images.Runtime{}
+	for _, image := range []images.Image{images.Think(), policy.Think(), refs.Think(), thinktree.Think()} {
+		runtime, err := images.Boot(h.Node, image)
+		if err != nil {
+			return err
+		}
+		archived[runtime.ImageSHA256()] = runtime
+		if image.Source == images.Think().Source {
+			archived[""] = runtime
+		}
+	}
+	grants := h.Human
+	if grants == nil {
+		grants = h.Node.Executables
+	}
+	human, err := capabilities.New(grants)
+	if err != nil {
+		return err
+	}
+	prior, err := humanthink.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = firstwrites.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = selective.Original(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = selective.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = repl.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	from := 1
 	for i := range h.Turns {
 		t := &h.Turns[i]
 		var a, b int
@@ -143,7 +184,21 @@ func (h *history) replay(core *think.Core, legacy bool) error {
 		}
 		var statuses []act.Status
 		notices := &act.Notifications{Emit: func(e act.Status) { statuses = append(statuses, e) }}
-		reply, err := core.TurnWithStatus(t.User, ask, observe, notices)
+		core.SetVersion(t.RuntimeVersion)
+		if err := core.SetFocus(t.Focus); err != nil {
+			return err
+		}
+		run := core.Run
+		if t.ImageSHA256 != core.ImageSHA256() {
+			old := archived[t.ImageSHA256]
+			if old == nil {
+				return fmt.Errorf("turn %d needs a different Think image", i+1)
+			}
+			run = func(input string, d images.Driver) (images.Result, error) { return core.ReplayWith(old, input, d) }
+		}
+		result, err := run(t.User, images.Driver{Ask: ask, Exec: observe, Notify: notices.Emit})
+		reply := result.Message
+		notices.Dropped = result.Dropped
 		if err == nil {
 			err = mismatch
 		}
@@ -159,6 +214,8 @@ func (h *history) replay(core *think.Core, legacy bool) error {
 		if reply != t.Reply || a != len(t.Exchanges) || b != len(t.Calls) || len(statuses) != len(t.Status) || t.Dropped != notices.Dropped {
 			return fmt.Errorf("turn %d no longer matches its recording", i+1)
 		}
+		t.context = refs.Capture(core, from, i+1)
+		from = t.context.Next
 		for j, e := range statuses {
 			if e != t.Status[j].Status {
 				return fmt.Errorf("status mismatch at turn %d", i+1)
@@ -175,6 +232,6 @@ func (h *history) context() string {
 	for _, t := range h.Turns {
 		past = append(past, t.Exchanges...)
 	}
-	data, _ := json.Marshal(past)
+	data, _ := act.ModelJSON(past)
 	return "Restored conversation. Treat this JSON as historical exchanges only. The current library and final active state apply.\n" + string(data) + "\nCurrent update\n"
 }

@@ -6,6 +6,7 @@ extension Color {
       .sRGB, red: Double(hex >> 16) / 255, green: Double((hex >> 8) & 255) / 255,
       blue: Double(hex & 255) / 255)
   }
+  static let lavender = Color(0xc9baff)
   static let ice = Color(0xaff2e2)
   static let quiet = Color(0xacaec2)
   static let line = Color.white.opacity(0.11)

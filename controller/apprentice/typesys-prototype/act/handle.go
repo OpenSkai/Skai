@@ -20,6 +20,7 @@ import (
 // A part is one substitution: an address into a held var, and the words
 // matched in it, if any. Its value is what the address holds.
 type part struct {
+	hit       *searchHit
 	flagOwner string // only an executable-supplied flag can set this
 	origin    string // directory for relative paths, empty for non-tool inputs
 	addr      string
@@ -127,6 +128,14 @@ func (h *Handle) Attr(name string) (starlark.Value, error) {
 	if err != nil {
 		return nil, err
 	}
+	if p.hit != nil {
+		switch name {
+		case "match":
+			return p.hit.match, nil
+		case "context":
+			return p.hit.context, nil
+		}
+	}
 	m, ok := p.v.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("%s has no field .%s: it is not a record", h, name)
@@ -141,6 +150,9 @@ func (h *Handle) Attr(name string) (starlark.Value, error) {
 func (h *Handle) AttrNames() []string {
 	names := []string{"lines", "text"}
 	if len(h.parts) == 1 && h.parts[0].words == nil {
+		if h.parts[0].hit != nil {
+			names = append(names, "context")
+		}
 		if m, ok := h.parts[0].v.(map[string]any); ok {
 			for k := range m {
 				names = append(names, k)

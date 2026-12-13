@@ -30,12 +30,23 @@ type Shell struct {
 
 func Allowed(name string) bool { _, ok := spec.Lookup(name); return ok }
 func Open(n node.Node) (*Shell, error) {
+	return OpenAt(nil, n.Directory, n)
+}
+
+// OpenAt keeps directory resolution anchored to the parent grant.
+func OpenAt(parent *os.Root, path string, n node.Node) (*Shell, error) {
 	for _, name := range n.Executables {
 		if !Allowed(name) {
 			return nil, fmt.Errorf("unknown read-only executable %q", name)
 		}
 	}
-	root, err := os.OpenRoot(n.Directory)
+	var root *os.Root
+	var err error
+	if parent == nil {
+		root, err = os.OpenRoot(path)
+	} else {
+		root, err = parent.OpenRoot(path)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -48,18 +59,25 @@ const maxOutput = 32 << 10
 type output struct {
 	buf      bytes.Buffer
 	overflow bool
+	limit    int
 }
 
 func (o *output) Write(p []byte) (int, error) {
-	if len(p) > maxOutput-o.buf.Len() {
+	if len(p) > o.limit-o.buf.Len() {
 		o.overflow = true
-		return 0, fmt.Errorf("output exceeds %d bytes", maxOutput)
+		return 0, fmt.Errorf("output exceeds %d bytes", o.limit)
 	}
 	return o.buf.Write(p)
 }
 
-func failure(err error) node.Observation { return node.Observation{Exit: 1, Stderr: err.Error()} }
-func (s *Shell) Exec(e node.Exec) node.Observation {
+func failure(err error) node.Observation           { return node.Observation{Exit: 1, Stderr: err.Error()} }
+func (s *Shell) Exec(e node.Exec) node.Observation { return s.exec(e, maxOutput) }
+
+// ExecHeld is for Think's selective context image. Its projection bounds what
+// enters a prompt independently of the amount retained by the driver.
+func (s *Shell) ExecHeld(e node.Exec) node.Observation { return s.exec(e, 8<<20) }
+
+func (s *Shell) exec(e node.Exec, limit int) node.Observation {
 	cwd, err := filepath.Rel(s.directory, e.Directory)
 	if err != nil || !filepath.IsLocal(cwd) || len(e.Argv) == 0 {
 		return failure(fmt.Errorf("exec outside node grant"))
@@ -140,13 +158,13 @@ func (s *Shell) Exec(e node.Exec) node.Observation {
 				continue
 			}
 			if slices.Contains(flags, "-l") {
-				meta, err := entry.Info()
+				meta, err := s.root.Lstat(filepath.Join(path, entry.Name()))
 				if err != nil {
 					return failure(err)
 				}
 				fmt.Fprintf(&b, "%s %s %s ", meta.Mode(), sizeText(meta.Size(), flags), meta.ModTime().UTC().Format("2006-01-02 15:04"))
 			}
-			if b.Len()+len(entry.Name())+1 > maxOutput {
+			if b.Len()+len(entry.Name())+1 > limit {
 				return failure(fmt.Errorf("listing too large"))
 			}
 			b.WriteString(entry.Name())
@@ -155,12 +173,12 @@ func (s *Shell) Exec(e node.Exec) node.Observation {
 		return node.Observation{Stdout: b.String(), Origin: filepath.Join(s.directory, path)}
 	case "du":
 		var size int64
-		err := fs.WalkDir(s.root.FS(), filepath.Clean(path), func(_ string, d fs.DirEntry, err error) error {
+		err := fs.WalkDir(s.root.FS(), filepath.Clean(path), func(entryPath string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
 			}
 			if d.Type().IsRegular() {
-				i, err := d.Info()
+				i, err := s.root.Lstat(entryPath)
 				if err != nil {
 					return err
 				}
@@ -198,11 +216,14 @@ func (s *Shell) Exec(e node.Exec) node.Observation {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, argv...)
-	var stdout, stderr output
+	stdout, stderr := output{limit: limit}, output{limit: maxOutput}
 	cmd.Env = []string{"LC_ALL=C"}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = f, &stdout, &stderr
 	err = cmd.Run()
-	if stdout.overflow || stderr.overflow {
+	if stdout.overflow {
+		return failure(fmt.Errorf("output exceeds %d bytes", limit))
+	}
+	if stderr.overflow {
 		return failure(fmt.Errorf("output exceeds %d bytes", maxOutput))
 	}
 	if ctx.Err() != nil {
@@ -251,4 +272,13 @@ func sizeText(size int64, flags []string) string {
 		value /= 1024
 	}
 	return fmt.Sprint(size)
+}
+
+// ResolvePath applies the same cwd and handle origin rules to external drivers.
+func (s *Shell) ResolvePath(e node.Exec, index int) (string, error) {
+	cwd, err := filepath.Rel(s.directory, e.Directory)
+	if err != nil || !filepath.IsLocal(cwd) || index < 1 || index >= len(e.Argv) {
+		return "", fmt.Errorf("exec outside node grant")
+	}
+	return s.path(e, cwd, index)
 }

@@ -10,18 +10,72 @@ Build from this directory with Xcode and Go 1.25 installed.
 open "../build/Skyra Studio.app"
 ```
 
-The app opens on a bundled sample folder. Use ⌘O to select a workspace and
-choose which of the ten read-only commands to grant. A change resets both
-sessions. Only grant a folder you are comfortable sharing with your model.
+The local build opens in the Skyra repository. A standalone copy outside the
+repository defaults to the bundled Sample folder. Saved conversations reopen
+in their original workspaces. Use ⌘O to select a workspace and set the
+**Human** and **Think** grants. Human sets the upper bound for executable
+trees. Think can call `tools.capabilities()` to see that catalog, and can
+directly run only the tools selected for Think. See
+[Experiment 84](../controller/apprentice/typesys-prototype/experiment/84-human-capabilities/README.md).
+The Human-only tools `write`, `edit`, and `mkdir` start disabled. Enable them
+in ⌘O to use them locally or delegate them to Act. Completed changes persist
+if a later step fails. See [Experiment 85](../controller/apprentice/typesys-prototype/experiment/85-first-writes/README.md).
+Changing access resets both sessions. Only grant a folder you are comfortable
+sharing with your model.
 
-- **Think** (⌘1) sends a message with ⌘Return. It uses the signed-in Claude
+- **Think** (⌘1) uses Return or ⌘Return to send and ⇧Return for a new line.
+  It uses the signed-in Claude
   CLI from the Skyra Think harness. The provider receives messages and
   observations, including any file contents the model reads. Suggested
   questions populate the composer for editing before sending.
-- **Act** (⌘2) runs a local Starlark program with ⌘Return. Start with an
-  example and expand each call to inspect its output. Examples replace the
-  editor contents. Program locals reset on each run. A program that reaches
-  the end without calling done or give_up reports continue.
+  After a reply, use **Runtime → Switch runtime…** to try a trusted
+  replacement worker in this conversation. Build one from the Skyra root
+  with `./build-runtime 91b`. The same menu offers rollback. Reopening
+  the conversation starts the bundled worker again.
+  See [Experiment 91](../controller/apprentice/typesys-prototype/experiment/91-runtime-supervisor/README.md).
+  Ask Think to explore the workspace and draft a tree. The first draft opens
+  beside chat when the inspector is closed. Follow `$tree` while revising, then
+  select **Review in Act**. A held tree runs relative to the original Think
+  workspace. **Run tree** starts execution. See [Experiment 83](../controller/apprentice/typesys-prototype/experiment/83-think-tree/README.md).
+  Hover over a citation for a preview or click to read it beside the conversation.
+  The inspector stays open while you type and send. Right-click to pin the current version or follow a variable like `$spec`.
+  Each reply includes a system-owned `$context` snapshot. Pin `$context` for
+  live updates or a numbered snapshot such as `$C4` for that turn. Viewing
+  these values stays local. See [Experiment 82](../controller/apprentice/typesys-prototype/experiment/82-think-references/README.md).
+  Think can hold and inspect pages of results and call an isolated, tool-free
+  Judge for selected data. Each judgment makes a separate Claude request.
+  See [Experiment 88](../controller/apprentice/typesys-prototype/experiment/88-selective-context/README.md).
+  [Experiment 89](../controller/apprentice/typesys-prototype/experiment/89-repl-ergonomics/README.md)
+  adds local search over held text, reasons for uncertain judgments and a
+  live call budget. Switch tabs during a run to browse the project. An
+  hourglass marks the active tab and replies stay with their conversation.
+  Studio runs one task at a time.
+  In an imported project, select a node in Plan and choose **Ask Think**.
+  Review the suggested intent from the reply or the **Proposals** menu.
+  A fresh scan checks the node revision before acceptance. Expand **Identity**
+  to inspect the full node and tree revisions.
+  See [Experiment 90](../controller/apprentice/typesys-prototype/experiment/90-intent-review/README.md).
+- **Plan** (⌘2) opens the workspace tree. To try reconstruction, select
+  `lineCount` in an imported Skyra project and choose **Reconstruct…**.
+  Review the candidate before running native tests. Building and switching
+  Think leave the workspace source intact. See
+  [Experiment 92](../controller/apprentice/typesys-prototype/experiment/92-reconstruction/README.md).
+  Use the scope icon next to a
+  directory to focus the outline, filters and search. Click the workspace
+  name to clear focus. **Use in Think** stages the focus for the next
+  message when Think has both ls and cat. Go documentation supplies initial intents. Select a
+  declaration to review the signature, intent and source. Human intent edits
+  survive rescans. Import or save to persist the whole workspace tree in
+  `.skyra/project.json`. Commit it with the source to inspect previous revisions.
+  See [Experiment 87](../controller/apprentice/typesys-prototype/experiment/87-workspace-plan/README.md).
+- **Act** (⌘3) loads a saved tree for review. **Run tree** executes it using
+  the tree’s own folder and the subset of Human grants listed on each node. Child answers and Think
+  observations can go to Claude. Dropping a file only previews it.
+  **Starlark editor** runs a local program with ⌘Return using the sidebar
+  workspace. **Human · Create** lets you pass strings to tools and keep variables
+  across runs for the same goal. Use the reset arrow to clear them.
+  **Act · Derive** starts fresh and requires handles. See
+  [Experiment 81](../controller/apprentice/typesys-prototype/experiment/81-image-context/README.md).
 - **New session** (⌘N) clears conversation and results while keeping the
   program. Completed Think turns remain available in History. Drafts and
   Act results stay in memory. The Claude CLI keeps its own session records.

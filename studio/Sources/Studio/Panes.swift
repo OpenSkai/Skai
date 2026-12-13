@@ -13,7 +13,10 @@ extension Workspace {
           Spacer().frame(height: 6)
           ForEach(
             [
-              ("square.stack.3d.up", "Give me a tour of this folder"),
+              (
+                "point.3.connected.trianglepath.dotted",
+                "Explore this workspace and draft a tree for my task"
+              ),
               ("text.alignleft", "Summarize the key files"),
               ("point.3.connected.trianglepath.dotted", "How do these files fit together?"),
             ], id: \.1
@@ -37,11 +40,52 @@ extension Workspace {
         log(s.chat)
       }
       VStack(spacing: 12) {
-        TextField("Message Think…", text: $s.draft, axis: .vertical).lineLimit(2...6)
-          .font(.system(size: 16)).textFieldStyle(.plain).focused($typing)
-          .onSubmit { if s.canRun { s.run() } }
+        if let path = s.nextFocus {
+          HStack {
+            Label("Project focus  " + path, systemImage: "scope").lineLimit(1).truncationMode(.head)
+            Spacer()
+            Button {
+              s.nextFocus = nil
+            } label: {
+              Image(systemName: "xmark.circle.fill")
+            }.help("Remove pending focus")
+          }.font(.callout).foregroundStyle(Color.ice)
+        }
+        // Measure the draft at the current pane width, including a trailing blank line.
+        Text(s.draft + "\u{200B}")
+          .lineLimit(2...6).fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .hidden().accessibilityHidden(true)
+          .overlay(alignment: .topLeading) {
+            if s.draft.isEmpty {
+              Text("Message Think…").foregroundStyle(Color.quiet).allowsHitTesting(false)
+            }
+            TextEditor(text: $s.draft)
+              .scrollContentBackground(.hidden).focused($typing)
+              .padding(.horizontal, -5)
+          }
+          .font(.system(size: 16))
+          .onAppear {
+            if CommandLine.arguments.contains("--smoke") { typing = true }
+            guard composerMonitor == nil else { return }
+            composerMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+              guard typing, event.keyCode == 36 || event.keyCode == 76,
+                event.modifierFlags.intersection([.shift, .command, .option, .control]).isEmpty,
+                let editor = event.window?.firstResponder as? NSTextView,
+                !editor.hasMarkedText()
+              else { return event }
+              if !actorLoader.running && s.canRun && !CommandLine.arguments.contains("--smoke") {
+                s.run()
+              }
+              return nil
+            }
+          }
+          .onDisappear {
+            if let composerMonitor { NSEvent.removeMonitor(composerMonitor) }
+            composerMonitor = nil
+          }
         HStack {
-          if s.busy {
+          if s.running == .think {
             ProgressView().controlSize(.small)
             liveStatus
           } else {
@@ -50,22 +94,24 @@ extension Workspace {
           }
           Spacer()
           Button {
-            if s.busy { s.cancel() } else { s.run() }
+            if s.running == .think { s.cancel() } else { s.run() }
           } label: {
-            Image(systemName: s.busy ? "stop.fill" : "arrow.up").font(
+            Image(systemName: s.running == .think ? "stop.fill" : "arrow.up").font(
               .system(size: 17, weight: .semibold)
             )
             .foregroundStyle(Color.night).frame(width: 34, height: 34)
-            .background(Color.ice.opacity(s.canRun || s.busy ? 1 : 0.5), in: Circle())
-          }.keyboardShortcut(.return, modifiers: .command).disabled(!s.canRun && !s.busy)
-            .help(s.busy ? "Stop" : "Send (⌘↩)")
+            .background(Color.ice.opacity(s.canRun || s.running == .think ? 1 : 0.5), in: Circle())
+          }.keyboardShortcut(.return, modifiers: .command).disabled(
+            (!s.canRun || actorLoader.running) && s.running != .think
+          )
+          .help(s.running == .think ? "Stop" : "Send (⌘↩)")
         }.font(.system(size: 12)).foregroundStyle(Color.quiet)
       }.padding(18).background(Color(0x1e1f2c), in: RoundedRectangle(cornerRadius: 19))
         .overlay(
           RoundedRectangle(cornerRadius: 19).stroke(typing ? Color.ice.opacity(0.55) : .line)
         )
         .padding(.horizontal, 36).padding(.vertical, 12)
-      Text("Think shares messages and file observations with Claude.   ⌘↩ Send")
+      Text("Think shares messages and file observations with Claude.   ⇧↩ New line   ⌘↩ Send")
         .font(.system(size: 11)).foregroundStyle(Color.quiet).padding(.bottom, 22)
     }
   }
@@ -75,6 +121,8 @@ extension Workspace {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 16) {
           ForEach(events) { event in
+            let isMessage = event.kind == "user" || event.kind == "reply"
+            let accent = event.kind == "user" ? Color.lavender : Color.ice
             VStack(alignment: .leading, spacing: 8) {
               switch event.kind {
               case "exec", "end":
@@ -106,8 +154,37 @@ extension Workspace {
               default:
                 VStack(alignment: .leading, spacing: 7) {
                   Text(event.kind == "user" ? "You" : event.kind == "error" ? "Session" : "Think")
-                    .font(.headline).foregroundStyle(event.kind == "error" ? Color.orange : .ice)
-                  Text(event.text).font(.system(size: 15)).lineSpacing(4)
+                    .font(.headline).foregroundStyle(event.kind == "error" ? Color.orange : accent)
+                  if event.citations.isEmpty {
+                    Text(event.text).font(.system(size: 15)).lineSpacing(4)
+                  } else {
+                    ReplyText(event: event) { value, pin, follow in
+                      focus(value, pin: pin, follow: follow)
+                    }.fixedSize(horizontal: false, vertical: true)
+                  }
+                  ForEach(event.proposals.indices, id: \.self) { index in
+                    let proposal = event.proposals[index]
+                    Button {
+                      planFocus = "."
+                      s.reviewNode = proposal.node
+                      s.mode = .plan
+                    } label: {
+                      Label(
+                        (s.proposals[proposal.node] == proposal ? "Review intent for " : "View ")
+                          + proposal.name + " in Plan",
+                        systemImage: "text.badge.checkmark")
+                    }.buttonStyle(.bordered)
+                  }
+                  if let artifact = event.artifact { valueRow(artifact) }
+                  if let context = event.contextRef {
+                    Button {
+                      focus(context)
+                    } label: {
+                      Label("$context = " + (context.ref ?? ""), systemImage: "square.stack.3d.up")
+                        .font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.quiet)
+                        .padding(.vertical, 4)
+                    }.help(context.tip).contextMenu { pinActions(context) }
+                  }
                 }
               }
               if !event.trace.isEmpty {
@@ -123,9 +200,17 @@ extension Workspace {
                   Text(traceTitle(event)).foregroundStyle(Color.quiet)
                 }.font(.system(size: 12))
               }
-            }.textSelection(.enabled).id(event.id)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, isMessage ? 14 : 0)
+            .padding(.vertical, isMessage ? 12 : 0)
+            .background(
+              isMessage ? accent.opacity(0.08) : Color.clear,
+              in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .textSelection(.enabled).id(event.id)
           }
-        }.padding(.horizontal, 36).padding(.vertical, 20)
+        }.padding(.horizontal, s.inspection.showing ? 20 : 36).padding(.vertical, 20)
       }.onChange(of: events.last?.id, initial: true) { _, id in
         if let id { reader.scrollTo(id, anchor: .bottom) }
       }
@@ -174,15 +259,29 @@ extension Workspace {
       }.padding(.vertical, 20).disabled(s.busy)
       VStack(spacing: 0) {
         HStack {
-          Label("Starlark", systemImage: "curlybraces").foregroundStyle(Color.quiet)
+          Picker("Image", selection: $s.human) {
+            Text("Human · Create").tag(true)
+            Text("Act · Derive").tag(false)
+          }.labelsHidden().pickerStyle(.segmented).frame(width: 235).disabled(s.busy)
+          if s.human {
+            Button {
+              s.resetEditor()
+            } label: {
+              Image(systemName: "arrow.counterclockwise")
+            }.help("Reset Human variables").disabled(s.busy)
+          }
           Spacer()
           Button {
-            if s.busy { s.cancel() } else { s.run() }
+            if s.running == .act { s.cancel() } else { s.run() }
           } label: {
-            Label(s.busy ? "Stop" : "Run", systemImage: s.busy ? "stop.fill" : "play.fill")
-              .foregroundStyle(Color.night).font(.system(size: 13, weight: .semibold))
-              .padding(.vertical, 7).padding(.horizontal, 14).background(Color.ice, in: Capsule())
-          }.keyboardShortcut(.return, modifiers: .command).disabled(!s.canRun && !s.busy)
+            Label(
+              s.running == .act ? "Stop" : "Run",
+              systemImage: s.running == .act ? "stop.fill" : "play.fill"
+            )
+            .foregroundStyle(Color.night).font(.system(size: 13, weight: .semibold))
+            .padding(.vertical, 7).padding(.horizontal, 14).background(Color.ice, in: Capsule())
+          }.keyboardShortcut(.return, modifiers: .command).disabled(
+            (!s.canRun || actorLoader.running) && s.running != .act)
         }.padding(.horizontal, 16).padding(.vertical, 10)
         Divider()
         TextEditor(text: $s.source).font(.system(size: 14, design: .monospaced))
@@ -201,10 +300,15 @@ extension Workspace {
       HStack {
         Text("Run output").font(.headline)
         Spacer()
-        if s.busy {
+        if s.running == .act {
           liveStatus.font(.caption)
         } else {
-          Text("Local · Read only").foregroundStyle(Color.quiet)
+          Text(
+            s.canWrite
+              ? "Local · Writes enabled"
+              : (s.human ? "Local · Variables persist for this goal" : "Local · Read only")
+          )
+          .foregroundStyle(Color.quiet)
         }
       }.padding(.top, 22).padding(.bottom, 12)
       Divider()

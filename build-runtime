@@ -1,0 +1,12 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+version=${1:-$(date +%Y%m%d-%H%M%S)}
+case "$version" in
+  *[!A-Za-z0-9._-]*|.|..) echo "Use a version with letters, numbers, dots, dashes or underscores" >&2; exit 2 ;;
+esac
+out="$PWD/build/runtimes/$version"
+mkdir -p "$out"
+cd controller/apprentice/typesys-prototype
+go build -ldflags "-X main.runtimeVersion=$version" -o "$out/skyra-node" ./experiment/studio
+printf '%s\n' "$out/skyra-node"

@@ -28,6 +28,14 @@ const (
 // its name. An act frame's program calls exactly Tools; a delegate frame's
 // program calls no tool, and only delegates.
 type Frame struct {
+	Selection *Selection `json:"-"`
+	// Author comes only from the trusted image. Empty means derive-only.
+	Author   string         `json:"-"`
+	Authored map[int]string `json:",omitempty"`
+
+	// Returned holds the answer handles rendered by done, or its evidence if unpaired.
+	Returned []string `json:"-"`
+
 	Flags            map[string]map[string]string `json:",omitempty"`
 	WorkingDirectory string                       `json:",omitempty"` // Nonempty only in nodes supporting cd.
 
@@ -101,6 +109,33 @@ func (r *run) step(final string, groups [][]part) string {
 	return strings.Join(append(lines, strings.TrimSpace(final+" "+strings.Join(names, " "))), "\n")
 }
 
+func (r *run) argument(fn string, i int, v starlark.Value) (*Handle, error) {
+	if r.f.Author != "" {
+		if value, ok := starlark.AsString(v); ok {
+			s := r.f.Selection
+			intern := s != nil && s.Ergonomics && fn != "create"
+			if intern {
+				if n, ok := s.operands[value]; ok {
+					return heldHandle(n, value), nil
+				}
+				if s.operands == nil {
+					s.operands = make(map[string]int)
+				}
+				s.operands[value] = r.f.Next
+			}
+			if r.f.Authored == nil {
+				r.f.Authored = map[int]string{}
+			}
+			n := r.f.Next
+			r.f.Next++
+			r.f.Held[n] = value
+			r.f.Authored[n] = r.f.Author
+			return heldHandle(n, value), nil
+		}
+	}
+	return handleArg(fn, i, v)
+}
+
 func handleArg(fn string, i int, v starlark.Value) (*Handle, error) {
 	h, ok := v.(*Handle)
 	if !ok {
@@ -149,7 +184,7 @@ func (r *run) tool(name, addr string) *starlark.Builtin {
 		groups := [][]part{{{addr: addr, v: name}}}
 		argv := []string{name}
 		for i, a := range args {
-			h, err := handleArg(name, i, a)
+			h, err := r.argument(name, i, a)
 			if err != nil {
 				return nil, err
 			}
@@ -183,7 +218,7 @@ func (r *run) cd(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, k
 			step += " .."
 			argv = append(argv, "..")
 		} else {
-			h, err := handleArg("cd", 0, path)
+			h, err := r.argument("cd", 0, path)
 			if err != nil {
 				return nil, err
 			}
@@ -279,6 +314,15 @@ func (r *run) delegate() *starlark.Builtin {
 // load(), so a program reaches nothing more.
 func (r *run) predeclared() starlark.StringDict {
 	d := r.names()
+	if r.f.Author != "" {
+		d["create"] = starlark.NewBuiltin("create", func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+			var value starlark.Value
+			if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &value); err != nil {
+				return nil, err
+			}
+			return r.argument("create", 0, value)
+		})
+	}
 	if r.f.delegates() {
 		d["delegate"] = r.delegate()
 		return d
@@ -293,6 +337,22 @@ func (r *run) predeclared() starlark.StringDict {
 			tools[name] = bindFlags(b, flags)
 		} else {
 			tools[name] = b
+		}
+	}
+	if r.f.Selection != nil {
+		if r.f.Selection.Ergonomics {
+			d["find"] = starlark.NewBuiltin("find", r.find)
+			d["runtime"] = &runtimeInfo{r}
+		}
+		d["hold"] = starlark.NewBuiltin("hold", r.selectValue)
+		d["inspect"] = starlark.NewBuiltin("inspect", r.selectValue)
+		d["focus"] = starlark.NewBuiltin("focus", r.focus)
+		d["judge"] = starlark.NewBuiltin("judge", r.selectionEffect)
+		if tools["ls"] != nil && tools["cat"] != nil {
+			if r.f.Selection.IntentReview {
+				d["propose_intent"] = starlark.NewBuiltin("propose_intent", r.proposeIntent)
+			}
+			tools["tree"] = starlark.NewBuiltin("tree", r.selectionEffect)
 		}
 	}
 	d["tools"] = &starlarkstruct.Module{Name: "tools", Members: tools}
@@ -324,7 +384,7 @@ func (r *run) names() starlark.StringDict {
 			if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 2, &v, &w); err != nil {
 				return nil, err
 			}
-			h, err := handleArg("words", 0, v)
+			h, err := r.argument("words", 0, v)
 			if err != nil {
 				return nil, err
 			}
@@ -343,11 +403,16 @@ func (r *run) names() starlark.StringDict {
 			}
 			var groups [][]part
 			for i, a := range args {
-				h, err := handleArg("done", i, a)
+				h, err := r.argument("done", i, a)
 				if err != nil {
 					return nil, err
 				}
 				groups = append(groups, h.parts)
+			}
+			for i, parts := range groups {
+				if len(groups) == 1 || (i >= 2 && i%2 == 0) {
+					r.f.Returned = append(r.f.Returned, text((&Handle{parts}).value()))
+				}
 			}
 			r.end = &End{Kind: "done", Final: r.step("final: return: done", groups)}
 			return nil, finished
@@ -376,6 +441,10 @@ func RunSilent(f *Frame, program string, c Caller) *End {
 }
 
 func runProgram(f *Frame, program string, c Caller, printFn func(*starlark.Thread, string), session *Session) *End {
+	f.Returned = nil
+	if f.Selection != nil {
+		f.Selection.begin()
+	}
 	r := &run{f: f, caller: c}
 	if session != nil {
 		session.current = *r
@@ -467,5 +536,10 @@ This frame delegates: its program calls no tool.
 		flagDocs(&b, n, f.Flags[n])
 	}
 	b.WriteString("Every argument and answer must be a handle. A program that ends without done or give_up hands the next step back to you.\n")
-	return b.String()
+	doc := b.String()
+	if f.Author != "" {
+		doc = strings.Replace(doc, "plain values: use them in conditions, never as arguments", "plain values for local computation", 1)
+		doc = strings.Replace(doc, "Every argument and answer must be a handle.", "create(text) holds authored text and returns a reusable handle. Tool operands, cd, words and done also hold strings automatically. Existing handles retain their source.", 1)
+	}
+	return doc
 }
