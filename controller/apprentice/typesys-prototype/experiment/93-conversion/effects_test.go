@@ -107,6 +107,26 @@ if len(tools.conversion.verifications(leaf).records)!=0:fail("empty")`)
 if summary.reconstructed.text!="1" or summary.matched.text!="1":fail("persistence")
 history=tools.conversion.verifications(leaf)
 if len(history.records)!=2 or history.records[0].outcome.text!="matched":fail("history")`)
+	// A build tag can exclude the file without changing the declaration revision.
+	path := filepath.Join(dir, "sub/demo.go")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, append([]byte("//go:build frozen\n\n"), original...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	record(`summary=tools.conversion.status().summary
+if summary.reconstructed.text!="0" or summary.matched.text!="0" or summary.historical_only.text!="1":fail("excluded evidence")
+history=tools.conversion.verifications(leaf)
+if len(history.records)!=2:fail("lost history")
+for entry in history.records:
+    if entry.current.text!="false" or entry.candidate_reusable.text!="false" or "build constraints" not in entry.inactive_reason.text:fail("excluded record")`)
+	if err = os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	record(`summary=tools.conversion.status().summary
+if summary.matched.text!="1" or summary.historical_only.text!="0":fail("eligibility restored")`)
 	if err := s.Project.SetIntent(q.Node, "A revised goal."); err != nil {
 		t.Fatal(err)
 	}

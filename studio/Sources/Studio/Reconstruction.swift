@@ -11,6 +11,108 @@ struct ReconstructionReport: Decodable, Sendable {
   }
   let candidate, verified, binary, version: String
   let checks: [Check]
+  var candidate_sha256: String?
+  var head: String?
+  var warning: String?
+  var samples: SampleCoverage?
+  var counterexample: Mismatch?
+}
+
+struct SampleCoverage: Decodable, Sendable {
+  let total, compared: Int
+  let edge_cases: [String]
+  let generator: String
+  let probes: [String]?
+  let challenges: [String]?
+  let challenge_results: [Mismatch]?
+  let original_varied: Bool?
+  let mismatches: Int?
+  let examples: [Mismatch]?
+}
+struct Mismatch: Decodable, Sendable {
+  let index: Int
+  let input, original, candidate: String
+  let source, expected, agreement: String?
+  var interpretation: String {
+    switch agreement {
+    case "all_agree": return "All three agree"
+    case "original_candidate": return "Both implementations differ from the challenger"
+    case "candidate_challenger": return "Candidate agrees with the challenger"
+    case "original_challenger": return "Original agrees with the challenger"
+    case "all_differ": return "All three differ"
+    case "unsure": return "Challenger unsure"
+    default: return ""
+    }
+  }
+}
+
+private struct ComparisonRow: View {
+  let row: Mismatch
+  var body: some View {
+    VStack(alignment: .leading, spacing: 3) {
+      Text([row.source?.capitalized, "Case " + String(row.index + 1)].compactMap { $0 }.joined(separator: " · "))
+        .font(.caption.bold()).foregroundStyle(Color.quiet)
+      Text(verbatim: "Input " + row.input).font(.callout.monospaced())
+      Text(verbatim: "Original " + row.original + " · Candidate " + row.candidate
+        + (row.expected.map { " · Challenger " + $0 } ?? "")).font(.callout.monospaced())
+      if !row.interpretation.isEmpty {
+        Text(row.interpretation).font(.callout.bold())
+          .foregroundStyle(row.agreement == "all_agree" ? Color.ice : Color.orange)
+      }
+    }.padding(.vertical, 3)
+  }
+}
+
+struct EvidenceDetails: View {
+  let report: ReconstructionReport
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      if let warning = report.warning, !warning.isEmpty {
+        Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+      }
+      if let hash = report.candidate_sha256 {
+        Text("Candidate SHA-256  " + String(hash.prefix(12))).font(.caption.monospaced()).help(hash)
+      }
+      if let count = report.samples?.mismatches, count > 0 {
+        Text("\(count) mismatched inputs").font(.callout.bold()).foregroundStyle(.orange)
+      }
+      ForEach(report.samples?.examples ?? [report.counterexample].compactMap { $0 }, id: \.index) { c in
+        ComparisonRow(row: c)
+      }
+      if let samples = report.samples {
+        if let rows = samples.challenge_results, !rows.isEmpty {
+          let agree = rows.filter { $0.agreement == "all_agree" }.count
+          let unsure = rows.filter { $0.agreement == "unsure" }.count
+          DisclosureGroup("Challenger · \(agree) agree · \(rows.count - agree - unsure) differ · \(unsure) unsure") {
+            Text("Predictions are one interpretation of the intent. The verifier compares the two implementations.")
+              .font(.caption).foregroundStyle(Color.quiet)
+            ForEach(rows, id: \.index) { row in ComparisonRow(row: row) }
+          }
+        }
+        if let varied = samples.original_varied {
+          Label(
+            varied ? "Original output varied" : "Inconclusive · Only one original output",
+            systemImage: varied ? "checkmark.circle" : "exclamationmark.triangle"
+          )
+          .foregroundStyle(varied ? Color.ice : Color.orange)
+        }
+        DisclosureGroup("Compared \(samples.compared) of \(samples.total) inputs") {
+          VStack(alignment: .leading, spacing: 5) {
+            Text(samples.generator)
+            Text(verbatim: samples.edge_cases.joined(separator: "  ")).font(.caption.monospaced())
+            if samples.challenge_results == nil, let inputs = samples.challenges, !inputs.isEmpty {
+              Text("Isolated challenge inputs · " + String(inputs.count)).bold()
+              Text(verbatim: inputs.joined(separator: "  ")).font(.caption.monospaced())
+            }
+            if let probes = samples.probes, !probes.isEmpty {
+              Text("Additional probes · " + String(probes.count)).bold()
+              Text(verbatim: probes.joined(separator: "  ")).font(.caption.monospaced())
+            }
+          }.frame(maxWidth: .infinity, alignment: .leading)
+        }
+      }
+    }.font(.callout).textSelection(.enabled)
+  }
 }
 
 struct ReconstructionView: View {
@@ -33,7 +135,8 @@ struct ReconstructionView: View {
     error = ""
     let request = ReconstructionRequest(
       treeID: snapshot.project.id, node: id, revision: slot.revision, branch: snapshot.branch,
-      head: snapshot.head, candidate: report?.candidate ?? "", verified: report?.verified ?? "")
+      head: report?.head ?? snapshot.head, candidate: report?.candidate ?? "",
+      verified: report?.verified ?? "")
     Task {
       defer { running = "" }
       do {
@@ -44,6 +147,7 @@ struct ReconstructionView: View {
           await browser.load()
           return
         }
+
         report = result
         if op != "build" { checks = result.checks }
       } catch { self.error = error.localizedDescription }
@@ -81,9 +185,17 @@ struct ReconstructionView: View {
             ?? "Act receives the intent, signature and allowed dependency interfaces in a fresh Claude session. It can only write the candidate in a temporary folder."
         )
       }
-      if !checks.isEmpty {
+      if slot.intentSource == "comment" && report?.warning == nil {
+        Label(
+          "Unreviewed comment. Tests compare the two implementations.",
+          systemImage: "exclamationmark.triangle"
+        )
+        .font(.callout).foregroundStyle(.orange)
+      }
+      if !checks.isEmpty || report?.warning != nil {
         ScrollView {
           VStack(alignment: .leading, spacing: 6) {
+            if let report { EvidenceDetails(report: report) }
             ForEach(checks, id: \.name) { check in
               DisclosureGroup {
                 Text(verbatim: check.detail.isEmpty ? "Completed successfully" : check.detail).font(
@@ -122,7 +234,7 @@ struct ReconstructionView: View {
               .caption)
           }
         } else if !report.verified.isEmpty {
-          Text("5,470 sample inputs matched. Building leaves the source file unchanged.").font(
+          Text("The sampled outputs matched. Building leaves the source file unchanged.").font(
             .callout)
         } else {
           Text(

@@ -38,6 +38,7 @@ extension Workspace {
         Spacer()
       } else {
         log(s.chat)
+        PendingApprovals(session: s)
       }
       VStack(spacing: 12) {
         if !s.busy, let id = s.outstandingAcceptance {
@@ -135,118 +136,91 @@ extension Workspace {
     }
   }
 
-  func reconstructionLinks(_ event: Event) -> some View {
-    ForEach(event.reconstructions, id: \.ref) { value in
-      if let candidate = value.reconstruction {
-        let title = "\(candidate.label) · \(candidate.name)  \(value.ref ?? "")"
-        Button { focus(value, pin: true) } label: {
-          Label(title, systemImage: "hammer")
-        }.buttonStyle(.bordered).contextMenu { pinActions(value) }
-      }
-    }
-  }
-
   func log(_ events: [Event]) -> some View {
-    ScrollViewReader { reader in
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 16) {
-          ForEach(events) { event in
-            let isMessage = event.kind == "user" || event.kind == "reply"
-            let accent = event.kind == "user" ? Color.lavender : Color.ice
-            VStack(alignment: .leading, spacing: 8) {
-              switch event.kind {
-              case "tree_commit":
-                if let proposal = event.proposal { CommitCard(session: s, proposal: proposal) }
-              case "exec", "end":
-                DisclosureGroup {
-                  if let cwd = event.cwd {
-                    VStack(alignment: .leading, spacing: 4) {
-                      Text("Working directory  \(cwd)")
-                      if let origin = event.origin, origin != cwd {
-                        Text("Result origin  \(origin)")
-                      }
-                    }.font(.caption).foregroundStyle(Color.quiet)
-                      .frame(maxWidth: .infinity, alignment: .leading)
-                  }
-                  Text(event.output?.isEmpty == false ? event.output! : "No output")
-                    .font(.system(size: 12, design: .monospaced)).padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                } label: {
-                  HStack {
-                    Text(event.text).font(.system(size: 13, design: .monospaced))
-                    Spacer()
-                    if event.kind == "exec", let status = event.exit {
-                      Text("exit \(status)").foregroundStyle(status == 0 ? Color.ice : .orange)
-                    } else {
-                      Text("Program end").foregroundStyle(Color.quiet)
+    FollowingLog(latest: events.last?.id, alwaysFollow: s.mode == .act) {
+      LazyVStack(alignment: .leading, spacing: 16) {
+        ForEach(events) { event in
+          let isMessage = event.kind == "user" || event.kind == "reply"
+          let accent = event.kind == "user" ? Color.lavender : Color.ice
+          VStack(alignment: .leading, spacing: 8) {
+            switch event.kind {
+            case "tree_commit":
+              if let proposal = event.proposal {
+                ApprovalRow(session: s, proposal: proposal)
+              }
+            case "exec", "end":
+              DisclosureGroup {
+                if let cwd = event.cwd {
+                  VStack(alignment: .leading, spacing: 4) {
+                    Text("Working directory  \(cwd)")
+                    if let origin = event.origin, origin != cwd {
+                      Text("Result origin  \(origin)")
                     }
-                  }
-                }.padding(12).background(
-                  Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
-              default:
-                VStack(alignment: .leading, spacing: 7) {
-                  Text(event.kind == "user" ? "You" : event.kind == "error" ? "Session" : "Think")
-                    .font(.headline).foregroundStyle(event.kind == "error" ? Color.orange : accent)
-                  if event.citations.isEmpty {
-                    Text(event.text).font(.system(size: 15)).lineSpacing(4)
+                  }.font(.caption).foregroundStyle(Color.quiet)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text(event.output?.isEmpty == false ? event.output! : "No output")
+                  .font(.system(size: 12, design: .monospaced)).padding(.vertical, 8)
+                  .frame(maxWidth: .infinity, alignment: .leading)
+              } label: {
+                HStack {
+                  Text(event.text).font(.system(size: 13, design: .monospaced))
+                  Spacer()
+                  if event.kind == "exec", let status = event.exit {
+                    Text("exit \(status)").foregroundStyle(status == 0 ? Color.ice : .orange)
                   } else {
-                    ReplyText(event: event) { value, pin, follow in
-                      focus(value, pin: pin, follow: follow)
-                    }.fixedSize(horizontal: false, vertical: true)
-                  }
-                  ForEach(event.proposals.indices, id: \.self) { index in
-                    let proposal = event.proposals[index]
-                    Button {
-                      planFocus = "."
-                      s.reviewNode = proposal.node
-                      s.mode = .plan
-                    } label: {
-                      Label(
-                        (s.proposals[proposal.node] == proposal ? "Review intent for " : "View ")
-                          + proposal.name + " in Plan",
-                        systemImage: "text.badge.checkmark")
-                    }.buttonStyle(.bordered)
-                  }
-                  reconstructionLinks(event)
-                  if let artifact = event.artifact { valueRow(artifact) }
-                  if let context = event.contextRef {
-                    Button {
-                      focus(context)
-                    } label: {
-                      Label("$context = " + (context.ref ?? ""), systemImage: "square.stack.3d.up")
-                        .font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.quiet)
-                        .padding(.vertical, 4)
-                    }.help(context.tip).contextMenu { pinActions(context) }
+                    Text("Program end").foregroundStyle(Color.quiet)
                   }
                 }
-              }
-              if !event.trace.isEmpty {
-                DisclosureGroup {
-                  ForEach(event.trace) { ping in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                      Text("#" + String(ping.seq ?? 0)).monospacedDigit().foregroundStyle(
-                        Color.quiet)
-                      statusLabel(ping)
-                    }.padding(.vertical, 3).help(ping.ts ?? "")
-                  }
-                } label: {
-                  Text(traceTitle(event)).foregroundStyle(Color.quiet)
-                }.font(.system(size: 12))
+              }.padding(12).background(
+                Color.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 9))
+            default:
+              VStack(alignment: .leading, spacing: 7) {
+                Text(event.kind == "user" ? "You" : event.kind == "error" ? "Session" : "Think")
+                  .font(.headline).foregroundStyle(event.kind == "error" ? Color.orange : accent)
+                if event.citations.isEmpty {
+                  Text(event.text).font(.system(size: 15)).lineSpacing(4)
+                } else {
+                  ReplyText(event: event) { value, pin, follow in
+                    focus(value, pin: pin, follow: follow)
+                  }.fixedSize(horizontal: false, vertical: true)
+                }
+                if let artifact = event.artifact { valueRow(artifact) }
+                if let context = event.contextRef {
+                  Button {
+                    focus(context)
+                  } label: {
+                    Label("$context = " + (context.ref ?? ""), systemImage: "square.stack.3d.up")
+                      .font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.quiet)
+                      .padding(.vertical, 4)
+                  }.help(context.tip).contextMenu { pinActions(context) }
+                }
               }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, isMessage ? 14 : 0)
-            .padding(.vertical, isMessage ? 12 : 0)
-            .background(
-              isMessage ? accent.opacity(0.08) : Color.clear,
-              in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .textSelection(.enabled).id(event.id)
+            if !event.trace.isEmpty {
+              DisclosureGroup {
+                ForEach(event.trace) { ping in
+                  HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("#" + String(ping.seq ?? 0)).monospacedDigit().foregroundStyle(
+                      Color.quiet)
+                    statusLabel(ping)
+                  }.padding(.vertical, 3).help(ping.ts ?? "")
+                }
+              } label: {
+                Text(traceTitle(event)).foregroundStyle(Color.quiet)
+              }.font(.system(size: 12))
+            }
           }
-        }.padding(.horizontal, s.showingDetails ? 20 : 36).padding(.vertical, 20)
-      }.onChange(of: events.last?.id, initial: true) { _, id in
-        if let id { reader.scrollTo(id, anchor: .bottom) }
-      }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, isMessage ? 14 : 0)
+          .padding(.vertical, isMessage ? 12 : 0)
+          .background(
+            isMessage ? accent.opacity(0.08) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+          )
+          .textSelection(.enabled).id(event.id)
+        }
+      }.padding(.horizontal, s.showingDetails ? 20 : 36)
     }
   }
 
@@ -357,5 +331,42 @@ extension Workspace {
 extension NSView {
   var textViews: [NSTextView] {
     (self as? NSTextView).map { [$0] } ?? subviews.flatMap(\.textViews)
+  }
+}
+
+private struct FollowingLog<Content: View>: View {
+  let latest: UUID?
+  let alwaysFollow: Bool
+  @ViewBuilder let content: () -> Content
+  @State private var following = true
+  @State private var lastTop: CGFloat?
+  private let logPadding: CGFloat = 20
+
+  var body: some View {
+    ScrollViewReader { reader in
+      GeometryReader { viewport in
+        ScrollView {
+          content()
+            .padding(.vertical, logPadding)
+            .onGeometryChange(for: CGRect.self) { geometry in
+              geometry.frame(in: .scrollView)
+            } action: { frame in
+              // Appending rows grows the stack before onChange runs. Only
+              // moving toward earlier rows should disable following.
+              if frame.maxY <= viewport.size.height + logPadding + 1 {
+                following = true
+              } else if let lastTop, frame.minY > lastTop {
+                following = false
+              }
+              lastTop = frame.minY
+            }
+        }
+        .onChange(of: latest, initial: true) { _, current in
+          if let current, alwaysFollow || following {
+            reader.scrollTo(current, anchor: .bottom)
+          }
+        }
+      }
+    }
   }
 }

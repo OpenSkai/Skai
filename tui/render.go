@@ -482,12 +482,16 @@ func ledger(c call, width int) []segment {
 
 func safe(s string) string {
 	var b strings.Builder
+	b.Grow(len(s))
 	for _, r := range s {
-		if r == '\n' {
-			b.WriteRune(r)
-		} else if r == '\t' {
-			b.WriteRune(' ')
-		} else if unicode.IsPrint(r) {
+		switch {
+		case r == '\n':
+			b.WriteByte('\n')
+		case r == '\t':
+			b.WriteByte(' ')
+		case r == ' ', r == 0x00A0, r == 0x1680, r >= 0x2000 && r <= 0x200A, r == 0x202F, r == 0x205F, r == 0x3000:
+			b.WriteByte(' ')
+		case unicode.IsPrint(r):
 			b.WriteRune(r)
 		}
 	}

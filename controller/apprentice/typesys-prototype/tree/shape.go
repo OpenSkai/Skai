@@ -89,18 +89,19 @@ func (s Shape) Enc() string {
 // escape is a key as a JSON string's contents: `"` and `\` escaped, and
 // control characters as \u00xx. Nothing else is escaped.
 func escape(s string) string {
+	const hex = "0123456789abcdef"
 	var b strings.Builder
+	b.Grow(len(s))
 	for _, r := range s {
 		switch {
 		case r == '"':
-			b.WriteString(`\"`)
+			b.WriteString("\\\"")
 		case r == '\\':
-			b.WriteString(`\\`)
-		case r < 32:
-			const hex = "0123456789abcdef"
-			b.WriteString(`\u00`)
-			b.WriteByte(hex[r/16])
-			b.WriteByte(hex[r%16])
+			b.WriteString("\\\\")
+		case r < 0x20:
+			b.WriteString("\\u00")
+			b.WriteByte(hex[r>>4])
+			b.WriteByte(hex[r&0xF])
 		default:
 			b.WriteRune(r)
 		}

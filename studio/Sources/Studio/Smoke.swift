@@ -83,6 +83,8 @@ import SwiftUI
     session.append(Event(kind: "reply", text: "Finished"))
     guard session.live == nil, session.chat.last?.trace.count == 3 else { exit(1) }
     session.clear()
+    try await smokeChatScroll(session, window: window)
+    session.clear()
     func revision(_ n: Int, _ ref: String, _ draft: String) {
       let value = ThinkValue(ref: ref, kind: "text", text: draft, source: "think")
       let spec = ThinkValue(name: "spec", ref: ref, kind: "handle", text: "")
@@ -397,18 +399,30 @@ import SwiftUI
     #!/bin/sh
     cat >/dev/null
     case "$*" in
+      *"Design adversarial inputs"*)
+        if [ -f "$HOME/revise" ]; then
+          printf '%s\n' '{"session_id":"newtest","result":"[{\"input\":\"private case\",\"expected\":13}]"}'
+          exit 0
+        fi
+        printf '%s\n' '{"session_id":"independent","result":"[{\"input\":\"private case\",\"expected\":12}]"}'
+        exit 0;;
       *"Reconstruct one pure Go function"*)
+        if [ -f "$HOME/revise" ]; then
+          printf '%s\n' '{"session_id":"newcode","result":"func Count(s string) int {if s==\"private case\" {return 13}; return len([]byte(s)) }"}'
+          exit 0
+        fi
         printf '%s\n' '{"session_id":"isolated","result":"func Count(s string) int { return len([]byte(s)) }"}'
         exit 0;;
     esac
     if [ ! -f "$HOME/asked" ]; then
       touch "$HOME/asked"
-      printf '%s\n' '{"session_id": "test", "result": "{\"program\": \"t=tools.tree(\\\"only-here.txt\\\")\\np=propose_intent(t.nodes[0],\\\"Describe the workspace.\\\")\\nm=tools.tree(\\\"batch-\\\")\\nd=tools.conversion.draft()\\nd.set_intent(m.nodes[0],\\\"Describe input.\\\")\\nd.set_intent(m.nodes[1],\\\"Describe output.\\\")\\nreceipt=d.propose(\\\"Document input and output\\\")\\nopts=tools.conversion.candidates()\\ncandidate=tools.conversion.reconstruct(opts.nodes[0])\"}"}'
+      printf '%s\n' '{"session_id": "test", "result": "{\"program\": \"t=tools.tree(\\\"only-here.txt\\\")\\np=propose_intent(t.nodes[0],\\\"Describe the workspace.\\\")\\nm=tools.tree(\\\"batch-\\\")\\nd=tools.conversion.draft()\\nd.set_intent(m.nodes[0],\\\"Describe input.\\\")\\nd.set_intent(m.nodes[1],\\\"Describe output.\\\")\\nproof=tools.conversion.history(m.nodes[0])\\nd.decision(\\\"Which format?\\\",[\\\"plain\\\",\\\"rich\\\"],\\\"plain\\\",\\\"Keep input simple\\\",[proof],\\\"medium\\\",node=m.nodes[0])\\nreceipt=d.propose(\\\"Document input and output\\\")\\nopts=tools.conversion.candidates()\\nsuite=tools.conversion.challenge(opts.nodes[0])\\ncandidate=tools.conversion.reconstruct(opts.nodes[0])\"}"}'
       exit 0
     fi
     if [ -f "$HOME/verify" ]; then
       rm "$HOME/verify"
-      printf '%s\n' '{"session_id": "test", "result": "{\"program\": \"check=tools.conversion.verify(candidate)\"}"}'
+      touch "$HOME/revise"
+      printf '%s\n' '{"session_id": "test", "result": "{\"program\": \"check=tools.conversion.verify(candidate)\\nolder=tools.conversion.draft()\\nrow=[n for n in tools.tree(\\\"Count\\\").nodes if n.name.text==\\\"Count\\\"][0]\\nolder.set_intent(row,\\\"Return byte length except twelve bytes return thirteen for the private case\\\")\\nolder.challenge(row)\\nolder.reconstruct(row)\\ntrial=older.verify(row)\\nolder.propose(\\\"Blocked Count\\\")\\nsource=tools.conversion.draft()\\nrow=[n for n in tools.tree(\\\"Count\\\").nodes if n.name.text==\\\"Count\\\"][0]\\nsource.set_intent(row,\\\"Return byte length except twelve bytes return thirteen for the private case\\\")\\nsource.challenge(row)\\nsource.reconstruct(row)\\ntrial=source.verify(row)\\ndiff=source.compatibility(row)\\nwhy=source.decision(\\\"How to count?\\\",[\\\"bytes\\\",\\\"special\\\"],\\\"special\\\",\\\"Check private case\\\",[check,trial],\\\"high\\\",node=row)\\nsource.allow_change(diff.changed[0],why)\\nsource.propose(\\\"Review Count\\\")\"}"}'
       exit 0
     fi
     printf '%s\n' '{"session_id":"test","result":"{\"message\":\"background reply\"}"}'
@@ -447,8 +461,9 @@ import SwiftUI
       exit(1)
     }
   }
-  guard think.inspection.snapshots.count == 2, let proposal = think.proposals.values.first,
-    proposal.matches(imported), proposal.treeRevision == imported.project.revision
+  guard think.inspection.snapshots.count == 2, think.openReviews.count == 4,
+    think.receiptRefs.count == 4, let single = think.openReviews.first(where: { $0.batch == nil && $0.changes.count == 1 }),
+    single.treeRevision == imported.project.revision
   else {
     print("Missing proposal", think.chat.map { $0.text })
     exit(1)
@@ -460,13 +475,19 @@ import SwiftUI
     exit(1)
   }
   guard let verified = think.chat.flatMap(\.reconstructions).last?.reconstruction,
-    verified.status == "matched", verified.report.checks.count == 3, !verified.report.verified.isEmpty
+    verified.status == "matched", verified.samples?.challenge_results?.first?.agreement == "all_agree", verified.samples?.challenges == ["\"private case\""], verified.samples?.compared == verified.samples?.total, verified.samples?.original_varied == true, verified.candidate_sha256?.count == 64, verified.warning?.isEmpty == false, verified.report.checks.count == 3, !verified.report.verified.isEmpty
   else { print("Native verification failed",think.chat.map { $0.output ?? "" }); exit(1) }
-  print("Passed isolated reconstruction, held candidate verification and automatic chat handle")
-  guard let batch = think.chat.compactMap(\.proposal).first, batch.changes.count == 2 else {
+  let refreshed = verified.reviewReport(at: "another-checkout")
+  guard refreshed.verified.isEmpty, refreshed.checks.isEmpty,
+    refreshed.candidate == verified.candidate else {exit(1)}
+  print("Passed isolated challenge generation, reconstruction and held verification")
+  guard let batch = think.openReviews.first(where: { $0.changes.count == 2 }) else {
     print("Missing tree commit", think.chat.map { $0.text })
     exit(1)
   }
+  guard batch.decisions?.first?.evidence.first?.tool == "conversion.history",
+    think.openReviews.contains(where: { $0.decisions?.first?.evidence.first?.tool == "conversion.verify" })
+  else { print("Missing decision records"); exit(1) }
   think.draft = "Unsent notes"
   let priorReplies = think.chat.filter { $0.kind == "reply" }.count
   await think.decide(batch, action: "accept")
@@ -491,22 +512,43 @@ import SwiftUI
   }
   guard !think.nativeGo, think.chat.flatMap(\.reconstructions).last?.reconstruction?.status == "matched", think.chat.flatMap(\.reconstructions).first == handle else { exit(1) }
   print("Passed acceptance wake, draft preservation and silent replay")
-  guard think.decisions[batch.id]?.status == "accepted" else {
+  guard think.decisions[batch.id]?.status == "accepted",
+    think.chat.contains(where: { $0.proposal?.decisions?.first?.question == "Which format?" }) else {
     print("Batch acceptance failed", think.reviewErrors)
     exit(1)
   }
   print("Passed chat tree commit and batch acceptance")
-  await browser.load("intent", edit: proposal.edit(proposal.goal))
-  guard let accepted = browser.snapshot, let slot = accepted.project.nodes[proposal.node],
-    slot.intentSource == "think",
-    !proposal.matches(accepted), accepted.project.intents[slot.intent ?? ""] == proposal.goal
-  else {
-    print("Acceptance failed", browser.error)
-    exit(1)
+  guard let implementation = think.chat.compactMap(\.proposal).first(where: { $0.batch != nil && !$0.blocked }),
+    let obsolete = think.openReviews.first(where: { $0.blocked }),
+    !implementation.blocked, implementation.changes.first?.source?.status == "intentional", implementation.differences == 1
+  else { print("Missing implementation review", think.chat.map { $0.output ?? $0.text }); exit(1) }
+  guard think.openReviews.count == 3, think.receiptRefs.count == 4 else { exit(1) }
+  try "package demo\n".write(to: subfolder.appendingPathComponent("extra.go"), atomically: true, encoding: .utf8)
+  await think.decide(implementation, action: "accept")
+  guard think.decisions[implementation.id] == nil,
+    think.reviewErrors[implementation.id]?.contains("Reverify") == true else {
+    print("Stale proposal did not remain open",think.reviewErrors); exit(1)
   }
-  await browser.load("intent", edit: proposal.edit("Stale suggestion"))
-  guard browser.error.contains("node changed") else { exit(1) }
-  print("Passed Think proposal, Plan acceptance and stale edit rejection")
+  think.nativeGo = true
+  await think.reverify(implementation)
+  guard let fresh = think.rechecks[implementation.id], !fresh.blocked, fresh.batch != implementation.batch else {
+    print("Recheck failed",think.reviewErrors); exit(1)
+  }
+  await think.decide(implementation, action: "accept")
+  for _ in 0..<100 where think.busy { try await Task.sleep(for: .milliseconds(100)) }
+  guard think.decisions[implementation.id]?.status == "accepted",
+    try String(contentsOf: subfolder.appendingPathComponent("count.go"), encoding: .utf8).contains("[]byte(s)")
+  else { print("Implementation acceptance failed", think.reviewErrors, think.decisions); exit(1) }
+  print("Passed combined intent and behavior revision, replay and source acceptance")
+  guard think.openReviews.map(\.id) == [single.id],
+    think.decisions[obsolete.id]?.status == "superseded",
+    think.decisions[obsolete.id]?.superseded_by == implementation.id,
+    think.chat.contains(where: { $0.proposal?.id == obsolete.id })
+  else { print("Superseded proposal still pending", think.decisions); exit(1) }
+  print("Passed automatic supersession with archived review")
+  await think.decide(single, action: "reject")
+  guard think.openReviews.isEmpty else { exit(1) }
+  print("Passed pending approvals, single-item intent batch, stale module and recheck")
   if let candidate = ProcessInfo.processInfo.environment["SKYRA_SMOKE_RUNTIME"] {
     guard let original = think.runtime else { exit(1) }
     think.mode = .think
@@ -649,4 +691,50 @@ import SwiftUI
   try shot.representation(using: .png, properties: [:])?.write(
     to: URL(fileURLWithPath: "Studio-Reconstruction.png"))
   print("Passed Go reconstruction verification and review")
+}
+
+@MainActor private func smokeChatScroll(_ session: Session, window: NSWindow) async throws {
+  func chatScroll(in view: NSView) -> NSScrollView? {
+    if let scroll = view as? NSScrollView, let document = scroll.documentView,
+      document.frame.height > scroll.contentSize.height * 2, !(document is NSTextView)
+    { return scroll }
+    for child in view.subviews {
+      if let scroll = chatScroll(in: child) { return scroll }
+    }
+    return nil
+  }
+  func settle() async throws { try await Task.sleep(for: .milliseconds(350)) }
+  for i in 1...36 {
+    session.append(Event(kind: "reply", text: "Earlier reply \(i)"))
+  }
+  try await settle()
+  guard let scroll = chatScroll(in: window.contentView!), let doc = scroll.documentView else {
+    print("Missing chat scroll view")
+    exit(1)
+  }
+  let clip = scroll.contentView
+  func gap() -> CGFloat { doc.frame.height - clip.bounds.maxY }
+  guard gap() <= 21 else { print("Chat opened above latest", gap()); exit(1) }
+  clip.scroll(to: NSPoint(x: 0, y: 280))
+  scroll.reflectScrolledClipView(clip)
+  try await settle()
+  let before = clip.bounds.minY
+  guard gap() > 200 else { print("Failed to scroll up"); exit(1) }
+  session.append(Event(kind: "exec", text: "tree"))
+  try await settle()
+  session.append(Event(kind: "reply", text: "New reply while reading"))
+  try await settle()
+  guard abs(clip.bounds.minY - before) < 2 else {
+    print("Chat interrupted reading", before, clip.bounds.minY)
+    exit(1)
+  }
+  clip.scroll(to: NSPoint(x: 0, y: doc.frame.height - clip.bounds.height))
+  scroll.reflectScrolledClipView(clip)
+  try await settle()
+  for i in 1...2 {
+    session.append(Event(kind: "reply", text: "New reply \(i)"))
+    try await settle()
+    guard gap() <= 21 else { print("Chat stopped following", gap()); exit(1) }
+  }
+  print("Passed chat reading position and resumed auto-scroll")
 }

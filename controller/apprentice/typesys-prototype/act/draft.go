@@ -12,6 +12,8 @@ import (
 type intentDraft struct {
 	run       *run
 	changes   []map[string]any
+	records   []map[string]any
+	work      map[string]*draftWork
 	published bool
 }
 
@@ -19,7 +21,13 @@ func (r *run) newDraft(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tu
 	if err := starlark.UnpackArgs("draft", args, kw); err != nil {
 		return nil, err
 	}
-	return &intentDraft{run: r}, nil
+	d := &intentDraft{run: r}
+	for _, op := range r.f.Selection.Suites["conversion"] {
+		if op == "draft_revision" {
+			d.work = map[string]*draftWork{}
+		}
+	}
+	return d, nil
 }
 func (d *intentDraft) String() string {
 	return fmt.Sprintf("draft(%d changes, published=%t)", len(d.changes), d.published)
@@ -28,11 +36,18 @@ func (d *intentDraft) Type() string          { return "intent_draft" }
 func (d *intentDraft) Freeze()               {}
 func (d *intentDraft) Truth() starlark.Bool  { return true }
 func (d *intentDraft) Hash() (uint32, error) { return 0, fmt.Errorf("unhashable draft") }
-func (d *intentDraft) AttrNames() []string   { return []string{"set_intent", "propose"} }
+func (d *intentDraft) AttrNames() []string {
+	names := []string{"set_intent", "include", "decision", "propose"}
+	if d.work != nil {
+		names = append(names, "challenge", "reconstruct", "verify", "compatibility", "allow_change")
+	}
+	return names
+}
 func (d *intentDraft) Attr(name string) (starlark.Value, error) {
-	switch name {
-	case "set_intent", "propose":
-		return starlark.NewBuiltin(name, d.apply), nil
+	for _, op := range d.AttrNames() {
+		if name == op {
+			return starlark.NewBuiltin(name, d.apply), nil
+		}
 	}
 	return nil, nil
 }
@@ -40,7 +55,49 @@ func (d *intentDraft) apply(_ *starlark.Thread, b *starlark.Builtin, args starla
 	if d.published {
 		return nil, fmt.Errorf("draft already proposed")
 	}
+	switch b.Name() {
+	case "allow_change":
+		return d.allow(args, kw)
+	case "challenge", "reconstruct", "verify", "compatibility":
+		return d.step(b.Name(), args, kw)
+	}
+	if b.Name() == "decision" {
+		return d.decision(args, kw)
+	}
+	if b.Name() == "include" {
+		var v starlark.Value
+		if err := starlark.UnpackArgs("include", args, kw, "candidate", &v); err != nil {
+			return nil, err
+		}
+		h, err := handleArg("include", 0, v)
+		if err != nil {
+			return nil, err
+		}
+		ref, m, err := d.run.candidate(h, "include")
+		if err != nil {
+			return nil, err
+		}
+		change := map[string]any{"ref": ref}
+		for _, k := range []string{"tree_id", "branch", "head", "node", "revision", "candidate"} {
+			change[k] = m[k]
+		}
+		for i, c := range d.changes {
+			if c["ref"] == nil {
+				return nil, fmt.Errorf("use separate drafts for intents and implementations")
+			}
+			if c["node"] == change["node"] {
+				delete(d.work, change["node"].(string))
+				d.changes[i] = change
+				return starlark.None, nil
+			}
+		}
+		d.changes = append(d.changes, change)
+		return starlark.None, nil
+	}
 	if b.Name() == "set_intent" {
+		if len(d.changes) > 0 && d.changes[0]["ref"] != nil {
+			return nil, fmt.Errorf("use separate drafts for intents and implementations")
+		}
 		var row, goal starlark.Value
 		if err := starlark.UnpackArgs(b.Name(), args, kw, "node", &row, "text", &goal); err != nil {
 			return nil, err
@@ -54,6 +111,7 @@ func (d *intentDraft) apply(_ *starlark.Thread, b *starlark.Builtin, args starla
 				return nil, fmt.Errorf("use rows from one tree revision")
 			}
 			if c["node"] == change["node"] {
+				delete(d.work, change["node"].(string))
 				d.changes[i] = change
 				return starlark.None, nil
 			}
@@ -65,18 +123,36 @@ func (d *intentDraft) apply(_ *starlark.Thread, b *starlark.Builtin, args starla
 	if err := starlark.UnpackArgs(b.Name(), args, kw, "message", &message); err != nil {
 		return nil, err
 	}
+	return d.publish(message)
+}
+func (d *intentDraft) publish(message string) (starlark.Value, error) {
 	if len(d.changes) == 0 || strings.TrimSpace(message) == "" {
 		return nil, fmt.Errorf("provide changes and a commit message")
 	}
 	payload := map[string]any{"message": message}
-	for _, k := range []string{"treeID", "treeRevision", "head", "branch"} {
-		payload[k] = d.changes[0][k]
+	if len(d.records) > 0 {
+		payload["decisions"] = d.records
 	}
-	var edits []map[string]any
-	for _, c := range d.changes {
-		edits = append(edits, map[string]any{"node": c["node"], "revision": c["revision"], "goal": c["goal"]})
+	if len(d.work) > 0 {
+		items, err := d.implementations()
+		if err != nil {
+			return nil, err
+		}
+		payload["implementations"] = items
+		payload["focus"] = d.run.f.Selection.Focus
+	} else if d.changes[0]["ref"] != nil {
+		payload["implementations"] = d.changes
+		payload["focus"] = d.run.f.Selection.Focus
+	} else {
+		for _, k := range []string{"treeID", "treeRevision", "head", "branch"} {
+			payload[k] = d.changes[0][k]
+		}
+		var edits []map[string]any
+		for _, c := range d.changes {
+			edits = append(edits, map[string]any{"node": c["node"], "revision": c["revision"], "goal": c["goal"]})
+		}
+		payload["changes"] = edits
 	}
-	payload["changes"] = edits
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err

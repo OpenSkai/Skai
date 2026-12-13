@@ -37,6 +37,11 @@ struct ProjectCode: Codable {
   var label: String { path + (symbol.map { " · " + $0 } ?? "") }
 }
 struct ProjectTree: Codable {
+  struct Accepted: Codable {
+    let proposal: TreeCommit
+    let acceptedAt: String?
+  }
+  var commits: [String: Accepted]?
   var version: Int
   var id, root, revision: String
   var nodes: [String: ProjectSlot]
@@ -383,6 +388,13 @@ struct ProjectDetail: View {
   @State private var relinking = false
   @State private var query = ""
   @State private var adding = false
+  var acceptedDecisions: [TreeCommit] {
+    let entries = tree.commits ?? [:]
+    return entries.values.filter { entry in
+      entry.proposal.changes.contains { $0.node == id }
+        && entry.proposal.decisions?.contains { $0.node == nil || $0.node == id } == true
+    }.sorted { ($0.acceptedAt ?? "") > ($1.acceptedAt ?? "") }.map { $0.proposal }
+  }
   var tree: ProjectTree { snapshot.project }
   var code: ProjectCode? { slot.implementation.flatMap { tree.implementations[$0] } }
   var intent: String { slot.intent.flatMap { tree.intents[$0] } ?? "" }
@@ -453,6 +465,11 @@ struct ProjectDetail: View {
           Spacer()
           if !snapshot.historical {
             Button("Save intent") { save() }.disabled(goal == intent)
+          }
+        }
+        ForEach(acceptedDecisions) { proposal in
+          DisclosureGroup("Decision · " + proposal.message) {
+            DecisionNotes(session: session, proposal: proposal, node: id)
           }
         }
         if let hash = slot.intent { info("SHA-256", hash) }

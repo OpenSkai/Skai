@@ -67,8 +67,12 @@ func (e *Effects) Exec(req node.Exec) node.Observation {
 		if row.ID != in.Node {
 			continue
 		}
-		if s.Project.ID != in.TreeID || row.Revision != in.Revision || s.Head != in.Head || s.Branch != in.Branch {
+		q := reconstruction.Request{TreeID: in.TreeID, Branch: in.Branch, Head: in.Head, Node: in.Node, Revision: in.Revision, Candidate: in.Candidate, Verified: in.Verified}
+		if !q.Reusable(s) {
 			return fail("stale candidate, read the current tree and reconstruct again")
+		}
+		if a[1] == "build" && in.Head != s.Head {
+			return fail("checkout changed, verify this candidate again before building")
 		}
 		root, err := os.OpenRoot(e.Node.Directory)
 		if err != nil {
@@ -80,7 +84,7 @@ func (e *Effects) Exec(req node.Exec) node.Observation {
 		if err != nil {
 			return fail(err.Error())
 		}
-		q := reconstruction.Request{TreeID: in.TreeID, Branch: in.Branch, Head: in.Head, Node: in.Node, Revision: in.Revision, Candidate: in.Candidate, Verified: in.Verified}
+
 		report, err := reconstruction.Run(e.Context, root, a[1], q, nil)
 		if err != nil {
 			return fail(err.Error())
@@ -90,9 +94,9 @@ func (e *Effects) Exec(req node.Exec) node.Observation {
 		if a[1] == "build" {
 			status = "built"
 			report.Checks = in.Checks
-			report.Samples = in.Samples
+
 		}
-		raw, err := json.Marshal(map[string]any{"intent_source": report.Source, "intent_reviewed": report.Reviewed, "warning": report.Warning, "samples": report.Samples, "counterexample": report.Counterexample, "type": "reconstruction", "tree_id": q.TreeID, "branch": q.Branch, "head": q.Head, "node": q.Node, "revision": q.Revision, "name": row.Name, "path": row.Path, "intent": row.Intent, "original": original, "candidate": report.Candidate, "status": status, "checks": report.Checks, "verified": report.Verified, "binary": report.Binary, "version": report.Version, "input_ref": a[3]})
+		raw, err := json.Marshal(map[string]any{"candidate_sha256": report.CandidateSHA, "intent_source": report.Source, "intent_reviewed": report.Reviewed, "warning": report.Warning, "samples": report.Samples, "counterexample": report.Counterexample, "type": "reconstruction", "tree_id": q.TreeID, "branch": q.Branch, "head": report.Head, "node": q.Node, "revision": q.Revision, "name": row.Name, "path": row.Path, "intent": row.Intent, "original": original, "candidate": report.Candidate, "status": status, "checks": report.Checks, "verified": report.Verified, "binary": report.Binary, "version": report.Version, "input_ref": a[3]})
 		if err != nil {
 			return fail(err.Error())
 		}

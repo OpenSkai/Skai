@@ -7,8 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	challenges "skyra/typesys-prototype/experiment/104-isolated-challenges"
+	decisions "skyra/typesys-prototype/experiment/106-decision-records"
 
 	"skyra/typesys-prototype/act"
+	gate "skyra/typesys-prototype/experiment/100-evidence-gate"
+	approvals "skyra/typesys-prototype/experiment/103-pending-approvals"
 	images "skyra/typesys-prototype/experiment/79-runtime-images"
 	policy "skyra/typesys-prototype/experiment/81-image-context"
 	refs "skyra/typesys-prototype/experiment/82-think-references"
@@ -24,6 +28,9 @@ import (
 	commits "skyra/typesys-prototype/experiment/94-tree-commits"
 	conversation "skyra/typesys-prototype/experiment/95-conversation"
 	rebuild "skyra/typesys-prototype/experiment/96-think-reconstruction"
+	verification "skyra/typesys-prototype/experiment/97-think-verification"
+	evidence "skyra/typesys-prototype/experiment/98-verification-evidence"
+	reuse "skyra/typesys-prototype/experiment/99-reusable-candidates"
 	"skyra/typesys-prototype/experiment/capabilities"
 	"skyra/typesys-prototype/experiment/node"
 )
@@ -177,6 +184,41 @@ func (h *history) replay(core *images.Runtime, legacy bool) error {
 	}
 	archived[prior.ImageSHA256()] = prior
 	prior, err = rebuild.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = verification.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = evidence.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = reuse.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = gate.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = approvals.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = challenges.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = decisions.Boot(h.Node, human)
 	if err != nil {
 		return err
 	}

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	plan "skyra/typesys-prototype/experiment/87-workspace-plan"
+	"slices"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -71,7 +72,37 @@ func decode(data []byte) (Project, error) {
 	if err := json.Unmarshal(data, &p); err != nil {
 		return p, err
 	}
-	return p, p.Validate()
+	if err := p.Validate(); err != nil {
+		return p, err
+	}
+	// Runtime 101 saved the accepted tree and proposal together but omitted
+	// per-node revisions. Recover them before Scan refreshes the working tree.
+	for id, c := range p.Commits {
+		if c.Proposal.Batch == "" || c.Applied != nil || c.Decision.Status != "accepted" {
+			continue
+		}
+		c.Applied = map[string]string{}
+		for _, change := range c.Proposal.Changes {
+			n := p.Nodes[change.Node]
+			code := p.Implementations[n.Implementation]
+			if change.Source == nil || change.Source.Intent != p.Intents[n.Intent] || code.Digest != change.ProposedID {
+				continue
+			}
+			var children []string
+			for child, slot := range p.Nodes {
+				if slot.Parent == change.Node {
+					children = append(children, child)
+				}
+			}
+			slices.Sort(children)
+			code.Digest = change.PreviousID
+			if nodeRevision(change.Node, n, children, code) == change.Revision {
+				c.Applied[change.Node] = n.Revision
+			}
+		}
+		p.Commits[id] = c
+	}
+	return p, nil
 }
 
 func Scan(r *os.Root) (Snapshot, error) {
@@ -203,6 +234,15 @@ func saveLocked(r *os.Root, s Snapshot, commit *Commit) (Snapshot, error) {
 }
 
 func Source(r *os.Root, i Implementation, ref string) (string, error) {
+	text, err := VerifiedSource(r, i, ref)
+	if len(text) > 64000 {
+		text = text[:64000] + "\n… Preview truncated"
+	}
+	return text, err
+}
+
+// VerifiedSource checks the complete file before static analysis.
+func VerifiedSource(r *os.Root, i Implementation, ref string) (string, error) {
 	if i.Missing || !local(i.Path) {
 		return "", errors.New("implementation unavailable")
 	}
@@ -244,8 +284,6 @@ func Source(r *os.Root, i Implementation, ref string) (string, error) {
 	if bytes.IndexByte(data, 0) >= 0 || !utf8.Valid(data) {
 		return "", errors.New("binary file")
 	}
-	if len(data) > 64000 {
-		data = append(data[:64000], []byte("\n… Preview truncated")...)
-	}
+
 	return string(data), nil
 }

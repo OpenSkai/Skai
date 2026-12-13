@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -305,6 +306,10 @@ func (r *run) proposeIntent(_ *starlark.Thread, _ *starlark.Builtin, args starla
 	if err != nil {
 		return nil, err
 	}
+	if slices.Contains(r.f.Selection.Suites["conversion"], "pending") {
+		d := &intentDraft{run: r, changes: []map[string]any{draft}}
+		return d.publish("Revise intent for " + fmt.Sprint(draft["name"]))
+	}
 	n := r.f.Next
 	r.f.Next++
 	r.f.Held[n] = draft
@@ -315,6 +320,21 @@ func (r *run) proposeIntent(_ *starlark.Thread, _ *starlark.Builtin, args starla
 	return heldHandle(n, draft), nil
 }
 func (r *run) intentChange(row, goal starlark.Value) (map[string]any, error) {
+	draft, err := r.treeChange(row)
+	if err != nil {
+		return nil, err
+	}
+	text, err := scalar(goal)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(text) == "" || text == draft["previous"] {
+		return nil, fmt.Errorf("provide a new nonempty intent")
+	}
+	draft["goal"] = text
+	return draft, nil
+}
+func (r *run) treeChange(row starlark.Value) (map[string]any, error) {
 	h, err := handleArg("propose_intent", 0, row)
 	if err != nil {
 		return nil, err
@@ -333,13 +353,6 @@ func (r *run) intentChange(row, goal starlark.Value) (map[string]any, error) {
 	if tree["imported"] != true {
 		return nil, fmt.Errorf("import the project in Plan before proposing intents")
 	}
-	text, err := scalar(goal)
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(text) == "" || text == node["intent"] {
-		return nil, fmt.Errorf("provide a new nonempty intent")
-	}
-	draft := map[string]any{"type": "intent_proposal", "treeID": tree["tree_id"], "treeRevision": tree["revision"], "branch": tree["branch"], "head": tree["head"], "node": node["id"], "name": node["name"], "revision": node["revision"], "goal": text, "previous": node["intent"]}
+	draft := map[string]any{"type": "intent_proposal", "treeID": tree["tree_id"], "treeRevision": tree["revision"], "branch": tree["branch"], "head": tree["head"], "node": node["id"], "name": node["name"], "revision": node["revision"], "previous": node["intent"]}
 	return draft, nil
 }

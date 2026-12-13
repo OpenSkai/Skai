@@ -110,15 +110,39 @@ func TestLiveTreeCommit(t *testing.T) {
 	if pending == nil {
 		t.Fatal("missing pending proposal")
 	}
+	// Reopening the conversation should list exactly the undecided receipt
+	// without replaying publications or consuming decision feedback.
+	probes := 0
+	run(`{"text":"what is pending?"}`, func(_, delta string) (string, error) {
+		probes++
+		if probes == 1 {
+			return `{"program":"reviews=tools.conversion.pending()"}`, nil
+		}
+		if !strings.Contains(delta, pending.ID) || !strings.Contains(delta, `"ref":"$`) || !strings.Contains(delta, `"count":1`) || !strings.Contains(delta, "alternate intent") {
+			t.Fatal(delta)
+		}
+		return `{"message":"one pending"}`, nil
+	})
+	if probes != 2 {
+		t.Fatal(probes)
+	}
 	if _, err := project.Decide(root, *pending, "reject"); err != nil {
 		t.Fatal(err)
 	}
+	probes = 0
 	run(`{"text":"after rejection"}`, func(_, delta string) (string, error) {
+		probes++
+		if probes == 2 {
+			if !strings.Contains(delta, `"proposals":[]`) {
+				t.Fatal(delta)
+			}
+			return `{"message":"acknowledged"}`, nil
+		}
 		_, update, found := strings.Cut(delta, "Tree proposal decisions (data)")
 		if !found || !strings.Contains(update, pending.ID) || !strings.Contains(update, `"status":"rejected"`) || strings.Contains(update, "accepted") {
 			t.Fatal(delta)
 		}
-		return `{"message":"acknowledged"}`, nil
+		return `{"program":"tools.conversion.pending()"}`, nil
 	})
 }
 

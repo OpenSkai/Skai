@@ -9,7 +9,7 @@ import (
 
 // Track only this conversation's published proposals. Replay never consults
 // the current project to reconstruct past model calls.
-type reviews map[string]bool
+type reviews map[string]*project.Proposal
 
 func (p reviews) read(dir string) map[string]project.Decision {
 	if len(p) == 0 {
@@ -20,12 +20,8 @@ func (p reviews) read(dir string) map[string]project.Decision {
 		return nil
 	}
 	defer root.Close()
-	ids := make([]string, 0, len(p))
-	for id := range p {
-		ids = append(ids, id)
-	}
 	// If the workspace is temporarily unavailable retry at the next boundary.
-	decisions, _ := project.Decisions(root, ids)
+	decisions, _ := project.ReviewDecisions(root, p)
 	return decisions
 }
 

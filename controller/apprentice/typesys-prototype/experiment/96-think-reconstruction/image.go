@@ -94,7 +94,7 @@ func (e *Effects) Exec(req node.Exec) node.Observation {
 			return fail(err.Error())
 		}
 		e.RefreshEvidence()
-		raw, err := json.Marshal(map[string]any{"intent_source": row.IntentSource, "intent_reviewed": report.Reviewed, "warning": report.Warning, "type": "reconstruction", "tree_id": q.TreeID, "branch": q.Branch, "head": q.Head, "node": q.Node, "revision": q.Revision, "name": row.Name, "path": row.Path, "intent": row.Intent, "original": original, "candidate": report.Candidate, "status": "generated"})
+		raw, err := json.Marshal(map[string]any{"candidate_sha256": report.CandidateSHA, "intent_source": row.IntentSource, "intent_reviewed": report.Reviewed, "warning": report.Warning, "type": "reconstruction", "tree_id": q.TreeID, "branch": q.Branch, "head": q.Head, "node": q.Node, "revision": q.Revision, "name": row.Name, "path": row.Path, "intent": row.Intent, "original": original, "candidate": report.Candidate, "status": "generated"})
 		if err != nil {
 			return fail(err.Error())
 		}

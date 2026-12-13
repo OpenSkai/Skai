@@ -3,6 +3,8 @@ import SwiftUI
 struct EligibleFunctions: Decodable, Sendable {
   let revision: String
   let ids: [String]
+  let blocked: [String: String]
+  let diagnostics: [String: String]
 }
 
 struct ReconstructionPicker: View {
@@ -12,6 +14,9 @@ struct ReconstructionPicker: View {
   let scope: Set<String>
   @Environment(\.dismiss) var dismiss
   @State private var ids: [String]?
+  @State private var blocked: [String: String] = [:]
+  @State private var diagnostics: [String: String] = [:]
+  @State private var showBlocked = false
   @State private var search = ""
   @State private var error = ""
   @State private var selection: String?
@@ -20,6 +25,11 @@ struct ReconstructionPicker: View {
 
   func path(_ id: String) -> String {
     snapshot.project.implementations[snapshot.project.nodes[id]?.implementation ?? ""]?.path ?? ""
+  }
+
+  @ViewBuilder func functionLabel(_ id: String) -> some View {
+    Text(verbatim: snapshot.project.nodes[id]?.signature ?? "").font(.body.monospaced())
+    Text(verbatim: path(id)).font(.caption).foregroundStyle(Color.quiet)
   }
 
   func choose(_ id: String) async {
@@ -53,15 +63,27 @@ struct ReconstructionPicker: View {
         if !error.isEmpty { Text(error).foregroundStyle(.orange) }
         if let ids {
           TextField("Search functions and paths", text: $search).textFieldStyle(.roundedBorder)
-          Text("\(ids.count) eligible functions in focus").foregroundStyle(Color.ice)
-          let matches = ids.filter { id in
+          Picker("Eligibility", selection: $showBlocked) {
+            Text("Eligible · \(ids.count)").tag(false)
+            Text("Blocked · \(blocked.count)").tag(true)
+          }.pickerStyle(.segmented).labelsHidden()
+          let visible =
+            showBlocked
+            ? blocked.keys.sorted { a, b in
+              (snapshot.project.nodes[a]?.name ?? "", a) < (
+                snapshot.project.nodes[b]?.name ?? "", b
+              )
+            } : ids
+          let matches = visible.filter { id in
             search.isEmpty
               || (snapshot.project.nodes[id]?.name ?? "").localizedCaseInsensitiveContains(search)
               || path(id).localizedCaseInsensitiveContains(search)
+              || (blocked[id] ?? "").localizedCaseInsensitiveContains(search)
+              || (diagnostics[id] ?? "").localizedCaseInsensitiveContains(search)
           }
           if matches.isEmpty {
             Text(
-              ids.isEmpty
+              !showBlocked && ids.isEmpty
                 ? "Try clearing directory focus. Eligible Go functions need a saved intent, one string input and an int, bool or string result. Methods and unsupported dependencies are excluded."
                 : "No functions match your search."
             )
@@ -70,16 +92,31 @@ struct ReconstructionPicker: View {
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 8) {
               ForEach(matches, id: \.self) { id in
-                Button {
-                  Task { await choose(id) }
-                } label: {
+                if let reason = blocked[id] {
                   VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: snapshot.project.nodes[id]?.signature ?? "").font(
-                      .body.monospaced())
-                    Text(verbatim: path(id)).font(.caption).foregroundStyle(Color.quiet)
+                    functionLabel(id)
+                    Label(reason, systemImage: "info.circle").foregroundStyle(.orange)
+                    if let detail = diagnostics[id] {
+                      DisclosureGroup("Compiler details") {
+                        Text(verbatim: detail).font(.caption.monospaced()).textSelection(.enabled)
+                      }
+                    }
                   }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
                     .background(Color.ice.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-                }.buttonStyle(.plain)
+                } else {
+                  Button {
+                    Task { await choose(id) }
+                  } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                      functionLabel(id)
+                      if snapshot.project.nodes[id]?.intentSource == "comment" {
+                        Text("Comment · Awaiting human review").font(.caption).foregroundStyle(
+                          .orange)
+                      }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                      .background(Color.ice.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                  }.buttonStyle(.plain)
+                }
               }
             }
           }.disabled(loading)
@@ -98,6 +135,8 @@ struct ReconstructionPicker: View {
             error = "The tree changed. Refresh Working tree and reopen Reconstruction."
             return
           }
+          diagnostics = result.diagnostics
+          blocked = result.blocked.filter { scope.contains($0.key) }
           ids = result.ids.filter { scope.contains($0) }.sorted {
             (snapshot.project.nodes[$0]?.name ?? "", path($0)) < (
               snapshot.project.nodes[$1]?.name ?? "", path($1)
@@ -112,21 +151,42 @@ struct ReconstructionPicker: View {
 struct Candidate: Decodable {
   let tree_id, node, revision, branch, head, name, path, intent, original, candidate: String
   let status: String
+  let candidate_sha256: String?
+  var legacy: Bool {
+    (status == "built" || status == "matched") && samples?.original_varied != true
+  }
   let verified, binary, version: String?
   let checks: [ReconstructionReport.Check]?
+  let warning: String?
+  let samples: SampleCoverage?
+  let counterexample: Mismatch?
   var label: String {
+    if legacy { return "Reverification needed" }
     switch status {
     case "built": return "Runtime built"
+    case "inconclusive": return "Inconclusive · Constant output"
     case "matched": return "Samples matched"
     case "divergent": return "Behavior differs"
     case "failed": return "Checks failed"
     default: return "View reconstruction"
     }
   }
+  func reviewReport(at currentHead: String) -> ReconstructionReport {
+    guard head != currentHead else { return report }
+    return ReconstructionReport(
+      candidate: candidate, verified: "", binary: "", version: "", checks: [],
+      warning: "The checkout changed. Verify this candidate again before building or applying it.")
+  }
   var report: ReconstructionReport {
     ReconstructionReport(
-      candidate: candidate, verified: verified ?? "", binary: binary ?? "",
-      version: version ?? "", checks: checks ?? [])
+      candidate: candidate, verified: legacy ? "" : (verified ?? ""),
+      binary: legacy ? "" : (binary ?? ""),
+      version: legacy ? "" : (version ?? ""), checks: legacy ? [] : (checks ?? []),
+      candidate_sha256: candidate_sha256,
+      warning: legacy
+        ? "This result predates output coverage checks. Verify the candidate again before using it."
+        : warning, samples: samples,
+      counterexample: counterexample)
   }
 }
 
@@ -138,47 +198,18 @@ extension ThinkValue {
 }
 
 struct CandidatePreview: View {
-  @ObservedObject var session: Session
   let value: Candidate
-  @State private var review = false
-  @State private var loading = false
-  @State private var error = ""
-  @State private var browser: ProjectBrowser?
-
-  func openReview() async {
-    loading = true
-    defer { loading = false }
-    let current = ProjectBrowser(folder: session.folder)
-    await current.load()
-    guard let snapshot = current.snapshot else {
-      error = current.error
-      return
-    }
-    guard snapshot.project.id == value.tree_id, snapshot.branch == value.branch,
-      snapshot.head == value.head, snapshot.project.nodes[value.node]?.revision == value.revision
-    else {
-      error = "The project or function changed. Ask Think for a fresh reconstruction."
-      return
-    }
-    browser = current
-    review = true
-  }
-
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 14) {
         Text("Reconstruction · " + value.name).font(.title2.bold())
         Text(verbatim: value.path).font(.caption.monospaced()).foregroundStyle(Color.quiet)
         Text(verbatim: value.intent)
-        Button(value.report.verified.isEmpty ? "Review and verify…" : "Review next steps…") {
-          Task { await openReview() }
-        }
-        .buttonStyle(.borderedProminent).disabled(loading)
-        if !error.isEmpty { Text(error).foregroundStyle(.orange) }
         Text(
           value.status == "generated" ? "Generated by Act · Unverified at generation" : value.label
         )
         .font(.headline).foregroundStyle(Color.ice)
+        EvidenceDetails(report: value.report)
         ForEach(value.report.checks, id: \.name) { check in
           DisclosureGroup {
             Text(verbatim: check.detail).font(.caption.monospaced())
@@ -195,14 +226,6 @@ struct CandidatePreview: View {
         code("Candidate", value.candidate)
         code("Original", value.original)
       }.frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-    }.sheet(isPresented: $review) {
-      if let browser, let snapshot = browser.snapshot, let slot = snapshot.project.nodes[value.node]
-      {
-        ReconstructionView(
-          session: session, browser: browser, snapshot: snapshot, id: value.node,
-          slot: slot, intent: value.intent, source: value.original, path: value.path,
-          report: value.report, checks: value.report.checks)
-      }
     }
   }
   func code(_ label: String, _ text: String) -> some View {

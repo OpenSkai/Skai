@@ -78,12 +78,23 @@ func TestEmpty(t *testing.T){if lineCount("")!=0{t.Fatal("empty")}}`)
 	if len(bad.Checks) != 3 || bad.Checks[2].Passed || bad.Verified != "" || !strings.Contains(bad.Checks[2].Detail, "original") {
 		t.Fatal(bad)
 	}
+	if bad.Counterexample == nil || bad.Counterexample.Input != `"\n"` || bad.Counterexample.Original != "1" || bad.Counterexample.Candidate != "0" || bad.Samples.Compared != bad.Samples.Total || bad.Samples.Mismatches < 4 || len(bad.Samples.Examples) != 3 || bad.Samples.Varied == nil || !*bad.Samples.Varied || bad.Warning == "" || bad.Reviewed {
+		t.Fatal(bad)
+	}
+	t.Logf("counterexample input %s, original %s, candidate %s", bad.Counterexample.Input, bad.Counterexample.Original, bad.Counterexample.Candidate)
 	evidence, err := ReadEvidence(root, q.TreeID)
 	if err != nil || len(evidence[q.Node]) != 2 || evidence[q.Node][0].Outcome != "divergent" {
 		t.Fatal(err, evidence)
 	}
+	record := evidence[q.Node][0]
+	if record.Review == nil || record.Review.Source != "comment" || record.Counterexample == nil || *record.Counterexample != *bad.Counterexample || record.Samples.Compared != bad.Samples.Total || record.Samples.Mismatches != bad.Samples.Mismatches {
+		t.Fatal(record)
+	}
 	q.Candidate = candidate
 	p := run("verify")
+	if p.Samples.Total != 5470+len(p.Samples.Probes) || !p.Samples.Strong() || strings.Join(p.Samples.EdgeCases[:3], ",") != `"","\n","\n\n"` {
+		t.Fatal(p.Samples)
+	}
 	if len(p.Checks) != 3 || p.Verified == "" {
 		t.Fatal(p)
 	}

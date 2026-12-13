@@ -38,20 +38,48 @@ sharing with your model.
   inspect gaps and read project evidence across conversations. See
   [Experiment 93](../controller/apprentice/typesys-prototype/experiment/93-conversion/README.md).
   After importing in Plan, ask Think to propose a batch of intents as one
-  tree commit. Use **Inspect** in chat to compare the affected nodes or choose
-  **Accept all** or **Reject** directly. Acceptance wakes idle Think.
+  tree commit. Open **Pending approvals** above the Think composer to compare
+  all affected nodes, then choose **Accept all** or **Reject**. Acceptance wakes idle Think.
   Studio reopens the last conversation without making model requests.
   Use **Continue Think** for an acceptance missed before restart.
   See [Experiment 95](../controller/apprentice/typesys-prototype/experiment/95-conversation/README.md)
   and [Experiment 94](../controller/apprentice/typesys-prototype/experiment/94-tree-commits/README.md).
   Choose **Plan → Reconstruction** to find eligible Go functions in focus,
-  or ask Think to reconstruct a named function. Click **View reconstruction**
-  on the reply to inspect the candidate beside chat.
+  or ask Think to reconstruct a named function. Click its reference
+  in the reply to inspect the candidate beside chat.
   See [Experiment 96](../controller/apprentice/typesys-prototype/experiment/96-think-reconstruction/README.md).
   Enable **Native Go** beside the Think composer for trusted workspaces to let
   Think verify held candidates and build matched runtimes. Native tests run
   with your account permissions. Applying source and switching workers remain
   manual. See [Experiment 97](../controller/apprentice/typesys-prototype/experiment/97-think-verification/README.md).
+  In **Plan → Reconstruction → Blocked**, inspect the reason a Go function
+  or method is excluded. Open a new verification result to inspect sample
+  coverage, intent warnings and the first counterexample on divergence.
+  See [Experiment 98](../controller/apprentice/typesys-prototype/experiment/98-verification-evidence/README.md).
+  After an unrelated commit on the same branch, verify the existing candidate
+  again. Check and build approvals stay tied to the original inputs. See
+  [Experiment 99](../controller/apprentice/typesys-prototype/experiment/99-reusable-candidates/README.md).
+  Verification includes literal probes and flags constant-output agreement as
+  inconclusive. Reverify old candidates before building or applying them.
+  See [Experiment 100](../controller/apprentice/typesys-prototype/experiment/100-evidence-gate/README.md).
+  With Native Go enabled, ask Think to propose a single implementation commit
+  for related candidates. Open the batch in **Pending approvals** to review changes by
+  file and **Accept commit** to update source and the Skyra tree after the
+  combined checks pass. See [Experiment 101](../controller/apprentice/typesys-prototype/experiment/101-implementation-commits/README.md).
+  The conversion summary counts accepted implementations as both applied
+  and matched while their evidence is current. Verification works on the
+  working tree before a Git commit. See [Experiment 102](../controller/apprentice/typesys-prototype/experiment/102-applied-evidence/README.md).
+  If one acceptance changes another batch’s module, enable **Native Go** and
+  choose **Reverify** in the remaining review before accepting. Think can
+  query `tools.conversion.pending()` to find open reviews across turns.
+  See [Experiment 103](../controller/apprentice/typesys-prototype/experiment/103-pending-approvals/README.md).
+  Ask Think to challenge a function before verification. A separate Act
+  session generates inputs from the signature and intent alone. Inspect
+  **Challenger** in the verification details to see expected and actual results.
+  See [Experiment 104](../controller/apprentice/typesys-prototype/experiment/104-isolated-challenges/README.md).
+  Run the challenge again on an older input-only suite to add predictions.
+  See [Experiment 105](../controller/apprentice/typesys-prototype/experiment/105-three-way-verification/README.md)
+  for agreement categories, unsure predictions and counterexample sources.
   Ask Think to explore the workspace and draft a tree. The first draft opens
   beside chat when the inspector is closed. Follow `$tree` while revising, then
   select **Review in Act**. A held tree runs relative to the original Think
@@ -70,7 +98,7 @@ sharing with your model.
   hourglass marks the active tab and replies stay with their conversation.
   Studio runs one task at a time.
   In an imported project, select a node in Plan and choose **Ask Think**.
-  Review the suggested intent from the reply or the **Proposals** menu.
+  Review even a single suggested intent in **Pending approvals** in Think.
   A fresh scan checks the node revision before acceptance. Expand **Identity**
   to inspect the full node and tree revisions.
   See [Experiment 90](../controller/apprentice/typesys-prototype/experiment/90-intent-review/README.md).

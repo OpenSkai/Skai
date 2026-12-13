@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -50,5 +51,34 @@ printf '{"session_id":"%s","result":"ok"}' "$id"
 	}
 	if _, err := s.Ask(context.Background(), "stable", "changed"); err == nil {
 		t.Fatal("accepted another session")
+	}
+}
+
+func TestClaudeSessionAuthenticationFailure(t *testing.T) {
+	dir := t.TempDir()
+	m := NewClaudeModel()
+	m.Program = filepath.Join(dir, "fake-provider")
+	const script = `#!/bin/sh
+case "$(cat)" in
+ expired) echo '{"is_error":true,"result":"Failed to authenticate: OAuth session expired and could not be refreshed"}';exit 1;;
+ stderr) echo "private details: authentication_failed" >&2;exit 1;;
+ failure) echo '{"is_error":true,"result":"Not logged in"}';;
+ other) echo 'private details' >&2;exit 2;;
+ success) echo '{"session_id":"test","result":"Not logged in"}';;
+esac
+`
+	if err := os.WriteFile(m.Program, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := ClaudeSession{Model: m, Dir: dir}
+	s.Resume("test", "stable")
+	for _, msg := range []string{"expired", "stderr", "failure", "other"} {
+		_, err := s.Ask(context.Background(), "stable", msg)
+		if err == nil || strings.Contains(err.Error(), "private") || strings.Contains(err.Error(), "claude auth login") != (msg != "other") || s.ID() != "test" {
+			t.Fatal(msg, err)
+		}
+	}
+	if reply, err := s.Ask(context.Background(), "stable", "success"); err != nil || reply != "Not logged in" {
+		t.Fatal(reply, err)
 	}
 }

@@ -14,12 +14,18 @@ import (
 	"os/signal"
 	"path/filepath"
 	"reflect"
+	decisions "skyra/typesys-prototype/experiment/106-decision-records"
+	revisions "skyra/typesys-prototype/experiment/107-behavior-revisions"
 	"strings"
 	"syscall"
 	"time"
 
 	"skyra/typesys-prototype/act"
 	"skyra/typesys-prototype/drive"
+	gate "skyra/typesys-prototype/experiment/100-evidence-gate"
+	batches "skyra/typesys-prototype/experiment/101-implementation-commits"
+	approvals "skyra/typesys-prototype/experiment/103-pending-approvals"
+	challenges "skyra/typesys-prototype/experiment/104-isolated-challenges"
 	images "skyra/typesys-prototype/experiment/79-runtime-images"
 	policy "skyra/typesys-prototype/experiment/81-image-context"
 	refs "skyra/typesys-prototype/experiment/82-think-references"
@@ -31,11 +37,13 @@ import (
 	commits "skyra/typesys-prototype/experiment/94-tree-commits"
 	rebuild "skyra/typesys-prototype/experiment/96-think-reconstruction"
 	verification "skyra/typesys-prototype/experiment/97-think-verification"
+	evidence "skyra/typesys-prototype/experiment/98-verification-evidence"
+	reuse "skyra/typesys-prototype/experiment/99-reusable-candidates"
 	"skyra/typesys-prototype/experiment/capabilities"
 	"skyra/typesys-prototype/experiment/node"
 )
 
-var runtimeVersion = "97"
+var runtimeVersion = "108"
 var supervised bool
 
 type request struct {
@@ -102,6 +110,9 @@ func execEvent(e node.Exec, result node.Observation) event {
 		if json.Unmarshal([]byte(result.Stdout), &v) == nil {
 			return event{Kind: "exec", Text: "Reconstructed " + v.Name, Output: "Act generated a candidate. Open the reconstruction on the reply to review it."}
 		}
+	}
+	if len(e.Argv) == 4 && e.Argv[0] == "conversion" && strings.HasPrefix(e.Argv[1], "draft_") {
+		e.Argv = e.Argv[:3]
 	}
 	if p := commits.Published(e, result); p != nil {
 		return event{Kind: "tree_commit", Text: p.Message, Proposal: p}
@@ -250,10 +261,32 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 		model = provider.Model
 	}
 	pending := reviews{}
-	newEffects := func() verification.Effects {
-		return verification.Effects{Native: r.NativeGo, Effects: rebuild.Effects{Context: ctx, Effects: commits.Effects{Effects: conversion.Effects{Human: human, Catalog: catalog, Effects: selective.Effects{Versioned: true, Node: r.Node, Ask: selective.Isolated(ctx, model)}}}}}
+	var core *images.Runtime
+	newEffects := func() revisions.Effects {
+		reads := selective.Effects{Versioned: true, Node: r.Node, Ask: selective.Isolated(ctx, model)}
+		suite := conversion.Effects{Human: human, Catalog: catalog, Effects: reads}
+		generator := rebuild.Effects{Context: ctx, Effects: commits.Effects{Effects: suite}}
+		checks := verification.Effects{Native: r.NativeGo, Effects: generator}
+		return revisions.Effects{Effects: decisions.Effects{Effects: challenges.Effects{Effects: approvals.Effects{Effects: batches.Effects{Effects: gate.Effects{Effects: reuse.Effects{Effects: evidence.Effects{Effects: checks}}}}, Pending: func() (map[string]*project.Proposal, map[int]any, error) {
+			root, err := os.OpenRoot(r.Node.Directory)
+			if err != nil {
+				return nil, nil, err
+			}
+			defer root.Close()
+			decided, err := project.ReviewDecisions(root, pending)
+			if err != nil {
+				return nil, nil, err
+			}
+			open := map[string]*project.Proposal{}
+			for id, p := range pending {
+				if _, ok := decided[id]; !ok {
+					open[id] = p
+				}
+			}
+			return open, core.Snapshot().Held, nil
+		}}}}}
 	}
-	var effects verification.Effects
+	var effects revisions.Effects
 	observe := func(e node.Exec) node.Observation {
 		var result node.Observation
 		if r.Mode == "think" && len(e.Argv) > 0 && (e.Argv[0] == capabilities.Command || e.Argv[0] == "help" || e.Argv[0] == "conversion" || e.Argv[0] == "judge" || e.Argv[0] == "tree") {
@@ -271,7 +304,7 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 		}
 		ev := execEvent(e, result)
 		if ev.Proposal != nil {
-			pending[ev.Proposal.ID] = true
+			pending[ev.Proposal.ID] = ev.Proposal
 		}
 		write(ev)
 		return result
@@ -316,7 +349,7 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 			r.Text = follow.Text
 		}
 	case "think":
-		core, err := verification.Boot(r.Node, human)
+		core, err = revisions.Boot(r.Node, human)
 		if err != nil {
 			return err
 		}
@@ -350,7 +383,7 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 				for _, t := range log.Turns {
 					for _, c := range t.Calls {
 						if p := commits.Published(c.Request, c.Result); p != nil {
-							pending[p.ID] = true
+							pending[p.ID] = p
 						}
 					}
 				}
@@ -412,7 +445,7 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 				r.Focus = follow.Focus
 				wake = follow.Wake
 				if wake != "" {
-					if follow.Text != "" || follow.Focus != "" || !pending[wake] {
+					if follow.Text != "" || follow.Focus != "" || pending[wake] == nil {
 						return errors.New("expected an undelivered tree decision")
 					}
 					initial = pending.updates(r.Node.Directory)
@@ -461,8 +494,9 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 				}
 				input := prefix + delta
 				if firstAsk {
+					input += "\nFor behavior changes investigate callers, dependencies, tests and history. Use one draft for intent and code. Run d.challenge, d.reconstruct, d.verify and d.compatibility. Explain each intended difference with d.decision and d.allow_change before proposing. See tools.conversion.help()."
 					if r.NativeGo {
-						input += "\nNative Go enabled for this turn. tools.conversion.verify(candidate) and tools.conversion.build(matched_check) are available. See tools.conversion.help()."
+						input += "\nNative Go enabled for this turn. Use tools.conversion.verify(candidate) or tools.conversion.build(matched_check). For related implementations use tools.conversion.draft(), include each candidate and propose one commit. See tools.conversion.help()."
 					} else {
 						input += "\nNative Go off. The human can enable verification and builds in Think."
 					}
@@ -472,6 +506,11 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 				}
 				firstAsk = false
 				for _, d := range updates {
+					if d.Status == "superseded" {
+						if err := write(event{Kind: "review_update", Text: d.Status, Decision: &d}); err != nil {
+							return "", err
+						}
+					}
 					delivered = append(delivered, d.ID)
 				}
 				if len(updates) > 0 {

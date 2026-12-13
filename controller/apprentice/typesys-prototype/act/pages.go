@@ -24,8 +24,11 @@ func ModelJSON(v any) ([]byte, error) {
 // lineCount counts lines separated by LF, including empty lines. Empty text
 // has zero lines. A final LF ends the last line without starting another.
 func lineCount(s string) int {
+	if s == "" {
+		return 0
+	}
 	n := strings.Count(s, "\n")
-	if s != "" && !strings.HasSuffix(s, "\n") {
+	if !strings.HasSuffix(s, "\n") {
 		n++
 	}
 	return n

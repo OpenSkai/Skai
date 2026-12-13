@@ -17,6 +17,16 @@ func contentID(v any) string {
 	return digest(b)
 }
 
+func nodeRevision(id string, n Node, children []string, code Implementation) string {
+	n.Revision = ""
+	return contentID(struct {
+		ID       string
+		Slot     Node
+		Children []string
+		Code     Implementation
+	}{id, n, children, code})
+}
+
 // Recompute derived revisions at every snapshot boundary. Direct edges belong
 // to the slot. Descendant contents belong to the tree, not to every ancestor.
 func (p *Project) revise() {
@@ -27,13 +37,7 @@ func (p *Project) revise() {
 	versions := make(map[string]string, len(p.Nodes))
 	for id, n := range p.Nodes {
 		slices.Sort(children[id])
-		n.Revision = ""
-		n.Revision = contentID(struct {
-			ID       string
-			Slot     Node
-			Children []string
-			Code     Implementation
-		}{id, n, children[id], p.Implementations[n.Implementation]})
+		n.Revision = nodeRevision(id, n, children[id], p.Implementations[n.Implementation])
 		versions[id] = n.Revision
 		p.Nodes[id] = n
 	}

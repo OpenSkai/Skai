@@ -58,7 +58,9 @@ type Link struct {
 // The condition forms the Lean names, written as CEL. The Go writes exactly
 // these strings, so a branch's condition is the same text on both sides.
 func and(p, q string) string { return "(" + p + ") && (" + q + ")" }
-func not(p string) string    { return "!(" + p + ")" }
+func not(p string) string {
+	return "!(" + p + ")"
+}
 
 // notAny is that no condition of the list holds: `true` for none.
 func notAny(cs []string) string {
@@ -103,12 +105,15 @@ func isPosition(name string) bool {
 	if name == "arrived" {
 		return true
 	}
-	digits, ok := strings.CutPrefix(name, "passed")
-	if !ok || digits == "" || (len(digits) > 1 && digits[0] == '0') {
+	rest, ok := strings.CutPrefix(name, "passed")
+	if !ok || rest == "" {
 		return false
 	}
-	for _, c := range digits {
-		if c < '0' || c > '9' {
+	if len(rest) > 1 && rest[0] == '0' {
+		return false
+	}
+	for i := 0; i < len(rest); i++ {
+		if rest[i] < '0' || rest[i] > '9' {
 			return false
 		}
 	}

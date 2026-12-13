@@ -11,16 +11,38 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	writes "skyra/typesys-prototype/experiment/85-first-writes"
+	project "skyra/typesys-prototype/experiment/86-living-tree"
 	"skyra/typesys-prototype/experiment/node"
 )
+
+// Include sibling fixture directories as well as package-local testdata.
+func fixture(path string) bool {
+	i := strings.LastIndex(path, "/")
+	if i < 0 {
+		return false
+	}
+	dir := filepath.Clean(path[:i])
+	for _, part := range strings.Split(dir, "/") {
+		if part == "testdata" || part == "fixtures" || part == "vectors" {
+			return true
+		}
+	}
+	return false
+}
 
 // Stage source and build inputs in a private module, with only the selected
 // declaration replaced. Recompute this fingerprint for every approval.
 func stage(r *os.Root, t target, q Request, dir string) (string, string, error) {
+	return stageModule(r, t, q, dir, nil)
+}
+
+func stageModule(r *os.Root, t target, q Request, dir string, edits map[string]*fileEdit) (string, string, error) {
 	base := filepath.Dir(t.path)
 	for {
 		if _, err := r.Stat(filepath.Join(base, "go.mod")); err == nil {
@@ -42,7 +64,10 @@ func stage(r *os.Root, t target, q Request, dir string) (string, string, error) 
 	}
 	h := sha256.New()
 	enc := json.NewEncoder(h)
-	enc.Encode([]string{q.TreeID, q.Node, q.Revision, q.Branch, q.Head, t.path})
+	enc.Encode([]string{"literal-probes-v1", q.TreeID, q.Node, q.Revision, q.Branch, q.Head, t.path})
+	if t.challenge.Hash != "" {
+		enc.Encode(t.challenge.Hash)
+	}
 	found := false
 	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -61,7 +86,7 @@ func stage(r *os.Root, t target, q Request, dir string) (string, string, error) 
 		switch filepath.Ext(path) {
 		case ".go", ".star", ".yaml", ".md":
 		default:
-			if path != "go.mod" && path != "go.sum" && !strings.Contains(path, "/testdata/") {
+			if path != "go.mod" && path != "go.sum" && !fixture(path) {
 				return nil
 			}
 		}
@@ -69,7 +94,14 @@ func stage(r *os.Root, t target, q Request, dir string) (string, string, error) 
 		if err != nil {
 			return err
 		}
-		if path == rel {
+		if edit := edits[filepath.Join(base, path)]; edit != nil {
+			if !bytes.Equal(data, edit.before) {
+				return errors.New("source changed during batch verification")
+			}
+			edit.rel = path
+			data = edit.after
+			found = true
+		} else if path == rel {
 			if !bytes.Equal(data, t.data) {
 				return errors.New("source changed during reconstruction")
 			}
@@ -110,6 +142,7 @@ const differential = `package %s
 import "testing"
 import "encoding/json"
 import "fmt"
+import skyraSHA "crypto/sha256"
 
 func TestSkyraReconstruction(t *testing.T) {
  original := %s
@@ -123,32 +156,122 @@ func TestSkyraReconstruction(t *testing.T) {
   }
  }
  cases=append(cases,string(make([]byte,65536)))
+ baseEnd:=len(cases)
+ cases=append(cases, %#v...)
+ challengeStart:=baseEnd+%d
+ predictions:=%#v
+ var results []map[string]any
  display:=func(v any)string{
- if text,ok:=v.(string);ok&&len(text)>80{return fmt.Sprintf("%%q… (%%d bytes)",text[:80],len(text))}
+ if text,ok:=v.(string);ok{
+ if len(text)>80{return fmt.Sprintf("%%+q… (%%d bytes)",text[:80],len(text))}
+ return fmt.Sprintf("%%+q",text)
+ }
  return fmt.Sprintf("%%#v",v)
  }
+ var first any
+ varied:=false
+ mismatches:=0
+ var examples,changes []map[string]any
+ capture:=%t
  for i,s:=range cases{
   want,got:=original(s),%s(s)
+  if i==0{first=want}else if first!=want{varied=true}
+  if want==got && i<challengeStart {continue}
+  row:=map[string]any{"index":i,"input":display(s),"original":display(want),"candidate":display(got),"source":"base"}
+  if i>=baseEnd {row["source"]="probe"}
+  if i>=challengeStart {
+   row["source"]="challenge"
+   if len(predictions)>0 {
+    prediction:=predictions[i-challengeStart]
+    if prediction!=nil {row["expected"]=display(prediction)}
+    switch {
+    case prediction==nil: row["agreement"]="unsure"
+    case prediction==want && want==got: row["agreement"]="all_agree"
+    case want==got: row["agreement"]="original_candidate"
+    case prediction==want: row["agreement"]="original_challenger"
+    case prediction==got: row["agreement"]="candidate_challenger"
+    default: row["agreement"]="all_differ"
+    }
+    results=append(results,row)
+   }
+  }
   if want!=got{
-   data,_:=json.Marshal(map[string]any{"index":i,"input":display(s),"original":display(want),"candidate":display(got)})
-   t.Fatalf("SKYRA_MISMATCH %%s",data)
+   mismatches++
+   if capture{
+    row["key"]=fmt.Sprintf("%%x",skyraSHA.Sum256([]byte(fmt.Sprintf("%%#v|%%#v|%%#v",s,want,got))))
+    changes=append(changes,row)
+   }
+   if len(examples)<3 {examples=append(examples,row)}
   }
  }
- t.Logf("matched %%d inputs",len(cases))
+ if len(results)>0{
+  raw,_:=json.Marshal(results)
+  t.Logf("SKYRA_CHALLENGES %%s",raw)
+ }
+ if mismatches>0{
+  data,_:=json.Marshal(map[string]any{"mismatches":mismatches,"original_varied":varied,"compared":len(cases),"examples":examples})
+  if capture {
+   full,_:=json.Marshal(changes)
+   t.Logf("SKYRA_CHANGES %%s",full)
+   t.Logf("SKYRA_MISMATCH %%s",data)
+   return
+  }
+  t.Fatalf("SKYRA_MISMATCH %%s",data)
+ }
+ t.Logf("matched %%d inputs, original varied=%%t",len(cases),varied)
 }
 `
 
-func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string) {
+func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string, packages map[string][]Check) {
 	pkg := "./" + filepath.Dir(rel)
 	check := func(name string, args ...string) bool {
 		out, err := runGo(ctx, dir, args...)
+		if name == "Behavior" && len(t.challenge.Cases) > 0 {
+			// Extract the full comparison before truncating the compiler log.
+			lines := strings.Split(out, "\n")
+			for i, line := range lines {
+				if _, raw, ok := strings.Cut(line, "SKYRA_CHALLENGES "); ok {
+					var results []Counterexample
+					if json.Unmarshal([]byte(raw), &results) == nil && len(results) == len(t.challenge.Cases) {
+						p.Samples.ChallengeResults = results
+						p.Samples.AgreementCounts = map[string]int{}
+						for _, row := range results {
+							p.Samples.AgreementCounts[row.Agreement]++
+						}
+						lines[i] = fmt.Sprintf("Compared %d isolated expectations", len(results))
+					}
+				}
+			}
+			out = strings.Join(lines, "\n")
+			if err == nil && len(p.Samples.ChallengeResults) == 0 {
+				err = errors.New("missing challenge comparisons")
+			}
+		}
+		if name == "Behavior" && t.compatibility && err == nil && strings.Contains(out, "--- PASS: TestSkyraReconstruction") {
+			lines := strings.Split(out, "\n")
+			for i, line := range lines {
+				if _, raw, ok := strings.Cut(line, "SKYRA_CHANGES "); ok {
+					if json.Unmarshal([]byte(raw), &p.differences) == nil {
+						lines[i] = "Captured compatibility differences"
+					}
+				}
+			}
+			out = strings.Join(lines, "\n")
+			if len(p.differences) > 0 {
+				p.complete = true
+				err = errors.New("behavior changed")
+			}
+		}
 		if name == "Behavior" && err != nil {
 			for _, line := range strings.Split(out, "\n") {
 				if _, raw, ok := strings.Cut(line, "SKYRA_MISMATCH "); ok {
-					var c Counterexample
-					if json.Unmarshal([]byte(raw), &c) == nil && c.Input != "" && c.Original != c.Candidate && c.Index >= 0 && c.Index < p.Samples.Total {
-						p.Counterexample = &c
-						p.Samples.Compared = c.Index + 1
+					var summary Samples
+					if json.Unmarshal([]byte(raw), &summary) == nil && summary.Compared == p.Samples.Total && summary.Varied != nil && summary.Mismatches > 0 && summary.Mismatches <= summary.Compared && len(summary.Examples) == min(3, summary.Mismatches) {
+						p.Samples.Compared = summary.Compared
+						p.Samples.Varied = summary.Varied
+						p.Samples.Mismatches = summary.Mismatches
+						p.Samples.Examples = summary.Examples
+						p.Counterexample = &summary.Examples[0]
 						break
 					}
 				}
@@ -168,17 +291,49 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string) {
 		p.Checks = append(p.Checks, Check{"Compile", false, "Selected file unavailable for this build. " + files})
 		return
 	}
-	if !check("Compile", "test", "-c", "-o", filepath.Join(dir, "package.test"), pkg) {
+	// The package tests see the same staged source for every leaf in a batch.
+	if prior := packages[pkg]; prior != nil {
+		p.Checks = append(p.Checks, prior...)
+	} else {
+		if check("Compile", "test", "-c", "-o", filepath.Join(dir, "package.test"), pkg) {
+			check("Package tests", "test", "-count=1", "-timeout=45s", pkg)
+		}
+		if packages != nil {
+			packages[pkg] = p.Checks
+		}
+	}
+	if len(p.Checks) != 2 {
 		return
 	}
-	if !check("Package tests", "test", "-count=1", "-timeout=45s", pkg) {
+	packageOK := p.Checks[1].Passed
+	if ctx.Err() != nil {
 		return
 	}
 	// Keep the original private to the comparison test. Act never sees it.
 	original := "func" + string(t.data[t.params:t.end])
-	test := fmt.Sprintf(differential, t.pkg, original, edges, t.name)
-	if t.usesStrings {
-		test = strings.Replace(test, "import \"testing\"", "import \"testing\"\nimport \"strings\"", 1)
+	extra := probes(original, t.Intent)
+	for _, v := range t.priorInputs {
+		if !slices.Contains(extra, v) && !slices.Contains(t.challenge.Inputs, v) {
+			extra = append(extra, v)
+		}
+	}
+	p.Samples.addProbes(extra)
+	if t.challenge.Hash != "" {
+		p.Samples.ChallengeSHA = t.challenge.Hash
+		for _, v := range t.challenge.Inputs {
+			p.Samples.Challenges = append(p.Samples.Challenges, strconv.QuoteToASCII(v))
+		}
+		p.Samples.Total += len(t.challenge.Inputs)
+		p.Samples.Generator += " Isolated challenge inputs run last."
+		extra = append(extra, t.challenge.Inputs...)
+	}
+	var expectations []any
+	for _, c := range t.challenge.Cases {
+		expectations = append(expectations, c.Expected)
+	}
+	test := fmt.Sprintf(differential, t.pkg, original, edges, extra, len(p.Samples.Probes), expectations, t.compatibility, t.name)
+	for _, pkg := range t.originalImports {
+		test = strings.Replace(test, "import \"testing\"", fmt.Sprintf("import \"testing\"\nimport %q", pkg), 1)
 	}
 	path := filepath.Join(dir, filepath.Dir(rel), "skyra_reconstruction_test.go")
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -189,16 +344,29 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string) {
 		p.Checks = append(p.Checks, Check{"Behavior", false, err.Error()})
 		return
 	}
-	if !check("Behavior", "test", "-v", "-count=1", "-timeout=15s", "-run=^TestSkyraReconstruction$", pkg) {
+	defer os.Remove(path)
+	ok := check("Behavior", "test", "-v", "-count=1", "-timeout=15s", "-run=^TestSkyraReconstruction$", pkg)
+	if n := p.Samples.AgreementCounts["original_candidate"]; n > 0 {
+		p.Warning = strings.TrimSpace(p.Warning + fmt.Sprintf(" Both implementations differ from the challenger on %d inputs. Review the intent and the predictions.", n))
+	}
+	if !ok {
 		return
 	}
 	c := &p.Checks[len(p.Checks)-1]
-	if !strings.Contains(c.Detail, "--- PASS: TestSkyraReconstruction") || !strings.Contains(c.Detail, fmt.Sprintf("matched %d inputs", p.Samples.Total)) {
+	marker := fmt.Sprintf("matched %d inputs, original varied=", p.Samples.Total)
+	varied := strings.Contains(c.Detail, marker+"true")
+	if !strings.Contains(c.Detail, "--- PASS: TestSkyraReconstruction") || (!varied && !strings.Contains(c.Detail, marker+"false")) {
 		c.Passed = false
 		return
 	}
 	p.Samples.Compared = p.Samples.Total
-	p.Verified = hash
+	p.Samples.Varied = &varied
+	if !varied {
+		p.Warning = strings.TrimSpace(p.Warning + " The original returned one value for every input. The result is inconclusive. Build and apply require varied outputs.")
+	}
+	if packageOK && varied {
+		p.Verified = hash
+	}
 }
 
 func build(ctx context.Context, r *os.Root, dir, rel, hash string, p *Report) error {
@@ -247,10 +415,18 @@ func build(ctx context.Context, r *os.Root, dir, rel, hash string, p *Report) er
 
 func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report, error) {
 	p := Report{Checks: []Check{}}
-	t, err := resolve(r, q)
+	s, err := project.Scan(r)
 	if err != nil {
 		return p, err
 	}
+	if op == "verify" && q.Reusable(&s) {
+		q.Head = s.Head
+	}
+	t, err := resolveSnapshot(r, &s, q)
+	if err != nil {
+		return p, err
+	}
+	p.Head = q.Head
 	p.Review = t.review
 	if op == "reconstruct" {
 		q.Candidate, err = generate(ctx, t.contract, ask)
@@ -263,8 +439,13 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 		return p, err
 	}
 	p.Candidate = q.Candidate
+	p.CandidateSHA = digest([]byte(p.Candidate))
 	if op == "reconstruct" {
 		return p, record(r, op, q, p)
+	}
+	t.challenge, err = ReadChallenge(r, &s, q.Node)
+	if err != nil {
+		return p, err
 	}
 	dir, err := os.MkdirTemp("", "skyra-verify-")
 	if err != nil {
@@ -281,11 +462,27 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 	}
 	if op == "verify" {
 		p.Samples = SamplePlan()
-		p.verify(ctx, t, dir, rel, hash)
+		p.verify(ctx, t, dir, rel, hash, nil)
 		return p, record(r, op, q, p)
+	}
+	if q.Verified == "" {
+		return p, errors.New("build and apply require a match with varied original outputs")
 	}
 	if hash != q.Verified {
 		return p, errors.New("candidate or module changed, verify again")
+	}
+	evidence, err := ReadEvidence(r, q.TreeID)
+	if err != nil {
+		return p, err
+	}
+	for _, ev := range evidence[q.Node] {
+		if ev.Action == "verify" && ev.Outcome == "matched" && ev.Verified == hash && ev.Candidate == p.CandidateSHA && ev.Samples.Strong() {
+			p.Samples = ev.Samples
+			break
+		}
+	}
+	if p.Samples == nil {
+		return p, errors.New("missing verification with varied original outputs, verify again")
 	}
 	p.Verified = hash
 	switch op {

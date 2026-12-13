@@ -3,6 +3,7 @@ package drive
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -31,23 +32,45 @@ func (s *ClaudeSession) Ask(ctx context.Context, system, delta string) (string, 
 	cmd.Dir = s.Dir
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(delta)
-	data, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("claude turn: %w", err)
+	data, runErr := cmd.Output()
+	if ctx.Err() != nil {
+		return "", fmt.Errorf("claude turn: %w", ctx.Err())
 	}
 	var res struct {
+		Error string `json:"error"`
+
 		ID     string `json:"session_id"`
 		Result string `json:"result"`
 		Failed bool   `json:"is_error"`
 		Stop   string `json:"stop_reason"`
 	}
-	if err = json.Unmarshal(data, &res); err != nil {
-		return "", err
+	decodeErr := json.Unmarshal(data, &res)
+	// The CLI can emit an error result on stdout even on a nonzero exit.
+	// Classify known errors without forwarding private CLI diagnostics to chat.
+	if runErr != nil || res.Failed || res.Error == "authentication_failed" {
+		var exit *exec.ExitError
+		detail := res.Error + " " + res.Result
+		if decodeErr != nil {
+			detail = string(data)
+		}
+		if errors.As(runErr, &exit) {
+			detail += " " + string(exit.Stderr)
+		}
+		if authenticationFailed(detail) {
+			return "", errors.New("Claude sign-in failed. Run claude auth login in Terminal, then resend your message.")
+		}
+		if runErr != nil {
+			return "", fmt.Errorf("claude turn: %w", runErr)
+		}
+		return "", errors.New("Claude reported an error without a usable reply")
+	}
+	if decodeErr != nil {
+		return "", fmt.Errorf("invalid Claude reply: %w", decodeErr)
 	}
 	if res.ID == "" || (s.id != "" && s.id != res.ID) {
 		return "", fmt.Errorf("missing or changed session id")
 	}
-	if res.Failed || res.Stop == "refusal" || res.Result == "" {
+	if res.Stop == "refusal" || res.Result == "" {
 		return "", fmt.Errorf("claude returned no usable reply")
 	}
 	s.id, s.system = res.ID, system
@@ -58,3 +81,22 @@ func (s *ClaudeSession) Ask(ctx context.Context, system, delta string) (string, 
 // The caller must also restore the provider's original working directory.
 func (s *ClaudeSession) Resume(id, system string) { s.id, s.system = id, system }
 func (s *ClaudeSession) ID() string               { return s.id }
+
+func authenticationFailed(detail string) bool {
+	lower := strings.ToLower(detail)
+	markers := []string{
+		"authentication_failed",
+		"authentication_error",
+		"oauth session expired",
+		"oauth token has expired",
+		"not logged in",
+		"please run /login",
+		"failed to authenticate",
+	}
+	for _, marker := range markers {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}

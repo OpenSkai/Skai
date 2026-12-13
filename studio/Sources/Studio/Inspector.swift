@@ -3,6 +3,12 @@ import SwiftUI
 extension Workspace {
   func focus(_ value: ThinkValue?, pin: Bool = false, follow: Bool = false) {
     withAnimation(.easeInOut(duration: 0.22)) {
+      if let ref = value?.ref,
+        let receipt = s.receiptRefs.first(where: { $0.value == ref }),
+        let proposal = s.chat.first(where: { $0.proposal?.id == receipt.key })?.proposal {
+        s.reviewing = proposal
+        return
+      }
       s.reviewing = nil
       s.inspection.focus(value, pin: pin, follow: follow)
     }
@@ -118,7 +124,7 @@ extension Workspace {
         }
         Divider()
         if let candidate = value.reconstruction {
-          CandidatePreview(session: s, value: candidate).id(value)
+          CandidatePreview(value: candidate).id(value)
         } else {
           InspectedDocument(value: value, busy: busy) { mode in
             stageValue(value, to: mode)

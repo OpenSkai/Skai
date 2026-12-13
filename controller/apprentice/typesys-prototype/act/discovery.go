@@ -27,6 +27,9 @@ func (r *run) bindDiscovery(tools starlark.StringDict) {
 	for name, operations := range r.f.Selection.Suites {
 		members := starlark.StringDict{"help": r.help(name)}
 		for _, op := range operations {
+			if op == "draft_revision" {
+				continue
+			}
 			if name == "conversion" && (op == "verify" || op == "build") {
 				members[op] = starlark.NewBuiltin(op, r.nativeCheck)
 				continue
@@ -89,6 +92,9 @@ func (r *run) discover(argv []string, structured bool) (starlark.Value, error) {
 	if err != nil {
 		return nil, err
 	}
+	if argv[0] == "conversion" && strings.HasPrefix(argv[1], "draft_") {
+		result["argv"] = []any{"conversion", argv[1], argv[2]}
+	}
 	proposal := argv[0] == "conversion" && argv[1] == "propose"
 	if argv[0] == "conversion" && (argv[1] == "verify" || argv[1] == "build") {
 		result["argv"] = []any{argv[0], argv[1], argv[3]}
@@ -126,16 +132,11 @@ func (r *run) nativeCheck(_ *starlark.Thread, b *starlark.Builtin, args starlark
 	if err != nil {
 		return nil, err
 	}
-	p, err := h.whole()
+	ref, m, err := r.candidate(h, b.Name())
 	if err != nil {
 		return nil, err
 	}
-	id, err := strconv.Atoi(strings.TrimPrefix(p.addr, "$"))
-	m, _ := r.f.Held[id].(map[string]any)
 	argv, _ := m["argv"].([]any)
-	if err != nil || p.addr != fmt.Sprintf("$%d", id) || m["type"] != "reconstruction" || len(argv) < 2 || argv[0] != "conversion" || (argv[1] != "reconstruct" && argv[1] != "verify") {
-		return nil, fmt.Errorf("%s needs a whole reconstruction or verification handle", b.Name())
-	}
 	if b.Name() == "build" && (argv[1] != "verify" || m["status"] != "matched") {
 		return nil, fmt.Errorf("build needs a matched verify result")
 	}
@@ -150,5 +151,19 @@ func (r *run) nativeCheck(_ *starlark.Thread, b *starlark.Builtin, args starlark
 	if err != nil {
 		return nil, err
 	}
-	return r.discover([]string{"conversion", b.Name(), r.f.Selection.Focus, p.addr, string(raw)}, true)
+	return r.discover([]string{"conversion", b.Name(), r.f.Selection.Focus, ref, string(raw)}, true)
+}
+
+func (r *run) candidate(h *Handle, op string) (string, map[string]any, error) {
+	p, err := h.whole()
+	if err != nil {
+		return "", nil, err
+	}
+	id, err := strconv.Atoi(strings.TrimPrefix(p.addr, "$"))
+	m, _ := r.f.Held[id].(map[string]any)
+	argv, _ := m["argv"].([]any)
+	if err != nil || p.addr != fmt.Sprintf("$%d", id) || m["type"] != "reconstruction" || len(argv) < 2 || argv[0] != "conversion" || (argv[1] != "reconstruct" && argv[1] != "verify") {
+		return "", nil, fmt.Errorf("%s needs a whole reconstruction or verification handle", op)
+	}
+	return p.addr, m, nil
 }

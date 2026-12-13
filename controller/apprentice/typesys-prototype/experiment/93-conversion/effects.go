@@ -108,14 +108,18 @@ func (e *Effects) Exec(req node.Exec) node.Observation {
 }
 
 type row struct {
+	Diagnostic       string `json:"diagnostic,omitempty"`
 	IneligibleReason string `json:"ineligible_reason"`
 	Reviewed         bool   `json:"intent_reviewed"`
 	selective.Row
 	Eligible bool `json:"eligible"`
 }
 type record struct {
+	Reason string `json:"inactive_reason,omitempty"`
+	Legacy bool   `json:"legacy_evidence"`
 	reconstruction.Evidence
-	Current bool `json:"current"`
+	Current  bool `json:"current"`
+	Reusable bool `json:"candidate_reusable"`
 }
 
 func (e *Effects) query(op, scope string, args []string) node.Observation {
@@ -136,7 +140,11 @@ func (e *Effects) query(op, scope string, args []string) node.Observation {
 		}
 	}
 	result := map[string]any{"tree_id": p.ID, "revision": p.Revision, "branch": snapshot.Branch, "head": snapshot.Head, "focus": scope, "imported": snapshot.Base != ""}
-	counts := map[string]int{"nodes": len(rows), "responsibilities": 0, "documented": 0, "human_reviewed": 0, "missing_intents": 0, "unfilled": 0, "candidates": 0, "reconstructed": 0, "matched": 0, "divergent": 0, "failed": 0, "historical_only": 0}
+	counts := map[string]int{"nodes": len(rows), "responsibilities": 0, "documented": 0, "human_reviewed": 0, "missing_intents": 0, "unfilled": 0, "candidates": 0, "reconstructed": 0, "matched": 0, "divergent": 0, "failed": 0, "inconclusive": 0, "historical_only": 0, "applied": 0, "legacy_matches": 0}
+	states := []implementationState{}
+	for _, k := range []string{"verified", "preserved", "intentional", "needs_verification"} {
+		counts[k] = 0
+	}
 	selected := []row{}
 	blockers := map[string]int{}
 	for _, n := range rows {
@@ -147,13 +155,13 @@ func (e *Effects) query(op, scope string, args []string) node.Observation {
 		if op == "missing_intents" && (!responsibility || n.Intent != "") {
 			continue
 		}
-		reason := reconstruction.IneligibleReason(r, snapshot, n.ID)
-		eligible := reason == ""
+		blocker, diagnostic := reconstruction.Eligibility(r, snapshot, n.ID)
+		eligible := blocker == ""
 		if op == "blocked" && (!responsibility || eligible) {
 			continue
 		}
 		if op == "status" && responsibility && !eligible {
-			blockers[reason]++
+			blockers[blocker]++
 		}
 		if op == "candidates" && !eligible {
 			continue
@@ -176,38 +184,92 @@ func (e *Effects) query(op, scope string, args []string) node.Observation {
 			}
 		}
 		if op == "verifications" || op == "status" {
+			var challenge reconstruction.Challenge
+			if eligible && len(e.history[n.ID]) > 0 {
+				challenge, err = reconstruction.ReadChallenge(r, snapshot, n.ID)
+				if err != nil {
+					return failure(err)
+				}
+			}
 			records := []record{}
 			seen := map[string]bool{}
+			legacyMatch := false
 			for _, ev := range e.history[n.ID] {
-				current := ev.Revision == n.Revision && ev.Branch == snapshot.Branch && (ev.Branch != "" || ev.Head == snapshot.Head)
+				request := reconstruction.Request{TreeID: ev.Tree, Node: ev.Node, Revision: ev.Revision, Head: ev.Head, Branch: ev.Branch}
+				reusable := eligible && request.Reusable(snapshot)
+				intentional := ev.Outcome == "applied" && ev.CommitID != "" && ev.Samples != nil && ev.Samples.Mismatches > 0
+				legacy := !intentional && (ev.Outcome == "matched" || ev.Outcome == "built" || ev.Outcome == "applied") && !ev.Samples.Strong()
+				reason := ""
+				switch {
+				case !eligible:
+					reason = blocker
+				case !reusable:
+					reason = "node revision or branch changed"
+				case legacy:
+					reason = "legacy coverage, verify again"
+				case ev.Action != "reconstruct" && ((ev.Samples == nil && challenge.Hash != "") || (ev.Samples != nil && ev.Samples.ChallengeSHA != challenge.Hash)):
+					reason = "isolated challenge inputs changed, verify again"
+				case ev.Action != "reconstruct" && ev.Head != snapshot.Head:
+					reason = "Git HEAD changed, verify again"
+				case ev.Outcome == "applied" && p.Implementations[p.Nodes[n.ID].Implementation].Digest != ev.Candidate:
+					reason = "applied source changed"
+				}
+				if legacy && reusable && ev.Outcome == "matched" {
+					legacyMatch = true
+				}
+				current := reason == ""
 				if current {
 					seen[ev.Outcome] = true
+					if ev.Outcome == "applied" && !intentional {
+						seen["matched"] = true
+					}
 				}
-				records = append(records, record{ev, current})
+				records = append(records, record{Reason: reason, Evidence: ev, Current: current, Reusable: reusable, Legacy: legacy})
 			}
+			state := installedState(snapshot, n, records)
 			if op == "verifications" {
+				result["state"] = state
 				result["records"] = records
 				return data(result)
+			}
+			if eligible || state.Applied || len(records) > 0 {
+				states = append(states, state)
+			}
+			if state.Applied {
+				counts["applied"]++
+				if state.Compatibility != "unknown" {
+					counts[state.Compatibility]++
+				}
+				if !state.Verified {
+					counts["needs_verification"]++
+				}
+			}
+			if state.Verified {
+				counts["verified"]++
 			}
 			if len(records) > 0 && len(seen) == 0 {
 				counts["historical_only"]++
 			}
+			if legacyMatch && !seen["matched"] && !seen["divergent"] && !seen["inconclusive"] {
+				counts["legacy_matches"]++
+			}
 			if seen["generated"] {
 				counts["reconstructed"]++
 			}
-			for _, k := range []string{"matched", "divergent", "failed"} {
+			for _, k := range []string{"matched", "divergent", "failed", "inconclusive"} {
 				if seen[k] {
 					counts[k]++
 				}
 			}
 			continue
 		}
-		selected = append(selected, row{Row: n, Eligible: eligible, IneligibleReason: reason, Reviewed: reconstruction.IntentReview(n.IntentSource).Reviewed})
+		selected = append(selected, row{Row: n, Eligible: eligible, IneligibleReason: blocker, Diagnostic: diagnostic, Reviewed: reconstruction.IntentReview(n.IntentSource).Reviewed})
 	}
 	if len(args) > 0 && len(selected) == 0 {
 		return failure(fmt.Errorf("node unavailable in this focus, query the current tree"))
 	}
 	if op == "status" {
+		result["implementations"] = states
 		result["summary"] = counts
 		result["blockers"] = blockers
 	} else {

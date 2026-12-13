@@ -15,9 +15,9 @@ import (
 )
 
 func excluded(path string) bool {
-	for _, s := range strings.Split(path, "/") {
-		switch strings.ToLower(s) {
-		case ".git", ".skyra", ".build", ".venv", "node_modules", "__pycache__", ".ds_store", ".env":
+	names := []string{".git", ".skyra", ".build", ".venv", "node_modules", "__pycache__", ".ds_store", ".env"}
+	for _, seg := range strings.Split(filepath.ToSlash(path), "/") {
+		if slices.Contains(names, strings.ToLower(seg)) {
 			return true
 		}
 	}

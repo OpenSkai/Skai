@@ -204,6 +204,8 @@ final class Channel {
   @Published var goal = Recipe.all[0].name
   @Published var source = Recipe.all[0].source
   @Published var reviewing: TreeCommit?
+  @Published var rechecks: [String: TreeCommit] = [:]
+  @Published var receiptRefs: [String: String] = [:]
   @Published var decisions: [String: TreeDecision] = [:]
   @Published var deciding = Set<String>()
   @Published var reviewErrors: [String: String] = [:]
@@ -261,7 +263,7 @@ final class Channel {
     }
   }
 
-  private var sessionID = UUID().uuidString
+  private(set) var sessionID = UUID().uuidString
   var helperEnvironment: [String: String] = [:]
   private var channels: [Mode: Channel] = [:]
   @Published private(set) var runtime: ThinkRuntime?
@@ -309,6 +311,8 @@ final class Channel {
     switchError = nil
     proposals = [:]
     reviewing = nil
+    rechecks = [:]
+    receiptRefs = [:]
     delivered = nil
     queuedAcceptances.removeAll()
     decisions = [:]
@@ -335,7 +339,11 @@ final class Channel {
       return
     }
     var event = incoming
-    if let decision = event.decision { decisions[decision.id] = decision }
+    if let decision = event.decision {
+      decisions[decision.id] = decision
+      if decision.status == "superseded" { reviewErrors[decision.id] = nil }
+    }
+    if event.kind == "review_update" { return }
     if let update = incoming.context {
       for value in update.held ?? [] where value.kind == "intent_proposal" {
         if var proposal = try? JSONDecoder().decode(
@@ -345,6 +353,14 @@ final class Channel {
           event.proposals.append(proposal)
           proposals[proposal.node] =
             UserDefaults.standard.bool(forKey: reviewKey(proposal)) ? nil : proposal
+        }
+      }
+      if incoming.kind == "reply" {
+        for value in update.held ?? [] where value.kind == "result" && value.text.contains("propose") {
+          if let receipt = try? JSONDecoder().decode(ApprovalReceipt.self, from: Data(value.text.utf8)),
+            receipt.argv == ["conversion", "propose"] {
+            receiptRefs[receipt.id] = value.ref
+          }
         }
       }
       event.reconstructions = (update.held ?? []).filter { $0.kind == "reconstruction" }
