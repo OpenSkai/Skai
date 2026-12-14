@@ -56,7 +56,7 @@ became) or **not in the proposal**.
     Driver as observation-only desktop tools, with bounded app scope, a private
     adapter/bridge, recorded text and later screenshots. Click is an action;
     input is outside the initial cut. Proposed.
-14. **[Penpot integration](../../ideas/design/penpot-integration.md)** (was 35): Penpot
+14. **[Penpot integration](https://github.com/skyraOS/skyra/blob/3889f9ec6305c90dd2346bfc1e2e03b05f84a1c5/ideas/design/penpot-integration.md)** (was 35): Penpot
     MCP as a selectable `design` procedure in the normal app: session-bound
     design editing, exported previews, recorded adapter calls and offline replay.
-    Implemented with local drafts in ideas/design; live account validation pending.
+    The original desktop client supported local drafts. Live account validation was pending.

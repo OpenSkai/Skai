@@ -208,7 +208,7 @@ replacement model context, approval requirement, or automatic implementation ste
 
 Conversation navigation can move out of the left sidebar into an ephemeral
 translucent planet picker. This is a UI design proposal, described in
-[the planet-picker draft](conversation-planets/README.md), separate from the
+[the planet-picker draft](https://github.com/skyraOS/skyra/blob/3889f9ec6305c90dd2346bfc1e2e03b05f84a1c5/ideas/conversation-planets/README.md), separate from the
 spec-creation mechanism.
 
 ## Existing mechanisms
