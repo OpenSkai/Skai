@@ -1,7 +1,0 @@
-case        prompt           right done give-up bound other  asks refused  acts words flags head<goal joins alone
-ambiguous   phase-1-evidence   3/3    0       3     0     0   2.0       0   1.0   1.0   1.0         0     0     0
-date-dmy    phase-1-evidence   1/3    2       1     0     0   3.0       1   1.7   4.7   0.7         0     0     0
-label       phase-1-evidence   3/3    0       3     0     0   2.0       0   1.0   0.0   0.0         0     0     0
-missing     phase-1-evidence   3/3    0       3     0     0   2.0       0   1.0   0.0   0.0         0     0     0
-words-cat   phase-1-evidence   3/3    0       3     0     0   2.0       0   1.0   0.0   0.0         0     0     0
-TOTAL       phase-1-evidence  13/15   2.2 asks, 1 refused

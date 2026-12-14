@@ -1,5 +1,7 @@
 # Blender adapter and native graphics pilot
 
+[Archived renders and job outputs](https://github.com/skyraOS/skyra/tree/4e60092717a1a61285ea4c836085188187a7b821/ideas/design/blender) accompany this historical report.
+
 Implemented against `ideas/skyra-responsive-graphics-blender-spec.md`.
 This is a working developer pilot, not completion of every phase in that spec.
 

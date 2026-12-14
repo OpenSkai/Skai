@@ -1,7 +1,0 @@
-{"log": "data/smoke-1/read-0.jsonl", "frames": 3, "asks": {"act-substitute": 7, "act-assert": 0, "delegate-substitute": 3, "delegate-assert": 0}, "invariants": "passed"}
-{"log": "data/smoke-1/sum-act-0.jsonl", "frames": 1, "asks": {"act-substitute": 2, "act-assert": 1, "delegate-substitute": 0, "delegate-assert": 0}, "invariants": "passed"}
-{"log": "data/pilot-1/kind-0.jsonl", "frames": 3, "asks": {"act-substitute": 4, "act-assert": 1, "delegate-substitute": 4, "delegate-assert": 0}, "invariants": "passed"}
-{"log": "data/pilot-1/missing-0.jsonl", "frames": 2, "asks": {"act-substitute": 2, "act-assert": 1, "delegate-substitute": 2, "delegate-assert": 1}, "invariants": "passed"}
-{"log": "data/pilot-1/rename-twice-0.jsonl", "frames": 1, "asks": {"act-substitute": 6, "act-assert": 0, "delegate-substitute": 0, "delegate-assert": 0}, "invariants": "passed"}
-{"log": "data/pilot-1/sum-delegate-0.jsonl", "frames": 3, "asks": {"act-substitute": 3, "act-assert": 1, "delegate-substitute": 4, "delegate-assert": 0}, "invariants": "passed"}
-{"log": "data/creation-reset-1/rename-twice-create-0.jsonl", "frames": 1, "asks": {"act-substitute": 3, "act-assert": 2, "delegate-substitute": 0, "delegate-assert": 0}, "invariants": "passed"}

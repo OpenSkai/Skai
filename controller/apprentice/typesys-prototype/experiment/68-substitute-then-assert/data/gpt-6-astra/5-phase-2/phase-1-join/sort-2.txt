@@ -1,5 +1,0 @@
---- prompt: phase 1, phase-1-join, sha256 1675a831395a
-codex CLI exit 1: Reading additional input from stdin... {"type":"thread.started","thread_id":"01a20d7f-15d7-7502-841a-626be4d48452"}
-{"type":"turn.started"}
-{"type":"error","message":"exceeded retry limit, last status: 429 Too Many Requests"}
-{"type":"turn.failed","error":{"message":"exceeded retry limit, last status: 429 Too Many Requests"}}

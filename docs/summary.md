@@ -6,7 +6,7 @@ commits. Proposed changes are separated below. This summary is not a claim that
 all providers or failure paths have been verified with live inference.
 
 The [README](../README.md) introduces the project; [startup](startup-doc.md)
-and the [desktop guide](../desktop/README.md) describe running it. Older design
+and the [desktop guide](https://github.com/skyraOS/skyra/blob/4e60092717a1a61285ea4c836085188187a7b821/desktop/README.md) describe running it. Older design
 notes preserve the reasoning, but their status tables can lag the code.
 
 ## Current position
@@ -209,5 +209,5 @@ comparative task-success, containment and cost evaluation remains future work.
 | Accepted tree reconstruction | [tree reader](../controller/runtime/replay/tree.go), [reconciliation](../controller/runtime/replay/recover.go), [proposal 33](next/proposal/33-procedure-adapter-extraction-proposal.md) |
 | Bounded delegation | [DELEGATION.md](design/DELEGATION.md) |
 | Authority and adapter refactor | [Boundary concern spec](design/BOUNDARY-CONCERNS-SPEC.md) |
-| Desktop behavior | [desktop guide](../desktop/README.md) |
+| Desktop behavior | [desktop guide](https://github.com/skyraOS/skyra/blob/4e60092717a1a61285ea4c836085188187a7b821/desktop/README.md) |
 | Research and invariants | [research question](next/research-question.md), [grips and invariants](grips-and-invariants.md) |

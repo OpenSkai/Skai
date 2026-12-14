@@ -1,4 +1,0 @@
-case        prompt       right | phase 1: done give-up bound other | phase 2: done failed other |  asks refused  acts flags asserts joins rjoins
-kind        phase-1-join   3/3 |             0       3     0     0 |             3      0     0 |   4.0       0   2.0   1.0       3     1      0
-sum-cat     phase-1-join   3/3 |             0       3     0     0 |             3      0     0 |   3.0       0   1.0   0.0       3     0      0
-TOTAL       phase-1-join   6/6   3.5 asks, 0 refused

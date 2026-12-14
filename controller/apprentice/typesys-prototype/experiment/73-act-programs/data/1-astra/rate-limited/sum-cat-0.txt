@@ -1,6 +1,0 @@
---- provider: codex, model gpt-6-astra
---- prompt: lines, sha256 1675a831395a
-codex CLI exit 1:  {"type":"thread.started","thread_id":"01a214f2-b66c-7df1-b91a-693ca0e555da"}
-{"type":"turn.started"}
-{"type":"error","message":"exceeded retry limit, last status: 429 Too Many Requests"}
-{"type":"turn.failed","error":{"message":"exceeded retry limit, last status: 429 Too Many Requests"}}

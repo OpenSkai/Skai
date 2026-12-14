@@ -1,13 +1,10 @@
 # Ideas
 
-Notes, sketches, and proposals for Skyra belong here.
+Keep proposals, research and design notes here. Start with the
+[kernel proposal](kernel-image-runtime.md), [durability gap](durability-was-lost-during-experiments.md),
+[change review](blast-radius-before-approval.md) and [reconstruction sandbox](expanding-the-reconstruction-sandbox.md).
 
-When Skyra uses this repository as its workspace, its `write` tool writes only
-inside this directory. Paths passed to `write` are relative to `ideas/`:
-`{"path":"next-tool.md","text":"..."}` writes `ideas/next-tool.md`.
-Read it back as `ideas/next-tool.md` or `scratch:next-tool.md`.
-
-The rest of the repository remains readable and is not writable by the tool.
-This directory is shared across conversations and survives their deletion.
-Pasted images for those conversations are stored under `attachments/` here.
-New grants apply to new runs; already parked runs retain their original Boundary.
+The original desktop client kept pasted conversation images in `attachments/`.
+Preserve those files when cleaning generated output. [Historical checks and design
+artifacts](https://github.com/skyraOS/skyra/tree/4e60092717a1a61285ea4c836085188187a7b821/ideas) remain in the pre-cleanup snapshot.
+Current workspace permissions are described in the [Studio guide](../studio/README.md).

@@ -2,10 +2,10 @@
 
 Date: 2026-11-25 (as `act-programs.md`; renamed, with delegate programs added, the same day)  
 Status: draft. **Act programs are built** (`act/`, `cmd/skyra-act`, library act-0.2) and tested in
-[experiment 73](../../controller/apprentice/typesys-prototype/experiment/73-act-programs/README.md).
+[experiment 73](https://github.com/skyraOS/skyra/blob/4e60092717a1a61285ea4c836085188187a7b821/controller/apprentice/typesys-prototype/experiment/73-act-programs/README.md).
 **Delegate programs are in the library** (act-0.3: `delegate`, bound by frame kind) and not yet
 run; experiment 74 is to run them. Experiment 73 runs on experiment
-[67](../../controller/apprentice/typesys-prototype/experiment/67-substitute-then-assert/README.md)'s
+[67](https://github.com/skyraOS/skyra/blob/4e60092717a1a61285ea4c836085188187a7b821/controller/apprentice/typesys-prototype/experiment/67-substitute-then-assert/README.md)'s
 `ls`/`cat` setup. Builds on the substitution syntax of 67–72 and on
 [28](../next/28-types-observations-checks.md)'s choice of `go.starlark.net`.
 Comes from the branch-local discussion in

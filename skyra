@@ -1,3 +1,20 @@
 #!/bin/bash
-echo "skyra is frozen: the controller it needs was removed on this branch" >&2
-exit 1
+set -euo pipefail
+if (( $# )); then
+  echo "Usage: skyra (launch Skyra Studio). The legacy controller commands are archived." >&2
+  exit 2
+fi
+self=$0
+while [[ -L "$self" ]]; do
+  target=$(readlink "$self")
+  case "$target" in
+    /*) self=$target ;;
+    *) self=$(dirname "$self")/$target ;;
+  esac
+done
+launcher="$(dirname "$self")/build/skyra-studio"
+if [[ ! -x "$launcher" ]]; then
+  echo "Build Studio first with ./studio/build.sh from the repository root." >&2
+  exit 1
+fi
+exec "$launcher"

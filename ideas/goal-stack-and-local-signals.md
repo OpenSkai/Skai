@@ -3,7 +3,7 @@
 Two ideas from experiment 72, run 2. Neither is built, and they are not proposed
 for the current run: its result is the baseline they would be measured against.
 The run's numbers are in the
-[experiment README](../controller/apprentice/typesys-prototype/experiment/72-downloads-decomposition/README.md).
+[experiment README](https://github.com/skyraOS/skyra/blob/4e60092717a1a61285ea4c836085188187a7b821/controller/apprentice/typesys-prototype/experiment/72-downloads-decomposition/README.md).
 
 ## What run 2 showed
 

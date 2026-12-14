@@ -79,7 +79,7 @@ Ctrl-C stops the browser host and the UI; parked connections close with it.
 | `skyra chat --fake` | the same, against a deterministic fake Codex: no model, no login |
 | `skyra tui` | a fresh terminal session backed by the conversation protocol, without starting Next.js ([keys and layout](../tui/README.md)) |
 | `skyra tui --fake` | terminal UI with the deterministic provider |
-| `skyra app` | build and open `build/Skyra.app`, the desktop client; needs Xcode ([desktop/README.md](../desktop/README.md)) |
+| `skyra app` | build and open `build/Skyra.app`, the desktop client; needs Xcode ([desktop/README.md](https://github.com/skyraOS/skyra/blob/4e60092717a1a61285ea4c836085188187a7b821/desktop/README.md)) |
 | `skyra serve [--fake]` | the backend alone, as the app starts it; the launcher generates `SKYRA_WS_TOKEN` unless supplied; the webhost always requires it |
 | `skyra ask "TEXT"` | one question to real Codex; prints the lineage, the replay check and the answer |
 | `skyra replay DIR` | re-derive a finished conversation or run from its records |

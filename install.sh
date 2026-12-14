@@ -1,40 +1,30 @@
 #!/bin/bash
-# One-time setup: frontend dependencies, a first build, and `skyra` on your PATH.
+# Build in place and add a per-user launcher without replacing other installations.
 set -euo pipefail
-ROOT=$(cd "$(dirname "$0")" && pwd)
-
-say() { printf '\033[1minstall:\033[0m %s\n' "$*"; }
-die() { printf '\033[1;31minstall:\033[0m %s\n' "$*" >&2; exit 1; }
-
-[ "$(uname)" = Darwin ] || die "macOS only (the sandbox uses sandbox-exec)"
-command -v go >/dev/null || die "Go 1.25+ is required: brew install go"
-command -v npm >/dev/null || die "Node 20+ is required: brew install node"
-command -v python3 >/dev/null || die "Python 3 is required for the provider launcher: brew install python"
-command -v sandbox-exec >/dev/null || die "macOS sandbox-exec is required"
-
-if [ ! -d "$ROOT/frontend/node_modules" ]; then
-  say "installing frontend dependencies (about a minute)"
-  (cd "$ROOT/frontend" && npm ci --no-audit --no-fund)
+cd "$(dirname "$0")"
+root=$(pwd -P)
+if [[ $(uname -s) != Darwin ]]; then
+  echo "Skyra Studio requires macOS 14 or later." >&2
+  exit 1
 fi
-
-say "building"
-"$ROOT/skyra" build
-
-# Link skyra into the first writable directory already on PATH; otherwise ~/.local/bin.
-on_path() { case ":$PATH:" in *":$1:"*) return 0 ;; *) return 1 ;; esac; }
-target=""
-for dir in "$HOME/.local/bin" "$HOME/bin" /opt/homebrew/bin /usr/local/bin; do
-  if on_path "$dir" && [ -d "$dir" ] && [ -w "$dir" ]; then target=$dir; break; fi
+for tool in go xcode-select; do
+  command -v "$tool" >/dev/null || { echo "Missing $tool. Install Go 1.25+ and Xcode." >&2; exit 1; }
 done
-if [ -z "$target" ]; then
-  target=$HOME/.local/bin
-  mkdir -p "$target"
-  say "add this line to ~/.zshrc, then open a new terminal:"
-  echo "    export PATH=\"\$HOME/.local/bin:\$PATH\""
-  export PATH="$target:$PATH"
+bin="$HOME/.local/bin"
+link="$bin/skyra"
+if [[ -e "$link" || -L "$link" ]]; then
+  if [[ ! "$link" -ef "$root/skyra" ]]; then
+    echo "Leaving existing $link untouched. Run ./studio/build.sh and ./skyra instead." >&2
+    exit 1
+  fi
 fi
-ln -sf "$ROOT/skyra" "$target/skyra"
-say "linked $target/skyra -> $ROOT/skyra"
-
-echo
-"$ROOT/skyra" doctor
+./studio/build.sh
+mkdir -p "$bin"
+if [[ ! -L "$link" && ! -e "$link" ]]; then
+  ln -s "$root/skyra" "$link"
+fi
+printf 'Launch Studio with %s\n' "$link"
+case ":$PATH:" in
+  *":$bin:"*) ;;
+  *) echo 'To use skyra by name, add $HOME/.local/bin to your PATH.' ;;
+esac

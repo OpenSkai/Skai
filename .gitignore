@@ -6,33 +6,17 @@ __pycache__/
 .DS_Store
 .claude/settings.local.json
 worktrees/
-
-# Build outputs
-controller/bin/
-/resident
-/start
-/user
-
-# Frontend dependencies (frontend/)
-node_modules/
-.next/
-dist/
 *.log
-
-# skyra launcher build output
-build/
-
-# SwiftPM (desktop/)
-desktop/.build/
-desktop/.swiftpm/
-
-# Background run logs
 nohup.out
 
-# website/ build outputs (website/build.sh)
+# Local builds
+/build/
+controller/bin/
+node_modules/
 website/assets/replay.wasm
 website/assets/wasm_exec.js
 
-# Standalone graphics compatibility pilot
-desktop/GraphicsPilot/.build/
-desktop/GraphicsPilot/.swiftpm/
+# Generated reports and experimental output
+/ideas/checks/skyra-check-*.json
+/ideas/design/blender/artifacts/
+/cel/agent-*.err

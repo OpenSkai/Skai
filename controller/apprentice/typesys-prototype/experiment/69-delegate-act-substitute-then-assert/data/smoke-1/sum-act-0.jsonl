@@ -1,9 +1,0 @@
-{"event": "open", "frame": 1, "parent": null, "kind": "act", "phase": "substitute", "spec": {"context": {"goal": "Return the sum of the numbers in the input file.", "file": "<case>/input/untitled.txt", "steps": ["Read the input file and return the numbers.", "Return the sum of the numbers."]}, "tools": ["cat"]}}
-{"event": "ask", "frame": 1, "kind": "act", "phase": "substitute", "attempt": 1, "prompt_sha256": "c2df597789ab61155730a987652f59d03ebe0a9aa811ef4c5d747078a76b2f36", "step": "$2 := $1.tools[1].name\n$3 := $1.context.file\nfinal: act: $2 $3"}
-{"event": "act", "frame": 1, "phase": "substitute", "argv": ["cat", "<case>/input/untitled.txt"], "result": {"exit": 0, "stdout": "3\n4\n5\n", "stderr": ""}}
-{"event": "resume", "frame": 1, "kind": "act", "from_phase": "substitute", "phase": "substitute"}
-{"event": "ask", "frame": 1, "kind": "act", "phase": "substitute", "attempt": 1, "prompt_sha256": "c2df597789ab61155730a987652f59d03ebe0a9aa811ef4c5d747078a76b2f36", "step": "final: give-up"}
-{"event": "give-up", "frame": 1, "kind": "act", "cause": "model"}
-{"event": "ask", "frame": 1, "kind": "act", "phase": "assert", "attempt": 1, "prompt_sha256": "257ca6844f4760cae5a2e0e581b68c2ded135bbdcdd7b01ad492ce314be72020", "step": "$5 := $4.stdout\n$6 := $1.context.goal\nassert $7 := '12'\nfinal: return: done $5 $6 $7"}
-{"event": "return", "frame": 1, "kind": "act", "phase": "assert", "result": {"outcome": "done", "evidence": "3\n4\n5\n", "answers": [{"goal": "Return the sum of the numbers in the input file.", "value": "12"}]}}
-{"event": "result", "result": {"outcome": "done", "evidence": "3\n4\n5\n", "answers": [{"goal": "Return the sum of the numbers in the input file.", "value": "12"}]}}
