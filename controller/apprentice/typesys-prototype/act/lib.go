@@ -18,9 +18,10 @@ const Version = "act-0.6" // 0.2: top-level names may be reassigned, as in Pytho
 
 // Bounds of one program (docs/design/agentic-programs.md, Bounds).
 const (
-	MaxCalls = 32
-	MaxSteps = 1_000_000
-	MaxText  = 8 << 10
+	MaxHeldBytes = 8 << 20
+	MaxCalls     = 32
+	MaxSteps     = 1_000_000
+	MaxText      = 8 << 10
 )
 
 // A Frame is what the driver passes in: its kind, the vars it holds, by

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"skyra/typesys-prototype/act"
 	"skyra/typesys-prototype/experiment/node"
 	"skyra/typesys-prototype/experiment/readonly/spec"
 )
@@ -70,12 +71,34 @@ func (o *output) Write(p []byte) (int, error) {
 	return o.buf.Write(p)
 }
 
+// A dash-prefixed path is still a path. Suggest switches only after lookup fails.
+func statFailure(name, path string, flags map[string]string, err error) node.Observation {
+	if os.IsNotExist(err) {
+		msg := fmt.Sprintf("%s: path %q does not exist", name, path)
+		if strings.HasPrefix(path, "-") && len(path) > 1 {
+			var hints []string
+			for _, ch := range path[1:] {
+				if flags[string(ch)] == "" {
+					return failure(fmt.Errorf("%s", msg))
+				}
+				hints = append(hints, "tools."+name+".flags."+string(ch))
+			}
+			msg += ". For flags use " + strings.Join(hints, ", ") + " before operands"
+		}
+		return failure(fmt.Errorf("%s", msg))
+	}
+	if pe, ok := err.(*os.PathError); ok {
+		err = pe.Err
+	}
+	return failure(fmt.Errorf("%s: path %q: %w", name, path, err))
+}
+
 func failure(err error) node.Observation           { return node.Observation{Exit: 1, Stderr: err.Error()} }
 func (s *Shell) Exec(e node.Exec) node.Observation { return s.exec(e, maxOutput) }
 
 // ExecHeld is for Think's selective context image. Its projection bounds what
 // enters a prompt independently of the amount retained by the driver.
-func (s *Shell) ExecHeld(e node.Exec) node.Observation { return s.exec(e, 8<<20) }
+func (s *Shell) ExecHeld(e node.Exec) node.Observation { return s.exec(e, act.MaxHeldBytes) }
 
 func (s *Shell) exec(e node.Exec, limit int) node.Observation {
 	cwd, err := filepath.Rel(s.directory, e.Directory)
@@ -99,7 +122,7 @@ func (s *Shell) exec(e node.Exec, limit int) node.Observation {
 		}
 		info, err := s.root.Stat(target)
 		if err != nil {
-			return failure(err)
+			return statFailure(name, target, nil, err)
 		}
 		if !info.IsDir() {
 			return failure(fmt.Errorf("not a directory"))
@@ -142,7 +165,11 @@ func (s *Shell) exec(e node.Exec, limit int) node.Observation {
 	}
 	info, err := s.root.Stat(path)
 	if err != nil {
-		return failure(err)
+		operand := path
+		if len(args) > 0 {
+			operand = args[len(args)-1]
+		}
+		return statFailure(name, operand, cmdSpec.Flags, err)
 	}
 	switch name {
 	case "stat":

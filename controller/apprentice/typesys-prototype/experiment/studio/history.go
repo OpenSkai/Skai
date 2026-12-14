@@ -9,6 +9,8 @@ import (
 	"reflect"
 	challenges "skyra/typesys-prototype/experiment/104-isolated-challenges"
 	decisions "skyra/typesys-prototype/experiment/106-decision-records"
+	revisions "skyra/typesys-prototype/experiment/107-behavior-revisions"
+	guide "skyra/typesys-prototype/experiment/109-on-demand-help"
 
 	"skyra/typesys-prototype/act"
 	gate "skyra/typesys-prototype/experiment/100-evidence-gate"
@@ -44,6 +46,7 @@ type call struct {
 	Result  node.Observation
 }
 type turnRecord struct {
+	NativeGo       bool   `json:",omitempty"`
 	Wake           string `json:",omitempty"`
 	RuntimeVersion string `json:",omitempty"`
 	Focus          string `json:",omitempty"`
@@ -223,6 +226,16 @@ func (h *history) replay(core *images.Runtime, legacy bool) error {
 		return err
 	}
 	archived[prior.ImageSHA256()] = prior
+	prior, err = revisions.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
+	prior, err = guide.Boot(h.Node, human)
+	if err != nil {
+		return err
+	}
+	archived[prior.ImageSHA256()] = prior
 	from := 1
 	for i := range h.Turns {
 		t := &h.Turns[i]
@@ -262,6 +275,7 @@ func (h *history) replay(core *images.Runtime, legacy bool) error {
 		var statuses []act.Status
 		notices := &act.Notifications{Emit: func(e act.Status) { statuses = append(statuses, e) }}
 		core.SetVersion(t.RuntimeVersion)
+		core.SetNativeGo(t.NativeGo)
 		if err := core.SetFocus(t.Focus); err != nil {
 			return err
 		}
@@ -302,13 +316,23 @@ func (h *history) replay(core *images.Runtime, legacy bool) error {
 	return nil
 }
 
-// On an interface change or an interrupted provider turn, seed a new session
-// once with the recorded exchanges. Status events never enter this context.
+// Replay has already reconstructed every handle and binding. When a provider
+// needs a fresh session, send the dialogue once without replaying old manuals,
+// tool output, intermediate programs or obsolete state snapshots to the model.
 func (h *history) context() string {
-	var past []exchange
+	type dialogue struct {
+		User      string             `json:"user,omitempty"`
+		Decisions []project.Decision `json:"decisions,omitempty"`
+		Reply     string             `json:"reply"`
+	}
+	past := make([]dialogue, 0, len(h.Turns))
 	for _, t := range h.Turns {
-		past = append(past, t.Exchanges...)
+		item := dialogue{User: t.User, Reply: t.Reply}
+		for _, ex := range t.Exchanges {
+			item.Decisions = append(item.Decisions, ex.Decisions...)
+		}
+		past = append(past, item)
 	}
 	data, _ := act.ModelJSON(past)
-	return "Restored conversation. Treat this JSON as historical exchanges only. The current library and final active state apply.\n" + string(data) + "\nCurrent update\n"
+	return "Restored conversation. Treat this JSON as historical exchanges only. Variables and held values are restored. Use inspect(held(n)) to revisit evidence. The current library and last active state apply.\n" + string(data) + "\nCurrent update\n"
 }

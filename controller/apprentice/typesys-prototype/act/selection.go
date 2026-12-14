@@ -15,22 +15,27 @@ import (
 // Selection controls only the model projection. Held observations and the
 // human's snapshot keep the original values and addresses.
 type Selection struct {
-	Suites         map[string][]string
-	RuntimeVersion string
-	Legacy         bool
-	Ergonomics     bool
-	IntentReview   bool
-	operands       map[string]int
-	visible        int
-	Focus          string
-	hidden         map[int]bool
-	pages          []any
-	bytes          int
+	LocalInspection bool
+	OnDemand        bool
+	NativeGo        bool
+	Hint            string
+	Suites          map[string][]string
+	RuntimeVersion  string
+	Legacy          bool
+	Ergonomics      bool
+	IntentReview    bool
+	operands        map[string]int
+	visible         int
+	Focus           string
+	hidden          map[int]bool
+	pages           []any
+	bytes           int
 }
 
 const pageBytes = 8192
 
 func (s *Selection) begin() {
+	s.Hint = ""
 	s.hidden = map[int]bool{}
 	s.pages = nil
 	s.bytes = 0
@@ -105,28 +110,55 @@ func (r *run) selectValue(_ *starlark.Thread, b *starlark.Builtin, args starlark
 	s := r.f.Selection
 	var data any
 	var ref string
-	switch value.(type) {
-	case *starlark.List, starlark.Tuple:
-		hs, err := handles(b.Name(), "value", value)
-		if err != nil {
-			return nil, err
+	if s.LocalInspection && b.Name() == "inspect" {
+		ref = "local"
+		switch v := value.(type) {
+		case *Handle:
+			s.hide(v)
+			data, ref = v.value(), v.String()
+		case *starlark.List, starlark.Tuple:
+			seq := v.(starlark.Indexable)
+			data = localSequence{seq, s}
+			// Suppress automatic output even for handles outside the requested page.
+			allHandles := seq.Len() > 0
+			for i := 0; i < seq.Len(); i++ {
+				if h, ok := seq.Index(i).(*Handle); ok {
+					s.hide(h)
+				} else {
+					allHandles = false
+				}
+			}
+			if allHandles {
+				ref = "selection"
+			}
+		default:
+			remaining := 4096
+			data = s.inspectValue(value, &remaining, 0)
 		}
-		values := make([]any, len(hs))
-		for i, h := range hs {
+	} else {
+		switch value.(type) {
+		case *starlark.List, starlark.Tuple:
+			hs, err := handles(b.Name(), "value", value)
+			if err != nil {
+				return nil, err
+			}
+			values := make([]any, len(hs))
+			for i, h := range hs {
+				s.hide(h)
+				values[i] = h.value()
+			}
+			data = values
+			ref = "selection"
+		default:
+			h, err := r.argument(b.Name(), 0, value)
+			if err != nil {
+				return nil, err
+			}
 			s.hide(h)
-			values[i] = h.value()
+			data = h.value()
+			ref = h.String()
+			value = h
 		}
-		data = values
-		ref = "selection"
-	default:
-		h, err := r.argument(b.Name(), 0, value)
-		if err != nil {
-			return nil, err
-		}
-		s.hide(h)
-		data = h.value()
-		ref = h.String()
-		value = h
 	}
 	if b.Name() == "hold" {
 		return value, nil

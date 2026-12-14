@@ -38,6 +38,16 @@ func lineCount(s string) int {
 // observation. A final newline terminates the last line, as in Handle.lines.
 func pageItems(data any, start, count int) (int, []any) {
 	switch x := data.(type) {
+	case localSequence:
+		if start >= x.Len() {
+			return x.Len(), nil
+		}
+		items := make([]any, min(count, x.Len()-start, pageBytes/2))
+		for i := range items {
+			remaining := 4096
+			items[i] = x.selection.inspectValue(x.Index(start+i), &remaining, 0)
+		}
+		return x.Len(), items
 	case string:
 		total := lineCount(x)
 		if start >= total {
@@ -92,6 +102,20 @@ func (s *Selection) page(data any, ref string, start, count, offset, maxChars in
 		return fmt.Errorf("inspection budget reached; continue in the next program")
 	}
 	result := map[string]any{"ref": ref, "start": start, "total": total}
+	// Page an oversized record as deterministic JSON text. Once offset is
+	// nonzero even a short final fragment must use the same representation.
+	if s.LocalInspection && len(entries) > 0 {
+		if _, text := entries[0].(string); !text {
+			raw, err := ModelJSON(entries[0])
+			if err != nil {
+				return err
+			}
+			if offset != 0 || len(raw) > pageBytes-s.bytes || utf8.RuneCount(raw) > maxChars {
+				entries = []any{string(raw)}
+				result["format"] = "json_text"
+			}
+		}
+	}
 	if metadataOnly && len(entries) > 0 {
 		if line, ok := entries[0].(string); ok {
 			result["line_chars"] = utf8.RuneCountInString(line)

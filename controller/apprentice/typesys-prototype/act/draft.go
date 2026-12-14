@@ -161,6 +161,9 @@ func (d *intentDraft) publish(message string) (starlark.Value, error) {
 	if err == nil {
 		result, _ := v.(*Handle).value().(map[string]any)
 		d.published = result["id"] != nil
+		if d.published {
+			d.run.f.Selection.Hint = ""
+		}
 	}
 	return v, err
 }

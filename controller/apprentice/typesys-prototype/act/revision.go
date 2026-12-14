@@ -147,10 +147,20 @@ func (d *intentDraft) step(op string, args starlark.Tuple, kw []starlark.Tuple) 
 	fields, _ := result.value().(map[string]any)
 	if fields["exit"] == 0 {
 		switch op {
-		case "reconstruct":
-			w.candidate, _ = fields["candidate"].(string)
+		case "challenge", "reconstruct":
+			if d.run.f.Selection.OnDemand {
+				d.run.f.Selection.Hint = "Testing a draft? See tools.conversion.help(\"compatibility\") before proposing a behavior change."
+			}
+			if op == "reconstruct" {
+				w.candidate, _ = fields["candidate"].(string)
+			}
 		case "verify":
 			w.check = result
+			if fields["status"] == "divergent" && d.run.f.Selection.OnDemand {
+				d.run.f.Selection.Hint = "Investigate draft.compatibility(node).changed. See tools.conversion.help(\"compatibility\") for linking intended differences to evidence."
+			} else {
+				d.run.f.Selection.Hint = ""
+			}
 		}
 	}
 	return value, nil

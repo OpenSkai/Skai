@@ -19,7 +19,17 @@ func (r *run) bindDiscovery(tools starlark.StringDict) {
 			e = bindFlags(value.(*starlark.Builtin), nil)
 			tools[name] = e
 		}
-		e.help = r.help(name)
+		if name == "tree" && r.f.Selection != nil && r.f.Selection.OnDemand {
+			e.help = r.help("project")
+		} else {
+			e.help = r.help(name)
+		}
+	}
+	if s := r.f.Selection; s != nil && s.OnDemand {
+		tools["help"] = r.help("index")
+		if tree := tools["tree"]; tree != nil {
+			tools["project"] = tree
+		}
 	}
 	if r.f.Selection == nil || tools["tree"] == nil {
 		return
@@ -63,12 +73,51 @@ func (r *run) bindDiscovery(tools starlark.StringDict) {
 				return r.discover(argv, true)
 			})
 		}
+		if name == "conversion" && r.f.Selection.LocalInspection {
+			for op, fn := range members {
+				if op != "help" {
+					members[op] = &documentedOperation{fn.(*starlark.Builtin), r.help(name + "." + op)}
+				}
+			}
+		}
 		tools[name] = &starlarkstruct.Module{Name: "tools." + name, Members: members}
 	}
 }
 
+type documentedOperation struct {
+	*starlark.Builtin
+	help *starlark.Builtin
+}
+
+func (d *documentedOperation) AttrNames() []string { return []string{"help"} }
+func (d *documentedOperation) Attr(name string) (starlark.Value, error) {
+	if name == "help" {
+		return d.help, nil
+	}
+	return nil, nil
+}
+
 func (r *run) help(name string) *starlark.Builtin {
 	return starlark.NewBuiltin("help", func(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple, kw []starlark.Tuple) (starlark.Value, error) {
+		if s := r.f.Selection; s != nil && s.OnDemand && (name == "index" || name == "conversion") {
+			var topic starlark.Value
+			if err := starlark.UnpackArgs("help", args, kw, "topic?", &topic); err != nil {
+				return nil, err
+			}
+			target := name
+			if topic != nil {
+				text, err := scalar(topic)
+				if err != nil {
+					return nil, err
+				}
+				if name == "conversion" {
+					target += "." + text
+				} else {
+					target = text
+				}
+			}
+			return r.discover([]string{"help", target}, false)
+		}
 		if name == "capabilities" && len(args) == 1 && len(kw) == 0 {
 			target, err := scalar(args[0])
 			if err != nil {

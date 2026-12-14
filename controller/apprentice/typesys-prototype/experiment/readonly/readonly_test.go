@@ -98,3 +98,29 @@ func TestDriverChecksFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestDashPathHint(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(node.Node{Directory: dir, Executables: []string{"ls"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ls := func(path string) node.Observation {
+		return s.Exec(node.Exec{Directory: dir, Argv: []string{"ls", path}})
+	}
+	if o := ls("-la"); o.Exit == 0 || !strings.Contains(o.Stderr, "tools.ls.flags.l, tools.ls.flags.a") || strings.Contains(o.Stderr, "statat") {
+		t.Fatal(o)
+	}
+	for _, path := range []string{"-az", "./-la", "missing"} {
+		if o := ls(path); o.Exit == 0 || strings.Contains(o.Stderr, "flags") || strings.Contains(o.Stderr, "statat") {
+			t.Fatal(o)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "-la"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if o := ls("-la"); o.Exit != 0 {
+		t.Fatal(o)
+	}
+}

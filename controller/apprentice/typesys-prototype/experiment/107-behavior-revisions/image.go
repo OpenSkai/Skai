@@ -19,11 +19,14 @@ func Boot(n node.Node, h capabilities.Human) (*images.Runtime, error) {
 	if err := h.Check(n.Executables); err != nil {
 		return nil, err
 	}
+	n.Executables = append(slices.Clone(n.Executables), capabilities.Command)
+	return images.Boot(n, Image(h), capabilities.Command)
+}
+func Image(h capabilities.Human) images.Image {
 	image := decisions.Image(h)
 	image.Source = "behavior_revisions = True\n" + image.Source
 	image.Suites["conversion"] = append(slices.Clone(image.Suites["conversion"]), "draft_revision")
-	n.Executables = append(slices.Clone(n.Executables), capabilities.Command)
-	return images.Boot(n, image, capabilities.Command)
+	return image
 }
 
 type Effects struct{ decisions.Effects }

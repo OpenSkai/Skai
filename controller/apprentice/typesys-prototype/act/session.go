@@ -38,6 +38,7 @@ type Status struct {
 }
 
 const MaxNotifications = 20
+const MaxNotificationChars = 80
 
 // Notifications belongs to one user turn, including all of its programs.
 // The driver assigns timestamps and handles delivery.
@@ -132,8 +133,8 @@ func (s *Session) notify(thread *starlark.Thread, b *starlark.Builtin, args star
 	if !ok || literal != text {
 		return receipt(0, "text must be a string literal")
 	}
-	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > 80 || strings.IndexFunc(text, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }) >= 0 {
-		return receipt(0, "expected one line of at most 80 characters")
+	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > MaxNotificationChars || strings.IndexFunc(text, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }) >= 0 {
+		return receipt(0, fmt.Sprintf("expected one line of at most %d characters", MaxNotificationChars))
 	}
 	status := Status{Turn: n.Turn, Kind: kind, Text: text}
 	if ref != starlark.None {

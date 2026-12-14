@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"go.starlark.net/starlark"
+	"go.starlark.net/starlarkstruct"
 )
 
 // The run is session.current, so a saved alias follows the current program.
@@ -16,12 +17,33 @@ func (*runtimeInfo) Freeze()               {}
 func (*runtimeInfo) Truth() starlark.Bool  { return true }
 func (*runtimeInfo) Hash() (uint32, error) { return 0, fmt.Errorf("unhashable: runtime") }
 func (v *runtimeInfo) AttrNames() []string {
+	if v.r.f.Selection.OnDemand {
+		return []string{"cwd", "focus", "limits", "native_go", "remaining_calls", "version"}
+	}
 	if v.r.f.Selection.RuntimeVersion == "" {
 		return []string{"remaining_calls"}
 	}
 	return []string{"remaining_calls", "version"}
 }
 func (v *runtimeInfo) Attr(name string) (starlark.Value, error) {
+	if s := v.r.f.Selection; s.OnDemand {
+		switch name {
+		case "version":
+			return starlark.String(s.RuntimeVersion), nil
+		case "cwd":
+			return starlark.String(v.r.f.WorkingDirectory), nil
+		case "focus":
+			return starlark.String(s.Focus), nil
+		case "native_go":
+			return starlark.Bool(s.NativeGo), nil
+		case "limits":
+			return starlarkstruct.FromStringDict(starlark.String("limits"), starlark.StringDict{
+				"calls": starlark.MakeInt(MaxCalls), "program_bytes": starlark.MakeInt(MaxText), "steps": starlark.MakeInt(MaxSteps),
+				"inspect_bytes": starlark.MakeInt(pageBytes), "hold_bytes": starlark.MakeInt(MaxHeldBytes),
+				"notifications": starlark.MakeInt(MaxNotifications), "notify_chars": starlark.MakeInt(MaxNotificationChars), "find_hits": starlark.MakeInt(maxFindHits),
+			}), nil
+		}
+	}
 	if name == "version" && v.r.f.Selection.RuntimeVersion != "" {
 		return starlark.String(v.r.f.Selection.RuntimeVersion), nil
 	}
@@ -30,6 +52,8 @@ func (v *runtimeInfo) Attr(name string) (starlark.Value, error) {
 	}
 	return nil, nil
 }
+
+const maxFindHits = 100
 
 // Keep the actual source addresses for evidence and path operands.
 type searchHit struct{ match, context *Handle }
@@ -87,7 +111,7 @@ func (r *run) find(_ *starlark.Thread, _ *starlark.Builtin, args starlark.Tuple,
 		return &Handle{[]part{{addr: addr, origin: p.origin, v: value}}}
 	}
 	var hits []starlark.Value
-	for i := start; i < len(starts) && len(hits) < 100; i++ {
+	for i := start; i < len(starts) && len(hits) < maxFindHits; i++ {
 		end := len(source)
 		if i+1 < len(starts) {
 			end = starts[i+1]

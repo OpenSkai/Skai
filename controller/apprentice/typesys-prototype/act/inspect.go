@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"go.starlark.net/starlark"
+	"go.starlark.net/starlarkstruct"
 )
 
 // Declare initializes an image binding once, without replacing a restored value.
@@ -42,21 +43,43 @@ func (s *Session) Bindings() []Binding {
 			b.Value = h.value()
 		} else {
 			remaining := 4096
-			b.Value = inspect(v, &remaining, 0)
+			b.Value = (*Selection)(nil).inspectValue(v, &remaining, 0)
 		}
 		result = append(result, b)
 	}
 	return result
 }
 
-func inspect(v starlark.Value, remaining *int, depth int) any {
+type localSequence struct {
+	starlark.Indexable
+	selection *Selection
+}
+
+// A nil selection is a session snapshot and must not affect tool visibility.
+func (s *Selection) inspectValue(v starlark.Value, remaining *int, depth int) any {
 	*remaining--
 	if depth > 12 || *remaining < 0 {
 		return "…"
 	}
 	switch x := v.(type) {
 	case *Handle:
+		if s != nil {
+			s.hide(x)
+		}
 		return x.value()
+	case *starlarkstruct.Struct:
+		if s != nil {
+			fields := map[string]any{}
+			for _, name := range x.AttrNames() {
+				if *remaining <= 0 {
+					fields["…"] = "truncated"
+					break
+				}
+				field, _ := x.Attr(name)
+				fields[name] = s.inspectValue(field, remaining, depth+1)
+			}
+			return fields
+		}
 	case starlark.String:
 		return string(x)
 	case starlark.NoneType:
@@ -81,7 +104,7 @@ func inspect(v starlark.Value, remaining *int, depth int) any {
 			if !ok {
 				key = k.String()
 			}
-			m[key] = inspect(item, remaining, depth+1)
+			m[key] = s.inspectValue(item, remaining, depth+1)
 		}
 		return m
 	case *starlark.List, starlark.Tuple:
@@ -92,7 +115,7 @@ func inspect(v starlark.Value, remaining *int, depth int) any {
 				items = append(items, "…")
 				break
 			}
-			items = append(items, inspect(seq.Index(i), remaining, depth+1))
+			items = append(items, s.inspectValue(seq.Index(i), remaining, depth+1))
 		}
 		return items
 	}

@@ -16,6 +16,8 @@ import (
 	"reflect"
 	decisions "skyra/typesys-prototype/experiment/106-decision-records"
 	revisions "skyra/typesys-prototype/experiment/107-behavior-revisions"
+	guide "skyra/typesys-prototype/experiment/109-on-demand-help"
+	observation "skyra/typesys-prototype/experiment/110-local-inspection"
 	"strings"
 	"syscall"
 	"time"
@@ -43,7 +45,7 @@ import (
 	"skyra/typesys-prototype/experiment/node"
 )
 
-var runtimeVersion = "108"
+var runtimeVersion = "110"
 var supervised bool
 
 type request struct {
@@ -262,12 +264,12 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 	}
 	pending := reviews{}
 	var core *images.Runtime
-	newEffects := func() revisions.Effects {
+	newEffects := func() guide.Effects {
 		reads := selective.Effects{Versioned: true, Node: r.Node, Ask: selective.Isolated(ctx, model)}
 		suite := conversion.Effects{Human: human, Catalog: catalog, Effects: reads}
 		generator := rebuild.Effects{Context: ctx, Effects: commits.Effects{Effects: suite}}
 		checks := verification.Effects{Native: r.NativeGo, Effects: generator}
-		return revisions.Effects{Effects: decisions.Effects{Effects: challenges.Effects{Effects: approvals.Effects{Effects: batches.Effects{Effects: gate.Effects{Effects: reuse.Effects{Effects: evidence.Effects{Effects: checks}}}}, Pending: func() (map[string]*project.Proposal, map[int]any, error) {
+		return guide.Effects{Effects: revisions.Effects{Effects: decisions.Effects{Effects: challenges.Effects{Effects: approvals.Effects{Effects: batches.Effects{Effects: gate.Effects{Effects: reuse.Effects{Effects: evidence.Effects{Effects: checks}}}}, Pending: func() (map[string]*project.Proposal, map[int]any, error) {
 			root, err := os.OpenRoot(r.Node.Directory)
 			if err != nil {
 				return nil, nil, err
@@ -284,9 +286,9 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 				}
 			}
 			return open, core.Snapshot().Held, nil
-		}}}}}
+		}}}}}}
 	}
-	var effects revisions.Effects
+	var effects guide.Effects
 	observe := func(e node.Exec) node.Observation {
 		var result node.Observation
 		if r.Mode == "think" && len(e.Argv) > 0 && (e.Argv[0] == capabilities.Command || e.Argv[0] == "help" || e.Argv[0] == "conversion" || e.Argv[0] == "judge" || e.Argv[0] == "tree") {
@@ -349,7 +351,7 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 			r.Text = follow.Text
 		}
 	case "think":
-		core, err = revisions.Boot(r.Node, human)
+		core, err = observation.Boot(r.Node, human)
 		if err != nil {
 			return err
 		}
@@ -465,6 +467,7 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 			}
 			effects = newEffects()
 			core.SetVersion(runtimeVersion)
+			core.SetNativeGo(r.NativeGo)
 			if err := core.SetFocus(r.Focus); err != nil {
 				return err
 			}
@@ -476,7 +479,7 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 				return err
 			}
 			if log != nil {
-				recording = &turnRecord{Wake: wake, RuntimeVersion: runtimeVersion, User: r.Text, Focus: r.Focus, ImageSHA256: core.ImageSHA256()}
+				recording = &turnRecord{NativeGo: r.NativeGo, Wake: wake, RuntimeVersion: runtimeVersion, User: r.Text, Focus: r.Focus, ImageSHA256: core.ImageSHA256()}
 				// If interrupted, never resume a provider that may have seen uncommitted work.
 				if log.ProviderID != "" {
 					log.ProviderID = ""
@@ -492,15 +495,7 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 				if len(updates) == 0 {
 					updates = pending.updates(r.Node.Directory)
 				}
-				input := prefix + delta
-				if firstAsk {
-					input += "\nFor behavior changes investigate callers, dependencies, tests and history. Use one draft for intent and code. Run d.challenge, d.reconstruct, d.verify and d.compatibility. Explain each intended difference with d.decision and d.allow_change before proposing. See tools.conversion.help()."
-					if r.NativeGo {
-						input += "\nNative Go enabled for this turn. Use tools.conversion.verify(candidate) or tools.conversion.build(matched_check). For related implementations use tools.conversion.draft(), include each candidate and propose one commit. See tools.conversion.help()."
-					} else {
-						input += "\nNative Go off. The human can enable verification and builds in Think."
-					}
-				}
+				input := prefix
 				if wake != "" && firstAsk {
 					input += "\nRuntime event. A tree commit was accepted. Continue the ongoing task within the existing instructions. No new user message or additional permissions."
 				}
@@ -518,6 +513,10 @@ func serveWithCatalog(ctx context.Context, in io.Reader, out io.Writer, ask func
 					data, _ := act.ModelJSON(updates)
 					input += "\nTree proposal decisions (data)\n" + string(data)
 				}
+				if input != "" {
+					input += "\n"
+				}
+				input += delta
 				raw, err := ask(system, input)
 				prefix = ""
 				if recording != nil {

@@ -70,6 +70,12 @@ func (r *Runtime) SetVersion(version string) {
 	}
 }
 
+func (r *Runtime) SetNativeGo(enabled bool) {
+	if s := r.frame.Selection; s != nil {
+		s.NativeGo = enabled
+	}
+}
+
 // SetFocus applies a recorded Plan handoff at a turn boundary.
 func (r *Runtime) SetFocus(path string) error {
 	if path == "" {
@@ -152,7 +158,7 @@ func Boot(n node.Node, image Image, extra ...string) (*Runtime, error) {
 		}
 	}
 	if globals["selective"] == starlark.True && image.Name == "think" {
-		r.frame.Selection = &act.Selection{Suites: image.Suites, Focus: ".", IntentReview: globals["intent_review"] == starlark.True, Ergonomics: globals["ergonomics"] == starlark.True, Legacy: globals["bounded_pages"] != starlark.True}
+		r.frame.Selection = &act.Selection{LocalInspection: globals["local_inspection"] == starlark.True, OnDemand: globals["on_demand"] == starlark.True, Suites: image.Suites, Focus: ".", IntentReview: globals["intent_review"] == starlark.True, Ergonomics: globals["ergonomics"] == starlark.True, Legacy: globals["bounded_pages"] != starlark.True}
 	}
 	r.system = sys
 	r.main, ok = globals["main"].(starlark.Callable)
@@ -297,6 +303,9 @@ func (r *Runtime) delta(from int, end *act.End) starlark.String {
 		if sel.RuntimeVersion != "" {
 			focus += fmt.Sprintf(" runtime.version=%q", sel.RuntimeVersion)
 		}
+		if sel.OnDemand {
+			focus += fmt.Sprintf(" runtime.native_go=%t", sel.NativeGo)
+		}
 		if end != nil {
 			pages = sel.Pages()
 			copy := *end
@@ -315,6 +324,14 @@ func (r *Runtime) delta(from int, end *act.End) starlark.String {
 		End     *act.End       `json:"program_end,omitempty"`
 		Pages   []any          `json:"inspected,omitempty"`
 	}{values, authors, end, pages})
+	if sel := r.frame.Selection; sel != nil && sel.OnDemand && end != nil {
+		if sel.Hint != "" {
+			data = append(data, "\n"+sel.Hint...)
+		}
+		if end.Calls >= act.MaxCalls-2 {
+			data = append(data, "\nThe last program nearly exhausted its calls. Check runtime.remaining_calls in loops. The next program starts fresh."...)
+		}
+	}
 	return starlark.String(fmt.Sprintf("%s\nActive state: cwd=%q variables=%v user=$%d next=$%d", data, r.frame.WorkingDirectory, r.session.Names(), r.user, r.frame.Next) + focus)
 }
 
@@ -330,6 +347,7 @@ func (r *Runtime) ReplayWith(old *Runtime, input string, d Driver) (Result, erro
 	if selection != nil && old.frame.Selection != nil {
 		old.frame.Selection.Focus = selection.Focus
 		old.frame.Selection.RuntimeVersion = selection.RuntimeVersion
+		old.frame.Selection.NativeGo = selection.NativeGo
 		defer func() { selection.Focus = old.frame.Selection.Focus }()
 	}
 	defer func() { r.frame.Selection = selection }()
