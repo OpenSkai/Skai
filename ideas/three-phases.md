@@ -63,13 +63,13 @@ while act frames work through it. This splits them apart.
 | Tree | `plan` | a tree |
 | Execute | `executor` | a result |
 
-- `think` is the agent described in [think](../docs/next/think.md): the
+- `think` is the agent described in [think](../docs/proposals/think.md): the
   read-only conversation with the user that produces a spec.
 - `plan` is the agent. What it produces is called a tree, not a plan.
   Whether the tree is code or data is decided later.
 - `executor` is not a third agent. It's the execution engine, the same one
   `think` and `plan` run on. Execution isn't called `act`: `act` is the name
-  for leaf nodes. [think](../docs/next/think.md) uses `act` for all of
+  for leaf nodes. [think](../docs/proposals/think.md) uses `act` for all of
   execution, which predates this.
 
 ## Nodes

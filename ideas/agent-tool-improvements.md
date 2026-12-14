@@ -346,7 +346,7 @@ approval for push (§5) is the one *reduction* proposed here.
 ## Implementation status (2026-10-07)
 
 Implemented both parts in the shared tool contracts, host actors and Codex/Claude
-presentation. The [repository host reference](../controller/hosts/repo/README.md)
+presentation. The [repository host reference](https://github.com/skyraOS/skyra/blob/a8ae07665047f01fa68f711bc1ba9974b398f62a/controller/hosts/repo/README.md)
 is the current operational documentation.
 
 | Sections | Delivered |

@@ -26,6 +26,8 @@ permissions, native Go execution, conversation storage and replay limits.
 
 ## Explore the runtime
 
+Start with the [architecture guides](docs/README.md) for a walkthrough of a Think turn and the decisions still open after runtime 110.
+
 - [Studio worker](controller/apprentice/typesys-prototype/experiment/studio/) connects the UI to versioned experiments.
 - [Runtime images](controller/apprentice/typesys-prototype/experiment/79-runtime-images/) define the interpreter and trace machinery.
 - [Reconstruction](controller/apprentice/typesys-prototype/experiment/92-reconstruction/) compares candidate behavior on sampled inputs.

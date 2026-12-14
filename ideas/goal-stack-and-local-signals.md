@@ -39,13 +39,13 @@ blindness (`k=0`) and the full stack.
 - **Narrowing becomes checkable.** A child goal that is not narrower than the
   top of the stack is refused. That removes the restated delegations.
 - **Returns skip pass-through frames.** A frame that only re-delegates is a
-  tail call ([45](../docs/next/proposal/45-address-spaces-threads-slots-proposal.md)
+  tail call ([45](../docs/proposals/45-address-spaces-threads-slots-proposal.md)
   D8). A return goes up to the nearest frame waiting on more than one child,
   which is a join point and must combine its branches. In run 2 that is
   7 → 3 → root, three hops instead of eight.
 - **The root receives a stack trace and a result.** The chain of goals the
   result passed through is its citation chain, the "chain, like a stack trace"
-  of [28](../docs/next/28-types-observations-checks.md).
+  of [28](../docs/proposals/28-types-observations-checks.md).
 
 The stack is goals and splits, not arrivals, so it stays small: a few hundred
 bytes per entry, against frame 9's 130KB of held arrivals.
@@ -178,6 +178,6 @@ traces to `$1[3].name`.
 
 A step that keeps its bindings and changes one is a loop body, which ties this
 to act programs and to `remember` in
-[procedures](../docs/design/procedures.md). Worth shaping later: measure it
+[procedures](../docs/proposals/procedures.md). Worth shaping later: measure it
 (`tally2.py` counts it), try showing held bindings in the frame, and test
 whether a session encourages it.

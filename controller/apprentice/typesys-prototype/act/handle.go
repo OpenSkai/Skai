@@ -1,5 +1,5 @@
 // Package act runs an act program: a step written in Starlark against the
-// skyra library (docs/design/agentic-programs.md, the act kind). A program sees only what
+// skyra library (docs/proposals/agentic-programs.md, the act kind). A program sees only what
 // Predeclared gives it: handles on what the frame holds, the frame's own
 // tools, and the finals. Every value it can pass to a tool or a return is a
 // handle, a part of what was received or arrived; a run is recorded as the
