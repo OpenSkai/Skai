@@ -6,7 +6,7 @@ The kernel enforces, the image decides, the runtime acts.
 
 | Layer | Holds | Today |
 | --- | --- | --- |
-| Kernel | Starlark interpreter, capability checks, `Driver`, session state, journal | `79-runtime-images` |
+| Kernel | Starlark interpreter, capability checks, `Driver`, node, session state, journal | `79-runtime-images`, `experiment/node` |
 | Image | Lifecycle and policy: turns, retries, limits, context rules | `think.star`, `act.star` and the image versions in 81 to 110 |
 | Runtime | Executables, where effects happen | `readonly`, `85-first-writes`, conversion tools |
 
@@ -42,6 +42,28 @@ Kept out of the kernel:
   policy, so it belongs in the image.
 - The project tree: intents, source, evidence. That is data for runtime
   tools.
+
+## Node lives in the kernel, images implement it
+
+Node is two things today.
+
+- **The descriptor** is data: goal, directory, executables, image name,
+  results. The kernel checks authority against it, and it can't enforce rules
+  on a type it doesn't own. `node.Exec` and `node.Observation` go with it.
+  They are the `Driver` contract between kernel and runtime, Skyra's system
+  call interface.
+- **The contract** is behavior: take what was received, run, return an answer
+  or an `End`. The kernel defines it and every image implements it, the way
+  an OS defines a process entry point and every binary implements `main`.
+  The image says how a node runs. The kernel says what a node is and what it
+  may touch.
+
+Not in the runtime. The runtime is what a node calls, and the kernel shouldn't
+depend on the layer it polices.
+
+That dependency exists today: `experiment/node` imports `manual` and
+`readonly/spec`. When it moves to `kernel/node`, the kernel knows executables
+by name and grant only. Manuals and specs stay in the runtime.
 
 ## Who reads and writes state
 
