@@ -115,9 +115,8 @@ across the 3 runs.
 
 ## Order
 
-Steps 1 to 3 of [the plan](../claude-criticism/2026-11-28-plan.md) still come
-first: reproducible builds, the benchmark, and a 3-run baseline. Those are the
-yardstick for this too.
+Reproducible builds, the benchmark, and a 3-run baseline still come first.
+Those are the yardstick for this too.
 
 After that, build phase 3 first, using a hand-written tree for the benchmark
 folder, so that the first experiment changes only one thing. Phase 2 comes
