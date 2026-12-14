@@ -18,7 +18,7 @@ the model's guard is one more vote. Age only breaks ties.
 
 ## Why
 
-The experiment in [`cel/`](../../../cel/INPUT.md) asked Opus 5.5 seven
+The experiment in [`cel/`](https://github.com/skyraOS/skyra/blob/67ecb9074bea8b4489155246d00c5573bc9a2766/cel/INPUT.md) asked Opus 5.5 seven
 times, with no tools, for one act frame's guard: the goal "make sure the
 service is healthy, and fix it if it isn't", the tools curl, systemctl and
 journalctl, and a 503 with `{"restarts":3, "unit", "url"}`. Each guard was
