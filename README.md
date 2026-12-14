@@ -38,8 +38,9 @@ permissions, native Go execution, conversation storage and replay limits.
 Run `./scripts/check.sh` on macOS to test and vet both Go modules, build the
 app and verify its local signature. For the UI smoke test, run
 `"build/Skyra Studio.app/Contents/MacOS/Studio" --smoke` from the repository
-root. The [verification workflow](.github/workflows/verify.yml) also checks
-the [Lean invariants and vectors](controller/apprentice/typesys-prototype/invariants/) on Linux.
+root. The [verification workflow](.github/workflows/verify.yml) runs the same
+check script on macOS. The Go tests for `tree` and `model` replay the
+[recorded JSON vectors](controller/apprentice/typesys-prototype/invariants/vectors/) as regression fixtures.
 
 See [Studio packaging](docs/PUBLISHING.md) for a local test archive.
 
