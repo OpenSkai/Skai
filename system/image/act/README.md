@@ -2,6 +2,6 @@
 
 ## Planned responsibility
 
-Define how an execution node evaluates a program, handles observations and reports completion within its grants.
+Define how an Act frame evaluates a program, handles observations and returns a result within its grants.
 
 [System layout](../../README.md)

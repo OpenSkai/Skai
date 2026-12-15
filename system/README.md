@@ -6,8 +6,13 @@ The [architecture guides](../docs/README.md) describe runtime 110 and the [restr
 
 ## Kernel
 
-Enforce the rules shared by all images.
+The [functional core](../ideas/kernel-image-runtime.md#functional-core-and-imperative-shell)
+computes the next run state and effects from a pinned program, the current
+run and an event. The imperative shell drives the loop, writes the journal,
+dispatches authorized work and returns responses. Each process has a cactus
+stack of node invocations.
 
+- [Run](kernel/run/README.md)
 - [Node](kernel/node/README.md)
 - [Process](kernel/process/README.md)
 - [Handles](kernel/handles/README.md)
@@ -16,7 +21,8 @@ Enforce the rules shared by all images.
 
 ## Image
 
-Define the policy for each kind of turn.
+Direct evaluation and context construction within a turn. The core applies
+the program’s coordination and resource policies.
 
 - [Think](image/think/README.md)
 - [Act](image/act/README.md)

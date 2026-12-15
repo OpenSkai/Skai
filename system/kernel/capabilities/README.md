@@ -2,6 +2,6 @@
 
 ## Planned responsibility
 
-Check requested operations against the grants available to a process. The ownership of the catalog and the rules for delegation are still open design questions.
+Check invocation rights and node declarations against Human approval, program policy and workspace limits. Enforce the active frame’s grants on calls, handle access and communication.
 
 [System layout](../../README.md)
