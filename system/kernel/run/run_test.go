@@ -40,7 +40,7 @@ func program(source string) node.Program {
 	return node.Program{Revision: "r", Root: "a", Entry: "a", Nodes: map[string]node.Node{"a": {Revision: "1", Image: "a", Directory: ".", Capabilities: []string{"write"}, Bindings: []handles.Binding{{FD: 3, Path: "report", Rights: []string{"write"}}}}}, Images: map[string]node.Image{"a": node.Pin(source)}, Limits: node.Limits{Processes: 5, Frames: 20, Messages: 10, Steps: 100000, Bytes: 100000}}
 }
 func start(p node.Program) run.Event {
-	grants := []string{"write", "read", "create", "notify", "model"}
+	grants := []string{"write", "read", "list", "create", "notify", "model"}
 	return run.Event{Start: &run.Start{ID: "r", Authority: capabilities.Authority{Workspace: "w", Allowed: grants, Human: capabilities.Approval{Workspace: "w", Grants: grants, Program: node.Digest(p)}}}}
 }
 
@@ -234,7 +234,7 @@ func TestAct(t *testing.T) {
 		rt := &runtime{}
 		s := shell.Shell{Program: p, Journal: &logbook{}, Runtime: rt}
 		e := start(p)
-		e.Start.Input = `done(tools.write(3,"authored").stdout)`
+		e.Start.Input = `done(tools.write(3, value="authored").stdout)`
 		e.Start.Authority.Human.EntryInput = e.Start.Input
 		if err := s.Drive(context.Background(), &e); err != nil {
 			t.Fatal(err)

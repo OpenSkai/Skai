@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
+	"skyra/system/kernel/capabilities"
 	"skyra/system/kernel/node"
 	"skyra/system/kernel/run"
 	"skyra/system/runtime/conversion"
@@ -38,19 +39,30 @@ type Edit struct{ Old, New string }
 type Spec struct {
 	Name, Usage string
 	Mutates     bool
+	Rights      []string `json:",omitempty"`
 }
 
 var catalog = []Spec{
-	{"head", "First ten lines", false}, {"tail", "Last ten lines", false}, {"grep", "Select lines matching a Go regular expression", false},
-	{"wc", "Line, word and byte counts", false}, {"stat", "Mode, size and modification time", false}, {"file", "Detect media type", false},
-	{"du", "Logical bytes of a regular file", false}, {"pwd", "Current directory", false}, {"cd", "Enter an existing scoped directory", false},
-	{"read", "Read a regular file", false}, {"cat", "Read a regular file", false}, {"ls", "List a directory", false},
-	{"mkdir", "Create a directory", true}, {"write", "Create a new file", true}, {"edit", "Replace one unique match using JSON Old and New", true},
-	{"tree", "Read the project manifest", false}, {"apply", "Install an approved verified candidate", true},
-	{"model", "Submit a conversation delta", false}, {"help", "List operation specifications", false},
+	{"head", "First ten lines", false, nil}, {"tail", "Last ten lines", false, nil}, {"grep", "Select lines matching a Go regular expression", false, nil},
+	{"wc", "Line, word and byte counts", false, nil}, {"stat", "Mode, size and modification time", false, nil}, {"file", "Detect media type", false, nil},
+	{"du", "Logical bytes of a regular file", false, nil}, {"pwd", "Current directory", false, nil}, {"cd", "Enter a directory beneath a descriptor held with read or list", false, nil},
+	{"read", "Read a regular file", false, nil}, {"cat", "Read a regular file", false, nil}, {"ls", "List a directory", false, nil},
+	{"mkdir", "Create a directory", true, nil}, {"write", "Create a new file", true, nil}, {"edit", "Replace one unique match using JSON Old and New", true, nil},
+	{"tree", "Read the project manifest", false, nil}, {"apply", "Install an approved verified candidate", true, nil},
+	{"model", "Submit a conversation delta", false, nil}, {"help", "List operation specifications", false, nil},
+	{"open", "Derive a descriptor beneath fd with a subset of its rights", false, nil},
 }
 
-func Catalog() []Spec { return append([]Spec(nil), catalog...) }
+// Catalog describes each operation with the descriptor rights the kernel
+// checks for it. Discovery grants no authority.
+func Catalog() []Spec {
+	specs := append([]Spec(nil), catalog...)
+	for i := range specs {
+		op, _ := capabilities.Lookup(specs[i].Name)
+		specs[i].Rights = op.Rights
+	}
+	return specs
+}
 
 func (w *Runtime) Exec(ctx context.Context, x run.Execute) (run.Observation, error) {
 	var o run.Observation

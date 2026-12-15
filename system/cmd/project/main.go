@@ -74,10 +74,14 @@ func execute(ctx context.Context, args []string, in io.Reader, out io.Writer) er
 	}
 	defer log.Close()
 	rights := []string{"project." + op}
+	files := []string{"list", "read"}
+	if !query {
+		files = append(files, "edit", "mkdir", "write")
+	}
 	image := node.Pin(fmt.Sprintf("def main(input):\n    return exec(%q,3,input)\n", rights[0]))
-	n := node.Node{Revision: "1", Image: "plan", Directory: ".", Intent: "revision", Capabilities: rights, Bindings: []handles.Binding{{FD: 3, Path: ".", Rights: rights}}}
+	n := node.Node{Revision: "1", Image: "plan", Directory: ".", Intent: "revision", Capabilities: append(slices.Clone(rights), files...), Bindings: []handles.Binding{{FD: 3, Path: ".", Rights: files}}}
 	p := node.Program{Revision: "plan-1", Root: "plan", Entry: "plan", Nodes: map[string]node.Node{"plan": n}, Intents: map[string]string{"revision": svc.Revision}, Images: map[string]node.Image{"plan": image}, Limits: node.Limits{Processes: 1, Frames: 1, Messages: 1, Steps: 1000, Bytes: maxBytes}}
-	a := capabilities.Authority{Workspace: dir, Allowed: rights, Human: capabilities.Approval{Workspace: dir, EntryInput: input, Grants: rights, Program: node.Digest(p)}}
+	a := capabilities.Authority{Workspace: dir, Allowed: n.Capabilities, Human: capabilities.Approval{Workspace: dir, EntryInput: input, Grants: n.Capabilities, Program: node.Digest(p)}}
 	s := shell.Shell{Program: p, Journal: log, Runtime: svc}
 	if err = s.Drive(ctx, &run.Event{Start: &run.Start{ID: id, Authority: a, Input: input}}); err != nil {
 		return fmt.Errorf("Plan journal %s: %w", file, err)

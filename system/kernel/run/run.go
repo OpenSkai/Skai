@@ -71,6 +71,11 @@ type Event struct {
 	Tick     bool
 	Cancel   bool
 }
+
+// Format 2 records file operations as a descriptor, a relative path and the
+// resolved workspace path. Replay rejects format 1 records as mismatches.
+const Format = 2
+
 type Record struct {
 	Format      int
 	Key         Key
@@ -250,7 +255,7 @@ func (m Machine) Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 	}
 	n.Sequence++
 	k := Key{n.ID, tx, phase}
-	record := Record{Format: 1, Key: k, Event: e, Intent: work, StateDigest: node.Digest(n)}
+	record := Record{Format: Format, Key: k, Event: e, Intent: work, StateDigest: node.Digest(n)}
 	if e.Start != nil {
 		record.Snapshot = clone(&p)
 	}

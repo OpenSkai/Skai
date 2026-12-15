@@ -17,7 +17,7 @@ func TestLockAndTail(t *testing.T) {
 		other.Close()
 		t.Fatal("second writer")
 	}
-	if err = f.Commit(run.Record{Format: 1}); err != nil {
+	if err = f.Commit(run.Record{Format: run.Format}); err != nil {
 		t.Fatal(err)
 	}
 	if err = f.Close(); err != nil {

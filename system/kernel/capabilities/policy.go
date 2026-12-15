@@ -4,10 +4,75 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"skyra/system/kernel/node"
 	"slices"
 	"strings"
 )
+
+// Descriptor rights are a closed vocabulary. A binding or an open may carry
+// only these. Every file operation requires one or more of them on the
+// descriptor it names.
+const (
+	Read  = "read"
+	List  = "list"
+	Write = "write"
+	Edit  = "edit"
+	Mkdir = "mkdir"
+)
+
+var rights = []string{Read, List, Write, Edit, Mkdir}
+
+func Rights() []string { return slices.Clone(rights) }
+
+// IsRight reports whether name is a descriptor right.
+func IsRight(name string) bool { return slices.Contains(rights, name) }
+
+// Mutates reports whether a right lets an operation change the workspace.
+func Mutates(right string) bool { return right == Write || right == Edit || right == Mkdir }
+
+// Operation declares what a request needs. Rights are checked on the named
+// descriptor. Capabilities are non-file grants the frame must hold, such as
+// native_go for composite tools that compile and run code.
+type Operation struct {
+	Rights       []string
+	Capabilities []string
+}
+
+// NativeGo authorizes compilation and test execution in a private copy.
+const NativeGo = "native_go"
+
+var operations = map[string]Operation{
+	// Text and metadata operations on a bounded snapshot.
+	"read": {Rights: []string{Read}}, "cat": {Rights: []string{Read}},
+	"head": {Rights: []string{Read}}, "tail": {Rights: []string{Read}},
+	"grep": {Rights: []string{Read}}, "wc": {Rights: []string{Read}},
+	"file": {Rights: []string{Read}}, "tree": {Rights: []string{Read}},
+	"ls": {Rights: []string{List}}, "stat": {Rights: []string{List}},
+	"du": {Rights: []string{List}},
+	// Mutations.
+	"write": {Rights: []string{Write}}, "edit": {Rights: []string{Edit}},
+	"mkdir": {Rights: []string{Mkdir}}, "apply": {Rights: []string{Edit}},
+}
+
+func Lookup(name string) (Operation, bool) {
+	op, ok := operations[name]
+	return Operation{slices.Clone(op.Rights), slices.Clone(op.Capabilities)}, ok
+}
+
+// Operations lists every descriptor operation whose requirements are met by
+// grants, in name order.
+func Operations(grants []string) []string {
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(operations)) {
+		op := operations[name]
+		if !slices.ContainsFunc(op.Rights, func(r string) bool { return !slices.Contains(grants, r) }) &&
+			!slices.ContainsFunc(op.Capabilities, func(c string) bool { return !slices.Contains(grants, c) }) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
 
 // Approval is supplied by a trusted host, never read from project.json.
 type Approval struct {
@@ -72,7 +137,13 @@ func Enter(p node.Program, a Authority, id string) (node.Node, error) {
 		if !Within(n.Directory, b.Path) {
 			return n, errors.New("descriptor outside node directory")
 		}
+		if len(b.Rights) == 0 {
+			return n, errors.New("descriptor without rights")
+		}
 		for _, op := range b.Rights {
+			if !IsRight(op) {
+				return n, fmt.Errorf("unknown descriptor right %q", op)
+			}
 			if !slices.Contains(n.Capabilities, op) {
 				return n, errors.New("undeclared descriptor right")
 			}

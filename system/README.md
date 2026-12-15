@@ -63,11 +63,36 @@ the conversation. EOF leaves the worker suspended for recovery.
 
 Custom [images](kernel/node/node.go) pin Starlark source with node.Pin and
 define main(input). The image has declare, remember, fresh, state, evaluate,
-exec, call, spawn, join, send, receive, exit, cd and notify. An ordinary return
-completes the frame. Tool calls in evaluated programs use tools.read(3) or
-tools.write(3, value). A derive-only frame must supply held values. An approved
-create grant permits authored strings. The [runtime catalog](runtime/executables/runtime.go)
-describes operations.
+exec, open, call, spawn, join, send, receive, exit, cd and notify. An ordinary
+return completes the frame.
+
+### Descriptors
+
+A binding names a file or a directory with rights from a closed vocabulary:
+`read`, `list`, `write`, `edit` and `mkdir`. Rights on a directory apply to
+everything beneath it. Every file operation names a descriptor and a path
+relative to it, such as `tools.read(3, name)` or `tools.write(3, name, text)`.
+An empty path names the bound resource itself. The kernel rejects absolute
+paths and any `.` or `..` element, checks the right the operation needs and
+records the resolved workspace path in the journal intent.
+
+`open(fd, path, rights)` derives a frame-local descriptor beneath `fd` with a
+subset of its rights and returns the new number. It touches no disk and replay
+derives the same number. `cd` succeeds only beneath a descriptor the frame
+holds with `read` or `list`. A number passed to another frame grants nothing
+there, and returning releases every descriptor the frame held.
+
+A derive-only frame must supply paths and values from held values. An
+approved create grant permits authored strings. The [runtime catalog](runtime/executables/runtime.go)
+lists each operation with the rights it needs. [list.json](examples/list.json)
+binds the workspace directory instead of one file. Approve its program with
+`Grants` and `Allowed` set to `["list", "read"]` and an entry input such as:
+
+```python
+for name in tools.ls(3).stdout.lines():
+    if name.text == "report.txt":
+        done(tools.head(3, name).stdout)
+```
 
 ## Kernel
 

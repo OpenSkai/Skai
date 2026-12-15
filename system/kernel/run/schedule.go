@@ -3,6 +3,8 @@ package run
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"path"
 	"skyra/system/kernel/capabilities"
 	"skyra/system/kernel/handles"
@@ -10,6 +12,7 @@ import (
 	"skyra/system/kernel/process"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 func (r *Run) enter(p node.Program, parent *process.Frame, id, input string, spawn bool) (int, error) {
@@ -77,7 +80,7 @@ func (r *Run) advance(p node.Program, interpreter Interpreter) (*Work, error) {
 	f.Wait = q
 	reply := func(v string) (*Work, error) { r.resume(f, process.Outcome{Value: v}); return nil, nil }
 	deny := func(reason string) (*Work, error) { r.resume(f, process.Outcome{Error: reason}); return nil, nil }
-	if !valid(q.Value, p.Limits.Bytes) || !valid(q.System, p.Limits.Bytes) {
+	if !valid(q.Value, p.Limits.Bytes) || !valid(q.System, p.Limits.Bytes) || !valid(q.Path+q.Rights, p.Limits.Bytes) {
 		return deny("request too large")
 	}
 	switch q.Op {
@@ -130,35 +133,73 @@ func (r *Run) advance(p node.Program, interpreter Interpreter) (*Work, error) {
 		r.Receivers = append(r.Receivers, f.ID)
 		return nil, nil
 	}
-	if !slices.Contains(f.Grants, q.Op) {
-		return deny("operation denied: " + q.Op)
-	}
 	w := &Work{Frame: f.ID}
+	table := r.Processes[f.PID].Resources
 	switch q.Op {
-	case "notify":
-		w.Deliver = &Deliver{Status: q.Status}
-	case "reply":
-		w.Deliver = &Deliver{Reply: q.Value}
-	case "help":
-		w.Execute = &Execute{Operation: q.Op}
-	case "cd":
-		dir := path.Join(f.Directory, q.Value)
-		if path.IsAbs(q.Value) || !capabilities.Within(n.Directory, dir) {
-			return deny("directory denied")
-		}
-		w.Execute = &Execute{Operation: "cd", Directory: f.Directory, Path: dir}
-	case "pwd":
-		return reply(f.Directory)
-	case "model":
-		w.Execute = &Execute{Operation: q.Op, System: q.System, Value: q.Value, Conversation: r.Conversations[f.ID]}
-	default:
-		name, err := r.Processes[f.PID].Resources.Resolve(f.Descriptors, q.FD, q.Op)
+	case "open":
+		// Logical: replay derives the same number without touching the disk.
+		fd, err := table.Open(f.Descriptors, q.FD, q.Path, strings.Fields(q.Rights))
 		if err != nil {
 			return deny(err.Error())
 		}
+		return reply(strconv.Itoa(fd))
+	case "pwd":
+		return reply(f.Directory)
+	case "cd":
+		dir := path.Join(f.Directory, q.Value)
+		if path.IsAbs(q.Value) || !fs.ValidPath(dir) || !beneath(f.Descriptors, dir) {
+			return deny("directory denied")
+		}
+		w.Execute = &Execute{Operation: "cd", Directory: f.Directory, Path: dir}
+		return w, nil
+	}
+	op, file := capabilities.Lookup(q.Op)
+	if !file && !slices.Contains(f.Grants, q.Op) {
+		return deny("operation denied: " + q.Op)
+	}
+	for _, c := range op.Capabilities {
+		if !slices.Contains(f.Grants, c) {
+			return deny("operation denied: " + q.Op + " requires " + c)
+		}
+	}
+	switch {
+	case q.Op == "notify":
+		w.Deliver = &Deliver{Status: q.Status}
+	case q.Op == "reply":
+		w.Deliver = &Deliver{Reply: q.Value}
+	case q.Op == "help":
+		w.Execute = &Execute{Operation: q.Op}
+	case q.Op == "model":
+		w.Execute = &Execute{Operation: q.Op, System: q.System, Value: q.Value, Conversation: r.Conversations[f.ID]}
+	case file:
+		name, err := table.Resolve(f.Descriptors, q.FD, q.Path, op.Rights...)
+		if err != nil {
+			return deny(err.Error())
+		}
+		// The intent carries the resolved workspace path, so the journal
+		// records exactly which file the operation touches.
 		w.Execute = &Execute{Operation: q.Op, Directory: f.Directory, Path: name, FD: q.FD, Value: q.Value}
+	default:
+		// Transitional: a granted opaque host operation. It must still name a
+		// descriptor bound in this frame. Removed with Studio's studio.* ops.
+		b, ok := f.Descriptors[q.FD]
+		if !ok || table[b.Path].References <= 0 {
+			return deny(fmt.Sprintf("fd %d is not bound in this frame", q.FD))
+		}
+		w.Execute = &Execute{Operation: q.Op, Directory: f.Directory, Path: b.Path, FD: q.FD, Value: q.Value}
 	}
 	return w, nil
+}
+
+// A working directory must lie beneath a descriptor the frame holds with
+// read or list.
+func beneath(d handles.Descriptors, dir string) bool {
+	for _, b := range d {
+		if capabilities.Within(b.Path, dir) && (slices.Contains(b.Rights, capabilities.Read) || slices.Contains(b.Rights, capabilities.List)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Run) send(p node.Program, m Message) error {

@@ -60,7 +60,7 @@ func (f *File) Records() ([]run.Record, error) {
 		var rec run.Record
 		dec := json.NewDecoder(bytes.NewReader(line))
 		dec.DisallowUnknownFields()
-		if err = dec.Decode(&rec); err != nil || rec.Format != 1 || dec.Decode(new(any)) != io.EOF {
+		if err = dec.Decode(&rec); err != nil || rec.Format != run.Format || dec.Decode(new(any)) != io.EOF {
 			return nil, errors.New("invalid system journal")
 		}
 		records = append(records, rec)

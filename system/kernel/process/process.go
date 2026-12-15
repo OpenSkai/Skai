@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -14,6 +15,7 @@ import (
 	sta "go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 	"go.starlark.net/syntax"
+	"skyra/system/kernel/capabilities"
 	"skyra/system/kernel/handles"
 )
 
@@ -36,9 +38,14 @@ type Frame struct {
 	Finished                               bool
 	Result                                 Outcome
 }
+
+// Request is what a frame asks the core for. File operations name a
+// descriptor and a path relative to it. Open also carries the requested
+// rights, sorted and space separated.
 type Request struct {
 	Op, Target, Value, System string
 	FD                        int
+	Path, Rights              string
 	Status                    Status
 }
 type Outcome struct{ Value, Error string }
@@ -80,7 +87,7 @@ type Session struct {
 var suspend = errors.New("suspended")
 
 func (s *Session) request(q Request) (Outcome, error) {
-	if !utf8.ValidString(q.Value) || !utf8.ValidString(q.Target) || !utf8.ValidString(q.System) || !utf8.ValidString(q.Op) {
+	if !utf8.ValidString(q.Value) || !utf8.ValidString(q.Target) || !utf8.ValidString(q.System) || !utf8.ValidString(q.Op) || !utf8.ValidString(q.Path) || !utf8.ValidString(q.Rights) {
 		return Outcome{}, errors.New("invalid UTF-8 in request")
 	}
 	if s.cursor == len(s.frame.History) {
@@ -105,7 +112,7 @@ func Resume(source, initialDir string, f Frame, steps int) (End, error) {
 	s := &Session{frame: f, thread: t, cwd: initialDir}
 	s.Fresh()
 	env := sta.StringDict{"intent": sta.String(f.Intent), "json": starjson.Module}
-	for _, name := range strings.Fields("declare remember fresh state evaluate exec call spawn send receive join exit cd notify") {
+	for _, name := range strings.Fields("declare remember fresh state evaluate exec open call spawn send receive join exit cd notify") {
 		env[name] = sta.NewBuiltin(name, s.builtin)
 	}
 	file, err := new(syntax.FileOptions).Parse("image.star", source, 0)
@@ -216,10 +223,19 @@ func (s *Session) builtin(t *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []st
 		v, e := s.Evaluate(val)
 		return sta.String(v), e
 	case "exec":
-		err = unpack("op", &q.Op, "fd?", &q.FD, "value?", &q.Value, "system?", &q.System)
-		if slices.Contains(strings.Fields("call spawn send receive join exit cd notify"), q.Op) {
+		err = unpack("op", &q.Op, "fd?", &q.FD, "value?", &q.Value, "system?", &q.System, "path?", &q.Path)
+		if slices.Contains(strings.Fields("open call spawn send receive join exit cd notify"), q.Op) {
 			return nil, errors.New("reserved operation")
 		}
+	case "open":
+		var rights *sta.List
+		if err = unpack("fd", &q.FD, "path", &q.Path, "rights", &rights); err != nil {
+			return nil, err
+		}
+		if q.Rights, err = rightsArg(rights); err != nil {
+			return nil, err
+		}
+		return s.open(q)
 	case "call", "spawn", "send":
 		err = unpack("target", &q.Target, "value", &q.Value)
 	case "receive":
@@ -242,6 +258,55 @@ func (s *Session) builtin(t *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []st
 		return nil, errors.New(out.Error)
 	}
 	return sta.String(out.Value), nil
+}
+
+func rightsArg(l *sta.List) (string, error) {
+	var names []string
+	for v := range l.Elements() {
+		name, ok := sta.AsString(v)
+		if !ok {
+			return "", errors.New("rights must be strings")
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return strings.Join(slices.Compact(names), " "), nil
+}
+
+// open asks the core to derive a descriptor. The reply is the new number.
+func (s *Session) open(q Request) (sta.Value, error) {
+	out, err := s.request(q)
+	if err != nil {
+		return nil, err
+	}
+	if out.Error != "" {
+		return nil, errors.New(out.Error)
+	}
+	n, err := strconv.Atoi(out.Value)
+	if err != nil {
+		return nil, err
+	}
+	return sta.MakeInt(n), nil
+}
+
+// derive is open in an evaluated program. A path must derive from a held
+// value unless the frame may create.
+func (s *Session) derive(_ *sta.Thread, _ *sta.Builtin, args sta.Tuple, kw []sta.Tuple) (sta.Value, error) {
+	q := Request{Op: "open"}
+	var p sta.Value
+	var rights *sta.List
+	if err := sta.UnpackArgs("open", args, kw, "fd", &q.FD, "path", &p, "rights", &rights); err != nil {
+		return nil, err
+	}
+	h, err := s.operand("open", p)
+	if err != nil {
+		return nil, err
+	}
+	q.Path = text(h.value())
+	if q.Rights, err = rightsArg(rights); err != nil {
+		return nil, err
+	}
+	return s.open(q)
 }
 
 func handleArg(fn string, i int, v sta.Value) (*Handle, error) {
@@ -276,11 +341,12 @@ func (s *Session) bindings() sta.StringDict {
 	for _, name := range []string{"call", "spawn", "send", "receive", "join"} {
 		env[name] = sta.NewBuiltin(name, s.coordinate)
 	}
-	tools := sta.StringDict{}
-	for _, op := range s.frame.Grants {
-		if !slices.Contains(strings.Fields("create notify model cd reply call spawn send receive join exit"), op) {
-			tools[op] = sta.NewBuiltin(op, s.tool)
-		}
+	env["open"] = sta.NewBuiltin("open", s.derive)
+	// Bind each descriptor operation the frame's grants could satisfy. The
+	// core still checks the rights on the descriptor each call names.
+	tools := sta.StringDict{"pwd": sta.NewBuiltin("pwd", s.tool)}
+	for _, op := range capabilities.Operations(s.frame.Grants) {
+		tools[op] = sta.NewBuiltin(op, s.tool)
 	}
 	names := strings.Join(tools.Keys(), ", ")
 	tools["help"] = sta.NewBuiltin("help", func(*sta.Thread, *sta.Builtin, sta.Tuple, []sta.Tuple) (sta.Value, error) {
@@ -347,16 +413,21 @@ func (s *Session) tool(_ *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []sta.T
 		}
 		return s.hold(s.cwd), nil
 	}
-	var v sta.Value
-	if err := sta.UnpackArgs(q.Op, args, kw, "fd", &q.FD, "value?", &v); err != nil {
+	var v, p sta.Value
+	if err := sta.UnpackArgs(q.Op, args, kw, "fd", &q.FD, "path?", &p, "value?", &v); err != nil {
 		return nil, err
 	}
-	if v != nil {
-		h, err := s.operand(q.Op, v)
-		if err != nil {
-			return nil, err
+	for _, arg := range []struct {
+		v   sta.Value
+		out *string
+	}{{p, &q.Path}, {v, &q.Value}} {
+		if arg.v != nil && arg.v != sta.None {
+			h, err := s.operand(q.Op, arg.v)
+			if err != nil {
+				return nil, err
+			}
+			*arg.out = text(h.value())
 		}
-		q.Value = text(h.value())
 	}
 	o, e := s.request(q)
 	if e != nil {

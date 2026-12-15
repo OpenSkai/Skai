@@ -128,7 +128,7 @@ func (t *treeRuntime) add(p *node.Program, tree plan.Tree, parent *os.Root, pare
 	if n.Image == "think" {
 		caps = append(caps, "create")
 	}
-	p.Nodes[id] = node.Node{Name: n.Goal, Parent: parentID, Revision: "1", Image: n.Image, Intent: id, Directory: dir, Capabilities: caps, Bindings: []handles.Binding{{FD: fd, Path: dir, Rights: rights}}}
+	p.Nodes[id] = node.Node{Name: n.Goal, Parent: parentID, Revision: "1", Image: n.Image, Intent: id, Directory: dir, Capabilities: append(caps, descriptorRights(n.Executables)...), Bindings: []handles.Binding{{FD: fd, Path: dir, Rights: descriptorRights(n.Executables)}}}
 	slot := treeSlot{Node: n, FD: fd}
 	for _, child := range tree.Children {
 		childID := fmt.Sprintf("node-%d", 3+len(t.roots))
@@ -172,7 +172,7 @@ func RunTree(ctx context.Context, raw []byte, workspace string, h grants.Human, 
 		input = string(raw)
 		p.Intents[p.Entry] = strings.TrimSuffix(plan.Prompt(), strings.Join(grants.Readers().Names(), " ")) + strings.Join(h.Names(), " ")
 		p.Images["planner"] = node.Pin("def main(spec):\n    return exec('planner.save', 3, exec('model', value=spec, system=intent))\n")
-		p.Nodes[p.Entry] = node.Node{Revision: "1", Image: "planner", Intent: p.Entry, Directory: ".", Capabilities: []string{"model", "planner.save"}, Bindings: []handles.Binding{{FD: 3, Path: ".", Rights: []string{"planner.save"}}}}
+		p.Nodes[p.Entry] = node.Node{Revision: "1", Image: "planner", Intent: p.Entry, Directory: ".", Capabilities: []string{"model", "planner.save", "write"}, Bindings: []handles.Binding{{FD: 3, Path: ".", Rights: []string{"write"}}}}
 	} else {
 		tree, err := plan.Load(raw)
 		if err != nil {
@@ -214,7 +214,7 @@ func RunTree(ctx context.Context, raw []byte, workspace string, h grants.Human, 
 	}
 	defer os.RemoveAll(dir)
 	t.model = provider.Claude{Model: provider.NewClaudeModel(), Directory: dir}
-	allowed := []string{"model", "notify", "create", "studio.cd"}
+	allowed := append([]string{"model", "notify", "create", "studio.cd", "write"}, descriptorRights(h.Names())...)
 	for _, name := range h.Names() {
 		allowed = append(allowed, "studio."+name)
 	}

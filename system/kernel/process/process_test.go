@@ -1,0 +1,89 @@
+package process
+
+import (
+	"strings"
+	"testing"
+)
+
+func resume(t *testing.T, source string, f Frame) End {
+	t.Helper()
+	end, err := Resume(source, ".", f, 100000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return end
+}
+
+func TestOpenRequest(t *testing.T) {
+	src := `def main(v):
+    fd = open(3, "pkg", ["read", "read"])
+    return exec("read", fd, path="a.go")
+`
+	end := resume(t, src, Frame{})
+	if q := end.Request; q == nil || *q != (Request{Op: "open", FD: 3, Path: "pkg", Rights: "read"}) {
+		t.Fatalf("%+v", end)
+	}
+	f := Frame{History: []Exchange{{Request: *end.Request, Outcome: Outcome{Value: "4"}}}}
+	end = resume(t, src, f)
+	if q := end.Request; q == nil || *q != (Request{Op: "read", FD: 4, Path: "a.go"}) {
+		t.Fatalf("%+v", end)
+	}
+	f.History = append(f.History, Exchange{Request: *end.Request, Outcome: Outcome{Value: "text"}})
+	if end = resume(t, src, f); end.Result.Value != "text" {
+		t.Fatalf("%+v", end)
+	}
+	f.History[0].Request.Path = "other"
+	if _, err := Resume(src, ".", f, 100000); err == nil {
+		t.Fatal("replay accepted a different open")
+	}
+	if end = resume(t, "def main(v):\n    return exec(\"open\", 3)\n", Frame{}); !strings.Contains(end.Result.Error, "reserved") {
+		t.Fatalf("%+v", end)
+	}
+}
+
+const evaluate = `def main(program):
+    fresh()
+    return evaluate(program)
+`
+
+func TestEvaluatedPaths(t *testing.T) {
+	derive := Frame{Grants: []string{"read"}, Input: `done(tools.read(3, "secret").stdout)`}
+	end := resume(t, evaluate, derive)
+	if end.Request != nil || !strings.Contains(end.Result.Value, "must derive from a handle") {
+		t.Fatalf("derive-only frame used an authored path: %+v", end)
+	}
+	derive.Input = `open(3, "secret", ["read"])`
+	if end = resume(t, evaluate, derive); end.Request != nil {
+		t.Fatalf("derive-only frame opened an authored path: %+v", end)
+	}
+	create := Frame{Grants: []string{"read", "create"}, Input: `fd = open(3, "pkg", ["read"])
+done(tools.cat(fd, "a.go").stdout)`}
+	end = resume(t, evaluate, create)
+	if q := end.Request; q == nil || *q != (Request{Op: "open", FD: 3, Path: "pkg", Rights: "read"}) {
+		t.Fatalf("%+v", end)
+	}
+	create.History = []Exchange{{Request: *end.Request, Outcome: Outcome{Value: "4"}}}
+	end = resume(t, evaluate, create)
+	if q := end.Request; q == nil || *q != (Request{Op: "cat", FD: 4, Path: "a.go"}) {
+		t.Fatalf("%+v", end)
+	}
+}
+
+func TestToolsFollowGrants(t *testing.T) {
+	f := Frame{Grants: []string{"read", "create"}, Input: `done(tools.help())`}
+	end := resume(t, evaluate, f)
+	for _, name := range []string{"cat", "grep", "head", "pwd", "read"} {
+		if !strings.Contains(end.Result.Value, name) {
+			t.Errorf("missing %s in %s", name, end.Result.Value)
+		}
+	}
+	for _, name := range []string{"ls", "write", "edit", "mkdir"} {
+		if strings.Contains(end.Result.Value, name) {
+			t.Errorf("bound %s without its right: %s", name, end.Result.Value)
+		}
+	}
+	f.Input = `tools.write(3, "x", "y")`
+	if end = resume(t, evaluate, f); end.Request != nil {
+		t.Fatal("called an unbound tool")
+	}
+}

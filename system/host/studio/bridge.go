@@ -80,8 +80,19 @@ func (d Definition) program() (node.Program, error) {
 	if d.Mode != "act" {
 		caps = append(caps, "create")
 	}
-	n := node.Node{Name: d.Mode, Revision: "1", Directory: ".", Intent: "entry", Image: d.Mode, Capabilities: append(caps, ops...), Bindings: []handles.Binding{{FD: 3, Path: ".", Rights: ops}}}
+	n := node.Node{Name: d.Mode, Revision: "1", Directory: ".", Intent: "entry", Image: d.Mode, Capabilities: append(append(caps, ops...), descriptorRights(d.Node.Executables)...), Bindings: []handles.Binding{{FD: 3, Path: ".", Rights: descriptorRights(d.Node.Executables)}}}
 	return node.Program{Revision: "studio-1", Root: d.Mode, Entry: d.Mode, Nodes: map[string]node.Node{d.Mode: n}, Images: map[string]node.Image{d.Mode: node.Pin(source)}, Intents: map[string]string{"entry": encode(d)}, Endpoints: map[string]node.Endpoint{"turn": {Host: true, Receivers: []string{d.Mode}}}, Limits: node.Limits{Frames: 1, Processes: 1, Messages: 1, Steps: 100000, Bytes: 64 << 20}}, nil
+}
+
+// descriptorRights maps Studio executables to the kernel's closed rights.
+func descriptorRights(executables []string) []string {
+	rights := []string{"list", "read"}
+	for _, name := range []string{"write", "edit", "mkdir"} {
+		if slices.Contains(executables, name) {
+			rights = append(rights, name)
+		}
+	}
+	return rights
 }
 
 type status struct {
