@@ -1,6 +1,6 @@
 # Provider
 
-## Planned responsibility
+## Responsibility
 
 Connect to model providers, manage provider sessions and translate requests and responses at the host boundary.
 

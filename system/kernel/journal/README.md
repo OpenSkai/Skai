@@ -1,6 +1,6 @@
 # Journal
 
-## Planned responsibility
+## Responsibility
 
 The shell persists the run journal. The core emits a commit request with
 the proposed transition and intent. Only a matching durable acknowledgement

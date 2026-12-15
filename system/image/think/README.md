@@ -1,6 +1,6 @@
 # Think
 
-## Planned responsibility
+## Responsibility
 
 Define the conversational turn loop, context policy and when to return a reply or propose work for review.
 

@@ -1,0 +1,43 @@
+package provider
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"skyra/system/kernel/run"
+)
+
+type Claude struct {
+	Model     *ClaudeModel
+	Directory string
+}
+
+// Exec is stateless between calls. Only a committed response supplies a
+// session to the next call. Directory is a host-owned empty directory.
+func (c Claude) Exec(ctx context.Context, x run.Execute) (run.Observation, error) {
+	var o run.Observation
+	if x.Operation != "model" || c.Model == nil || !filepath.IsAbs(c.Directory) {
+		return o, errors.New("invalid model configuration")
+	}
+	if _, err := os.Stat(c.Directory); err != nil {
+		return o, err
+	}
+	s := ClaudeSession{Model: c.Model, Dir: c.Directory}
+	old := x.Conversation.Session
+	delta := x.Value
+	if old.ID != "" && old.System == x.System && old.Directory == c.Directory && old.Model == c.Model.Model && old.Effort == c.Model.Effort {
+		s.Resume(old.ID, old.System)
+	} else if len(x.Conversation.Context) > 0 {
+		history, _ := json.Marshal(x.Conversation.Context)
+		delta = "Committed conversation\n" + string(history) + "\n" + delta
+	}
+	reply, err := s.exchange(ctx, x.System, delta)
+	if err != nil {
+		return o, err
+	}
+	o.Session = run.Session{ID: s.ID(), Directory: s.Dir, System: x.System, Model: c.Model.Model, Effort: c.Model.Effort}
+	o.Outcome.Value = reply
+	return o, nil
+}

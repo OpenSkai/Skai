@@ -1,0 +1,279 @@
+package run
+
+import (
+	"encoding/json"
+	"errors"
+	"path"
+	"skyra/system/kernel/capabilities"
+	"skyra/system/kernel/handles"
+	"skyra/system/kernel/node"
+	"skyra/system/kernel/process"
+	"slices"
+	"strconv"
+)
+
+func (r *Run) enter(p node.Program, parent *process.Frame, id, input string, spawn bool) (int, error) {
+	n, err := capabilities.Enter(p, r.Authority, id)
+	if err != nil {
+		return 0, err
+	}
+	if !valid(input, p.Limits.Bytes) || len(r.Frames) >= p.Limits.Frames {
+		return 0, errors.New("frame or input limit")
+	}
+	f := &process.Frame{ID: len(r.Frames) + 1, Node: id, Directory: n.Directory, Input: input, Intent: p.Intents[n.Intent], Digest: p.Images[n.Image].Digest, Grants: slices.Clone(n.Capabilities), Results: map[int]process.Outcome{}}
+	if parent != nil {
+		f.Parent = parent.ID
+		f.PID = parent.PID
+	}
+	if spawn {
+		if len(r.Processes) >= p.Limits.Processes {
+			return 0, errors.New("process limit")
+		}
+		f.PID = len(r.Processes) + 1
+		r.Processes[f.PID] = &process.Process{ID: f.PID, Root: f.ID, RuntimeVersion: node.Interface, Resources: handles.Table{}}
+	}
+	f.Descriptors, err = r.Processes[f.PID].Resources.Bind(n.Bindings)
+	if err != nil {
+		if spawn {
+			delete(r.Processes, f.PID)
+		}
+		return 0, err
+	}
+	if parent != nil {
+		parent.Children = append(parent.Children, f.ID)
+	}
+	r.Frames[f.ID] = f
+	r.Runnable = append(r.Runnable, f.ID)
+	return f.ID, nil
+}
+
+func (r *Run) resume(f *process.Frame, o process.Outcome) {
+	f.History = append(f.History, process.Exchange{Request: f.Wait, Outcome: o})
+	f.Wait = process.Request{}
+	f.WaitingFor = 0
+	r.Runnable = append(r.Runnable, f.ID)
+}
+
+func (r *Run) advance(p node.Program) (*Work, error) {
+	f := r.Frames[r.Runnable[0]]
+	r.Runnable = r.Runnable[1:]
+	n := p.Nodes[f.Node]
+	end, err := process.Resume(p.Images[n.Image].Source, n.Directory, *f, p.Limits.Steps)
+	if err != nil {
+		return nil, err
+	}
+	if end.Request == nil {
+		if !valid(end.Result.Value, p.Limits.Bytes) {
+			end.Result = process.Outcome{Error: "frame result exceeds byte limit"}
+		}
+		r.finish(f, end.Result)
+		return nil, nil
+	}
+	q := *end.Request
+	f.Wait = q
+	reply := func(v string) (*Work, error) { r.resume(f, process.Outcome{Value: v}); return nil, nil }
+	deny := func(reason string) (*Work, error) { r.resume(f, process.Outcome{Error: reason}); return nil, nil }
+	if !valid(q.Value, p.Limits.Bytes) || !valid(q.System, p.Limits.Bytes) {
+		return deny("request too large")
+	}
+	switch q.Op {
+	case "call", "spawn":
+		spawn := q.Op == "spawn"
+		route, err := capabilities.Route(p, f.Node, q.Target, q.Value, spawn)
+		if err != nil {
+			return deny(err.Error())
+		}
+		id, err := r.enter(p, f, q.Target, q.Value, spawn)
+		if err != nil {
+			return deny(err.Error())
+		}
+		if route.Wait {
+			f.WaitingFor = id
+			return nil, nil
+		}
+		return reply(strconv.Itoa(id))
+	case "join":
+		if len(f.Results) == len(f.Children) {
+			r.join(f)
+		}
+		return nil, nil
+	case "exit":
+		for _, w := range r.Outstanding {
+			if r.Frames[w.Frame].PID == f.PID {
+				return deny("process has outstanding work")
+			}
+		}
+		r.exit(f.PID, process.Outcome{Value: q.Value})
+		return nil, nil
+	case "send":
+		if !slices.Contains(p.Endpoints[q.Target].Senders, f.Node) {
+			return deny("sender denied")
+		}
+		if err := r.send(p, Message{q.Target, q.Value, f.ID}); err != nil {
+			return deny(err.Error())
+		}
+		return reply("")
+	case "receive":
+		if !slices.Contains(p.Endpoints[q.Target].Receivers, f.Node) {
+			return deny("receiver denied")
+		}
+		for i, m := range r.Messages {
+			if m.Endpoint == q.Target {
+				r.Messages = slices.Delete(r.Messages, i, i+1)
+				return reply(m.Value)
+			}
+		}
+		r.Receivers = append(r.Receivers, f.ID)
+		return nil, nil
+	}
+	if !slices.Contains(f.Grants, q.Op) {
+		return deny("operation denied: " + q.Op)
+	}
+	w := &Work{Frame: f.ID}
+	switch q.Op {
+	case "notify":
+		w.Deliver = &Deliver{Status: q.Status}
+	case "reply":
+		w.Deliver = &Deliver{Reply: q.Value}
+	case "help":
+		w.Execute = &Execute{Operation: q.Op}
+	case "cd":
+		dir := path.Join(f.Directory, q.Value)
+		if path.IsAbs(q.Value) || !capabilities.Within(n.Directory, dir) {
+			return deny("directory denied")
+		}
+		w.Execute = &Execute{Operation: "cd", Directory: f.Directory, Path: dir}
+	case "pwd":
+		return reply(f.Directory)
+	case "model":
+		w.Execute = &Execute{Operation: q.Op, System: q.System, Value: q.Value, Conversation: r.Conversations[f.ID]}
+	default:
+		name, err := r.Processes[f.PID].Resources.Resolve(f.Descriptors, q.FD, q.Op)
+		if err != nil {
+			return deny(err.Error())
+		}
+		w.Execute = &Execute{Operation: q.Op, Directory: f.Directory, Path: name, FD: q.FD, Value: q.Value}
+	}
+	return w, nil
+}
+
+func (r *Run) send(p node.Program, m Message) error {
+	if !valid(m.Value, p.Limits.Bytes) {
+		return errors.New("message too large")
+	}
+	for i, id := range r.Receivers {
+		f := r.Frames[id]
+		if f.Wait.Target == m.Endpoint {
+			r.Receivers = slices.Delete(r.Receivers, i, i+1)
+			r.resume(f, process.Outcome{Value: m.Value})
+			return nil
+		}
+	}
+	if len(r.Messages) >= p.Limits.Messages {
+		return errors.New("queue full")
+	}
+	r.Messages = append(r.Messages, m)
+	return nil
+}
+func (r *Run) join(f *process.Frame) {
+	values := make([]process.Outcome, 0, len(f.Children))
+	for _, id := range f.Children {
+		values = append(values, f.Results[id])
+	}
+	b, _ := json.Marshal(values)
+	r.resume(f, process.Outcome{Value: string(b)})
+}
+
+// Returning ancestors retain their stack position until all branches drain.
+func (r *Run) finish(f *process.Frame, o process.Outcome) {
+	f.Result = o
+	f.Finished = true
+	r.Processes[f.PID].Resources.Release(f.Descriptors)
+	f.Descriptors = nil
+	delete(r.Conversations, f.ID)
+	r.collect(f)
+}
+func (r *Run) collect(f *process.Frame) {
+	if !f.Finished || len(f.Results) != len(f.Children) {
+		return
+	}
+	if r.Processes[f.PID].Root == f.ID {
+		r.Processes[f.PID].Exited = true
+	}
+	if f.Parent == 0 {
+		r.Result = f.Result
+		r.Complete = true
+		for _, p := range r.Processes {
+			if !p.Exited {
+				r.Complete = false
+			}
+		}
+		if r.Complete {
+			r.Messages = nil
+		}
+		return
+	}
+	parent := r.Frames[f.Parent]
+	parent.Results[f.ID] = f.Result
+	if parent.Finished {
+		r.collect(parent)
+	} else if parent.WaitingFor == f.ID {
+		r.resume(parent, f.Result)
+	} else if parent.Wait.Op == "join" && len(parent.Results) == len(parent.Children) {
+		r.join(parent)
+	}
+}
+func (r *Run) exit(pid int, o process.Outcome) {
+	proc := r.Processes[pid]
+	inProcess := func(id int) bool { return r.Frames[id].PID == pid }
+	r.Runnable = slices.DeleteFunc(r.Runnable, inProcess)
+	r.Receivers = slices.DeleteFunc(r.Receivers, inProcess)
+	for _, f := range r.Frames {
+		if f.PID != pid {
+			continue
+		}
+		proc.Resources.Release(f.Descriptors)
+		f.Descriptors = nil
+		delete(r.Conversations, f.ID)
+		f.Finished = true
+		f.Wait = process.Request{}
+		f.WaitingFor = 0
+		f.Result = process.Outcome{Error: "process exited"}
+	}
+	root := r.Frames[proc.Root]
+	root.Result = o
+	// Keep live spawned processes attached to the exiting root.
+	root.Children = nil
+	root.Results = map[int]process.Outcome{}
+	for id := 1; id <= len(r.Frames); id++ {
+		child := r.Frames[id]
+		if child.Parent != 0 && inProcess(child.Parent) && child.PID != pid && !r.Processes[child.PID].Exited {
+			child.Parent = root.ID
+			root.Children = append(root.Children, id)
+		}
+	}
+	r.collect(root)
+}
+
+// Cancellation is a host event, independent of stopping a worker for handoff.
+func (r *Run) cancel() {
+	r.Runnable = nil
+	r.Receivers = nil
+	r.Messages = nil
+	clear(r.Conversations)
+	for _, f := range r.Frames {
+		if !f.Finished {
+			f.Result = process.Outcome{Error: "cancelled"}
+		}
+		f.Finished = true
+		f.Wait = process.Request{}
+		f.WaitingFor = 0
+		r.Processes[f.PID].Resources.Release(f.Descriptors)
+		f.Descriptors = nil
+	}
+	for _, p := range r.Processes {
+		p.Exited = true
+	}
+	r.Complete = true
+	r.Result = process.Outcome{Error: "cancelled"}
+}

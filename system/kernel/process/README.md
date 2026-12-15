@@ -1,6 +1,6 @@
 # Process
 
-## Planned responsibility
+## Responsibility
 
 Provide an isolated memory environment, a resource table and a cactus stack
 within a run. Concurrent branches can share ancestor frames. Each invocation

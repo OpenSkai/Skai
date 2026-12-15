@@ -1,6 +1,6 @@
 # Handles
 
-## Planned responsibility
+## Responsibility
 
 Bind frame-local descriptors to resources in the process table. Resolve each
 reference in the issuing frame and check its rights and scope. The shell

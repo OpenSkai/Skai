@@ -1,8 +1,70 @@
 # Skyra system
 
-This is the target layout for the `skyra/system` Go module. It contains no executable packages yet. Studio still builds the [existing implementation](../controller/apprentice/typesys-prototype/).
+This Go module implements the [runtime plan](../ideas/kernel-image-runtime.md).
+The [decision log](../ideas/seam.md) covers the rough seams and integration
+limits. Studio still builds the [existing implementation](../controller/apprentice/typesys-prototype/).
+Use a separate journal for every system run.
 
-The [architecture guides](../docs/README.md) describe runtime 110 and the [restructure proposal](../ideas/kernel-image-runtime.md) explains the intended boundaries.
+## Try a read-only run
+
+Run these commands from this directory on macOS or Linux with Go 1.25.
+The example grants a single file descriptor to the Act image.
+
+```sh
+go test -race ./...
+go vet ./...
+go build -o /tmp/skyra-system ./cmd/system
+/tmp/skyra-system -program examples/read.json -digest
+```
+
+Review [the manifest](examples/read.json) and save the following JSON in a
+private host directory outside the workspace. Replace both workspace paths
+with the same absolute, canonical directory containing a UTF-8 report.txt.
+Replace DIGEST with the printed digest of the reviewed program.
+
+```json
+{
+  "Workspace": "/path/to/workspace",
+  "Allowed": ["read"],
+  "Human": {
+    "Workspace": "/path/to/workspace",
+    "Program": "DIGEST",
+    "Grants": ["read"],
+    "EntryInput": "done(tools.read(3).stdout)"
+  }
+}
+```
+
+```sh
+/tmp/skyra-system -program examples/read.json -authority /private/host/authority.json -journal /private/host/run.log
+/tmp/skyra-system -authority /private/host/authority.json -journal /private/host/run.log
+```
+
+The second invocation replays the pinned program. Act returns a JSON delta
+with held values and the program's End. An unresolved intent stops the
+worker. Use the [shell API](kernel/shell/shell.go) to reconcile the outcome.
+
+## Host and image contract
+
+Use [boot.Open](host/boot/boot.go) to embed a worker. Start accepts a run ID
+and approved input. Send delivers a host event. Drive with a nil event resumes
+runnable frames. A zero program on recovery loads the journal snapshot.
+
+The built-in image references are `system/act`, `system/think` for one turn
+and `system/conversation` for multiple turns. The latter expects a host-enabled
+`user` endpoint with the node listed in Receivers, plus model and reply grants.
+Pass `-claude-dir` with an absolute dedicated provider directory outside the
+workspace to enable Claude. Send newline-delimited messages such as
+`{"Endpoint":"user","Value":"Continue"}` on stdin. An empty value ends
+the conversation. EOF leaves the worker suspended for recovery.
+
+Custom [images](kernel/node/node.go) pin Starlark source with node.Pin and
+define main(input). The image has declare, remember, fresh, state, evaluate,
+exec, call, spawn, join, send, receive, exit, cd and notify. An ordinary return
+completes the frame. Tool calls in evaluated programs use tools.read(3) or
+tools.write(3, value). A derive-only frame must supply held values. An approved
+create grant permits authored strings. The [runtime catalog](runtime/executables/runtime.go)
+describes operations.
 
 ## Kernel
 

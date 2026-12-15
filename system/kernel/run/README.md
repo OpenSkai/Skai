@@ -1,6 +1,6 @@
 # Run
 
-## Planned responsibility
+## Responsibility
 
 Represent the state of one program execution. The pure transition function
 `Step(program, run, event)` returns the next run and effects. It checks grants,
