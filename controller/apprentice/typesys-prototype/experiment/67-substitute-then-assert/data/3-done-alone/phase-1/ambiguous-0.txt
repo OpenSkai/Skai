@@ -1,9 +1,0 @@
---- prompt: phase 1, phase-1, sha256 c54ee1394ae7
---- ask (level $2), attempt 1
-$2 := $1[2].name
-$3 := $1[1][2]
-final: act: $2 $3
-=== ran ['ls', '<testdir>/c'] -> {"exit": 0, "stdout": "notes-2026.txt\ntodo.txt\n", "stderr": ""}
---- ask (level $5), attempt 1
-final: give-up
-=== give-up by model

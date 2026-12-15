@@ -145,7 +145,7 @@ replay is unaffected, since the observation is still deterministic. An optional
 bundles describe a read-only set (`echo, read, find, roots, write`).
 In a repository-selected conversation the agent also gets `repo_write`,
 `execve` (Git, including push and merge without approval) and `repo_check`.
-`ideas/skyra-repo-development-tools.md` explains why. The think README doesn't
+[The archived tool guide](https://github.com/skyraOS/skyra/blob/3889f9ec6305c90dd2346bfc1e2e03b05f84a1c5/ideas/skyra-repo-development-tools.md) explains why. The think README doesn't
 mention it, and `desktop_observe`, listed there, wasn't in this
 conversation's tools.
 
@@ -346,7 +346,7 @@ approval for push (§5) is the one *reduction* proposed here.
 ## Implementation status (2026-10-07)
 
 Implemented both parts in the shared tool contracts, host actors and Codex/Claude
-presentation. The [repository host reference](../controller/hosts/repo/README.md)
+presentation. The [repository host reference](https://github.com/skyraOS/skyra/blob/a8ae07665047f01fa68f711bc1ba9974b398f62a/controller/hosts/repo/README.md)
 is the current operational documentation.
 
 | Sections | Delivered |

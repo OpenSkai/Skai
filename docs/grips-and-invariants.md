@@ -42,9 +42,9 @@ run again warm: without re-deriving it, and without paying the model to
 rediscover it.
 
 - **In the design:** memoized procedures keyed by input contract
-  ([`design/durable-storage.md`](design/durable-storage.md)); a resolve
+  ([`proposals/durable-storage.md`](proposals/durable-storage.md)); a resolve
   record's completion hash names a whole finished sub-computation and is the
-  natural memo key ([thought 13](design/thoughts/13-dependencies.md)).
+  natural memo key ([thought 13](proposals/thoughts/13-dependencies.md)).
 - **Built:** not yet. Deliberately deferred past the December evaluation.
 
 ### II. Every action is a typed claim; deviation is a fault
@@ -143,5 +143,5 @@ it since:
 
 The next revision of this document should come from the code pushing back,
 not from a nicer ontology. See [`README.md`](../README.md) for what runs today,
-and [`next/research-question.md`](next/research-question.md) for how it will
+and [`proposals/research-question.md`](proposals/research-question.md) for how it will
 be measured.

@@ -1,9 +1,0 @@
---- prompt: phase 1, phase-1-done-alone, sha256 9fd222d5b980
---- ask (level $2), attempt 1
-$2 := $1[2].name
-$3 := $1[1][2]
-final: act: $2 $3
-=== ran ['cat', '<testdir>/a/missing.txt'] -> {"exit": 1, "stdout": "", "stderr": "cat: <testdir>/a/missing.txt: No such file or directory\n"}
---- ask (level $5), attempt 1
-final: give-up
-=== give-up by model

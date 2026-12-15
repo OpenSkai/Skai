@@ -16,7 +16,7 @@ import (
 // Version is the library's version, recorded with every run.
 const Version = "act-0.6" // 0.2: top-level names may be reassigned, as in Python; 0.3: delegate programs; 0.4: the doc says evidence is one handle; 0.5: while loops; 0.6: the doc names .argv
 
-// Bounds of one program (docs/design/agentic-programs.md, Bounds).
+// Bounds of one program (docs/proposals/agentic-programs.md, Bounds).
 const (
 	MaxHeldBytes = 8 << 20
 	MaxCalls     = 32

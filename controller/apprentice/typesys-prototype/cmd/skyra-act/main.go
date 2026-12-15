@@ -1,5 +1,5 @@
 // Command skyra-act runs one act program for a driver, speaking
-// line-delimited JSON on stdin and stdout (docs/design/agentic-programs.md,
+// line-delimited JSON on stdin and stdout (docs/proposals/agentic-programs.md,
 // Runtime). It computes and asks; it never runs a tool. The driver checks
 // every step and runs every act.
 //

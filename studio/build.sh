@@ -15,7 +15,7 @@ swift build -c release
 cp .build/release/Studio "$app/MacOS/Studio"
 cp ../controller/apprentice/typesys-prototype/experiment/80-plan-from-spec/planner.yaml "$app/Resources/"
 cp -R Sample "$app/Resources/"
-swift ../desktop/Icon/make-icon.swift "$base/Studio.iconset"
+swift Icon/make-icon.swift "$base/Studio.iconset"
 iconutil -c icns "$base/Studio.iconset" -o "$app/Resources/Studio.icns"
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
