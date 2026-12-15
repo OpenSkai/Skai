@@ -1,0 +1,97 @@
+# Directory descriptors and the Studio projection
+
+Decision · 2026-12-15 · Supersedes the Studio authority sections of [seam](seam.md)
+
+The system's authority model is the source of truth. Studio is a projection
+of it: it displays and edits the same program, approval and journal the
+[system CLI](../system/cmd/system/main.go) uses, and holds no authority of
+its own.
+
+## Why
+
+The Studio cutover went around the [descriptor model](kernel-image-runtime.md#authority-and-frame-descriptors).
+
+- Studio binds fd 3 to the whole workspace with a parallel set of rights,
+  `studio.write`, `studio.cd` and so on
+  ([bridge](../system/host/studio/bridge.go)). The kernel checks only that
+  fd 3 has the right. The path travels inside an opaque request value that
+  the Studio runtime adapter resolves, so the kernel and journal never see
+  which file an operation touches.
+- Studio approves itself. The bridge builds the Human approval from the same
+  operation list it generated, so the grants always equal what was allowed.
+  A second approval system, the prototype's Human grant list, sits beside it.
+- The CLI model has no way to acquire a descriptor after a frame starts.
+  Every binding is fixed at entry, as in the [read example](../system/examples/read.json).
+  That suits a node that updates one report. It can't support a Think frame
+  that explores a workspace, which is why Studio went around it.
+
+## Directory descriptors
+
+A binding can name a directory. Its rights apply to everything beneath it.
+
+```text
+Frame A   fd 3 → src/      read
+          fd 4 → reports/  read + write
+```
+
+**Open derives a descriptor.** `open(fd, path, rights)` returns a new
+frame-local descriptor for `path` beneath the directory bound to `fd`.
+The core checks that the path is relative and stays within the directory,
+and that the requested rights are a subset of the parent descriptor's.
+This is the Capsicum and WASI model, and the runtime already resolves each
+component with `openat` and `O_NOFOLLOW`.
+
+**Every file operation names a descriptor and a relative path.** The core
+resolves both to a workspace path, checks the right for the operation, and
+puts the resolved path in the intent. The journal and Studio see exactly
+which file each operation touches. The `studio.*` rights and the opaque
+request value go away.
+
+**Rights are a closed vocabulary.** For example: `read`, `list`, `write`,
+`edit`, `mkdir`. Composite runtime tools, such as reconstruction,
+verification and project queries, declare the descriptor rights they need,
+plus any non-file capability such as Native Go. They don't get their own
+right names.
+
+**Open is a logical operation.** It changes only the frame's descriptor
+table, so replay derives it without touching the disk. Existence and
+symlink checks happen when an operation uses the descriptor.
+
+**Directories bound the working directory.** `cd` succeeds only into a
+directory beneath a descriptor the frame holds with `list` or `read`.
+
+**Attenuation follows the existing rules.** A child receives only the
+bindings its route grants, each a subset of what the caller may pass.
+Returning releases a frame's derived descriptors. A descriptor number copied
+from another frame grants nothing.
+
+Think holds a read-only directory descriptor and does not receive `write`,
+as in [kernel, image, runtime](kernel-image-runtime.md#think-and-the-human-are-peers).
+Writes happen in Act frames whose directory descriptors carry write rights
+the Human approved.
+
+## Studio as a projection
+
+**One loader and one approval.** Studio produces a program and an approval
+in the same formats the CLI reads, and starts the worker through the same
+path. The approval lives in Studio's host state directory, outside the
+workspace. The bridge stops synthesizing approvals, and the prototype's
+Human grant list is removed.
+
+**The Human controls edit the approval.** Turning on a right in the UI
+writes a new approval for the program digest. As in the proposal, changing
+the approval requires fresh approval before the new definition runs.
+
+**The display is derived.** Studio shows paths by resolving descriptor and
+path pairs from the journal. Editor recipes, held path origins, pending
+drafts and inspector references keep their path presentation, mapped to and
+from descriptors at the projection boundary.
+
+## Open
+
+1. The exact rights vocabulary, and which rights each composite tool
+   declares.
+2. Whether Studio asks for a directory per node or one workspace directory
+   attenuated per node.
+3. How the projection represents a pending approval change while a run is
+   live.
