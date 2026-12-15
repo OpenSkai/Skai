@@ -121,6 +121,9 @@ func stageModule(r *os.Root, t target, q Request, dir string, edits map[string]*
 	if !found {
 		return "", "", errors.New("target is outside the staged module")
 	}
+	if err = stageCompanion(r, base, dir, enc); err != nil {
+		return "", "", err
+	}
 	return rel, fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
@@ -370,16 +373,17 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string, pa
 }
 
 func build(ctx context.Context, r *os.Root, dir, rel, hash string, p *Report) error {
-	list, err := runGo(ctx, dir, "list", "-deps", "-f", "{{range .GoFiles}}{{$.Dir}}/{{.}}{{println}}{{end}}", "./experiment/studio")
+	work, target, prefix := studioBuildTarget(dir)
+	list, err := runGo(ctx, work, "list", "-deps", "-f", "{{range .GoFiles}}{{$.Dir}}/{{.}}{{println}}{{end}}", target)
 	if err != nil {
 		return fmt.Errorf("cannot resolve Skyra runtime: %s %w", list, err)
 	}
 	if !strings.Contains("\n"+list+"\n", "\n"+filepath.Join(dir, rel)+"\n") {
 		return errors.New("this file is not compiled into the Skyra runtime")
 	}
-	version := "92-" + hash[:10]
+	version := prefix + hash[:10]
 	output := filepath.Join(dir, "skyra-node")
-	log, err := runGo(ctx, dir, "build", "-ldflags", "-X main.runtimeVersion="+version, "-o", output, "./experiment/studio")
+	log, err := runGo(ctx, work, "build", "-ldflags", "-X main.runtimeVersion="+version, "-o", output, target)
 	if err != nil {
 		return fmt.Errorf("runtime build failed: %s %w", log, err)
 	}

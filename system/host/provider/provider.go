@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"skyra/system/kernel/run"
+	"time"
 )
 
 type Claude struct {
@@ -40,4 +41,19 @@ func (c Claude) Exec(ctx context.Context, x run.Execute) (run.Observation, error
 	o.Session = run.Session{ID: s.ID(), Directory: s.Dir, System: x.System, Model: c.Model.Model, Effort: c.Model.Effort}
 	o.Outcome.Value = reply
 	return o, nil
+}
+
+// Isolated creates a fresh working directory and session for one judge,
+// challenger or candidate writer. No Think conversation crosses this call.
+func (c Claude) Isolated(ctx context.Context, system, input string) (string, error) {
+	dir, err := os.MkdirTemp("", "skyra-author-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	c.Directory = dir
+	turn, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	o, err := c.Exec(turn, run.Execute{Operation: "model", System: system, Value: input})
+	return o.Outcome.Value, err
 }

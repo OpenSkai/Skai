@@ -54,11 +54,15 @@ func (r *Run) resume(f *process.Frame, o process.Outcome) {
 	r.Runnable = append(r.Runnable, f.ID)
 }
 
-func (r *Run) advance(p node.Program) (*Work, error) {
+func (r *Run) advance(p node.Program, interpreter Interpreter) (*Work, error) {
 	f := r.Frames[r.Runnable[0]]
 	r.Runnable = r.Runnable[1:]
 	n := p.Nodes[f.Node]
-	end, err := process.Resume(p.Images[n.Image].Source, n.Directory, *f, p.Limits.Steps)
+	resume := process.Resume
+	if interpreter != nil {
+		resume = interpreter.Resume
+	}
+	end, err := resume(p.Images[n.Image].Source, n.Directory, *f, p.Limits.Steps)
 	if err != nil {
 		return nil, err
 	}

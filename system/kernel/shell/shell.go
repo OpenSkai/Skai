@@ -18,6 +18,7 @@ type Endpoint interface {
 	Deliver(context.Context, run.Deliver) error
 }
 type Shell struct {
+	Machine run.Machine
 	Program node.Program
 	Journal journal.Journal
 	Runtime Runtime
@@ -39,7 +40,7 @@ func (s *Shell) Recover() error {
 		}
 		s.Program = *records[0].Snapshot
 	}
-	state, err := run.Replay(s.Program, records)
+	state, err := s.Machine.Replay(s.Program, records)
 	if err != nil {
 		return err
 	}
@@ -51,7 +52,7 @@ func (s *Shell) apply(event run.Event) ([]run.Effect, error) {
 	if s.stopped != nil {
 		return nil, s.stopped
 	}
-	proposed, fx, err := run.Step(s.Program, s.State, event)
+	proposed, fx, err := s.Machine.Step(s.Program, s.State, event)
 	if err != nil {
 		return nil, err
 	}
@@ -62,10 +63,10 @@ func (s *Shell) apply(event run.Event) ([]run.Effect, error) {
 	if err = s.Journal.Commit(*fx[0].Commit); err != nil {
 		ack.Failure = err.Error()
 		s.stopped = fmt.Errorf("commit failed: %w", err)
-		_, _, _ = run.Step(s.Program, proposed, run.Event{Response: &ack})
+		_, _, _ = s.Machine.Step(s.Program, proposed, run.Event{Response: &ack})
 		return nil, s.stopped
 	}
-	next, dispatch, err := run.Step(s.Program, proposed, run.Event{Response: &ack})
+	next, dispatch, err := s.Machine.Step(s.Program, proposed, run.Event{Response: &ack})
 	if err != nil {
 		s.stopped = err
 		return nil, err

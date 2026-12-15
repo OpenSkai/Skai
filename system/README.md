@@ -2,7 +2,10 @@
 
 This Go module implements the [runtime plan](../ideas/kernel-image-runtime.md).
 The [decision log](../ideas/seam.md) covers the rough seams and integration
-limits. Studio still builds the [existing implementation](../controller/apprentice/typesys-prototype/).
+limits. [Studio](../studio/README.md) uses this module for new conversations, the editor,
+project actions and YAML runs. Its [desktop bridge](host/studio/bridge.go) shares
+the held-value and project libraries from [typesys-prototype](../controller/apprentice/typesys-prototype/).
+The bundled legacy worker handles earlier conversations.
 Use a separate journal for every system run.
 
 ## Try a read-only run

@@ -97,10 +97,10 @@ final class Channel {
   let input = Pipe()
   let output = Pipe()
   func launch(
-    owner: Mode, environment: [String: String], _ receive: @escaping @MainActor (Event) -> Void
+    owner: Mode, legacy: Bool, environment: [String: String], _ receive: @escaping @MainActor (Event) -> Void
   ) throws {
     process.executableURL = Bundle.main.executableURL!.deletingLastPathComponent()
-      .appendingPathComponent(owner == .think ? "skyra-supervisor" : "skyra-node")
+      .appendingPathComponent(owner == .think ? (legacy ? "Legacy/skyra-supervisor" : "skyra-supervisor") : "skyra-node")
     var env = ProcessInfo.processInfo.environment
     env["PATH"] = NSHomeDirectory() + "/.local/bin:/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
     process.environment = env.merging(environment) { _, new in new }
@@ -256,13 +256,14 @@ final class Channel {
     queuedAcceptances.removeAll()
     running = .think
     do {
-      try channel.send(["protocol": ThinkRuntime.wireVersion, "op": "turn", "wake": id, "nativeGo": nativeGo])
+      try channel.send(["protocol": wireVersion, "op": "turn", "wake": id, "nativeGo": nativeGo])
     } catch {
       append(Event(kind: "error", text: error.localizedDescription))
       disconnect(.think)
     }
   }
 
+  private var wireVersion: Int { saved?.legacy == true ? 1 : ThinkRuntime.wireVersion }
   private(set) var sessionID = UUID().uuidString
   var helperEnvironment: [String: String] = [:]
   private var channels: [Mode: Channel] = [:]
@@ -277,7 +278,7 @@ final class Channel {
     switchError = nil
     do {
       var command: [String: Any] = [
-        "protocol": ThinkRuntime.wireVersion, "op": file == nil ? "rollback" : "switch",
+        "protocol": wireVersion, "op": file == nil ? "rollback" : "switch",
       ]
       if let file { command["path"] = file.path }
       try channel.send(command)
@@ -401,7 +402,7 @@ final class Channel {
 
   func cancel() {
     guard let owner = running else { return }
-    append(Event(kind: "error", text: "Stopped. Only completed turns are saved."))
+    append(Event(kind: "error", text: "Stopped. Reopen History to check the saved conversation."))
     disconnect(owner)
   }
   func run() {
@@ -429,7 +430,7 @@ final class Channel {
       var payload: [String: Any] = ["text": body]
       if owner == .think {
         payload["nativeGo"] = nativeGo
-        payload["protocol"] = ThinkRuntime.wireVersion
+        payload["protocol"] = wireVersion
         payload["op"] = channels[owner] == nil ? "open" : "turn"
       }
       if channels[owner] == nil {
@@ -455,13 +456,13 @@ final class Channel {
         payload["node"] = node
         payload["mode"] = owner == .act && human ? "human" : owner.rawValue.lowercased()
 
-        try next.launch(owner: owner, environment: helperEnvironment) {
+        try next.launch(owner: owner, legacy: saved?.legacy == true, environment: helperEnvironment) {
           [weak self, weak next] event in
           guard let self, let next, self.channels[owner] === next else { return }
           if owner == .think {
             if event.kind == "runtime" || event.kind == "switched" || event.kind == "switch_failed"
             {
-              guard let runtime = ThinkRuntime(event) else {
+              guard let runtime = ThinkRuntime(event, expected: self.wireVersion) else {
                 self.disconnect(owner)
                 self.switchError = "Unsupported supervisor response."
                 return
@@ -511,7 +512,7 @@ final class Channel {
               id: self.sessionID,
               node: .init(
                 goal: self.saved?.node.goal ?? body, directory: self.folder.path,
-                executables: self.grants.sorted()), human: self.humanGrants.sorted(), date: Date())
+                executables: self.grants.sorted()), human: self.humanGrants.sorted(), date: Date(), legacy: self.saved?.legacy ?? false)
           case "end" where self.human: self.running = nil
           case "error", "end": self.disconnect(owner)
           default: break

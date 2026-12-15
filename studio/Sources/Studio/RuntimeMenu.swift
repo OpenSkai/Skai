@@ -1,11 +1,11 @@
 import SwiftUI
 
 struct ThinkRuntime {
-  static let wireVersion = 1
+  static let wireVersion = 2
   let version, build: String
   let previous: String?
-  init?(_ event: Event) {
-    guard event.protocolVersion == Self.wireVersion, let version = event.version,
+  init?(_ event: Event, expected: Int) {
+    guard event.protocolVersion == expected, let version = event.version,
       let build = event.build
     else { return nil }
     self.version = version

@@ -124,3 +124,126 @@ review service and refuses apply. The full Studio proposal UI, batch commit
 history, native build service and experiment-specific tool wrappers have
 not been ported. Granting direct edit separately would permit changes outside
 this review path. Reserve it for nodes approved for that authority.
+
+## Studio cutover · 2026-12-15
+
+This section supersedes the earlier migration status for the desktop app.
+The standalone system CLI still has its own smaller tool contract.
+
+### Which worker owns a conversation
+
+I chose two readers over an irreversible import. New Think sessions use
+protocol 2 and the [system worker](../system/cmd/studio/main.go). The History
+picker combines two directories under `~/Library/Application Support/Skyra Studio`.
+Entries under `Think/<UUID>` use the bundled protocol 1 worker and supervisor
+in `MacOS/Legacy`. Entries under `System/<UUID>` use a small history.json
+header and a run.jsonl journal. Continued legacy conversations stay on their
+original format. New session always selects system. This costs an extra pair
+of executables in the bundle and avoids translating old image state.
+
+The [process supervisor](../system/cmd/supervisor/main.go) holds a conversation
+lease across turns. It snapshots an executable before launching it. The
+journal is locked during a turn or restore, then closed so an idle worker
+and a candidate can validate the same log in sequence. A replacement must
+greet the supervisor with the correct protocol and reproduce the committed
+state digest before it gets a live turn. Failed handoffs leave the old
+worker active. Rollback replays the latest journal with the previous binary.
+A user-selected worker still runs as the user and must be trusted.
+
+### Interpreter and tool compatibility
+
+The first system images used integer file operands. Changing Studio to that
+dialect would have invalidated the editor recipes, held path origins, pending
+drafts and inspector references. I added a deterministic
+[interpreter interface](../system/kernel/run/run.go) and a
+[Studio implementation](../system/host/studio/interpreter.go). It uses the
+existing Act value and REPL library, saved function literal checks, selective
+context and Studio prompt. Each unanswered request unwinds the synchronous
+library callback with a private suspension token. Replay matches requests
+and supplies committed observations. Other panics propagate. This keeps
+the Go stack disposable but rebuilds prior turns on every suspension.
+
+Studio binds a workspace directory at fd 3 with explicit per-operation
+rights. The directory adapter resolves held operands inside that root.
+This is wider than the CLI's exact file grants and preserves Studio's
+folder picker contract. Think rejects write, edit and mkdir even when Human
+has enabled them. A missing Human list fails closed. The trusted desktop
+request pins the workspace, goal, grants, image and first input. An editable
+project cannot grant a running frame new rights. Focus, Native Go, worker
+version and decision events enter the transcript at turn boundaries.
+
+The system module has a local Go dependency on typesys-prototype. The
+[Studio tool adapter](../system/runtime/executables/studio/runtime.go)
+dispatches to the existing operation implementations for project queries,
+investigation, challenge, reconstruction, verification, batch proposals
+and decisions. The help and catalog paths reuse the library's guide.
+Maintaining two independent implementations of the evidence checks would
+risk approving a different candidate from the one the inspector displayed.
+The cost is that building Studio still requires both module trees.
+
+### Native Go and human review
+
+Plan uses a separate [project command](../system/cmd/project/main.go). Each
+button action authorizes one operation, directory, revision and input. The
+Think tool table has no Plan decision or apply entry point. The command
+reuses the project library's checked decisions, batch fingerprints, stale
+review rejection and reverification. Reviews stay in the existing project
+format. The host records the requested action and result outside the project.
+The temporary CLI conversion interfaces remain available to other embedders.
+Studio uses its full native review service instead.
+
+Verification and builds from Think require the turn's Native Go switch.
+Writer, challenger and judge get separate provider directories and no Think
+session. Each composite project tool has one outer journal transaction.
+Its internal compilation, model attempts and evidence writes are not
+individually resumable. A crash in the middle requires checking the project
+and its evidence before retrying.
+
+The shared [stager](../controller/apprentice/typesys-prototype/experiment/92-reconstruction/studio.go)
+copies the other module into the temporary build when reviewing either
+module in the Skyra workspace. Only the staged go.mod replacement changes.
+The fingerprint covers both sets of inputs. This can invalidate evidence
+after changes in the companion module. The build checks the candidate file
+is a dependency of the system worker and targets cmd/studio. Older
+standalone prototype checkouts retain their own build target. Native tests
+run in a private copy with the user's OS permissions. The directory is
+not a security sandbox. Enable Native Go only for trusted workspaces.
+
+### YAML, storage and interrupted work
+
+The [tree adapter](../system/host/studio/tree.go) keeps the strict YAML
+parser, parent grant subset check, workspace limit and directory containment.
+It builds synchronous call edges, opens each directory beneath its actual
+parent and passes child answers in declaration order. Preopening all roots
+detects scope failures before model calls. It also means a child cannot
+depend on a previous sibling creating its directory. The planner saves a
+validated proposal. Execution needs the separate reviewed Run tree action.
+
+Status updates stream immediately. Tool events, references and final replies
+are projected from committed exchanges at the turn checkpoint. During
+restore the host can refresh current review decisions for display. Replay
+performs no model calls, workspace writes or notification deliveries.
+An accepted review wakes Think through a recorded event without adding
+a user message. A recorded provider failure ends that turn and clears its
+session binding. An intent without a durable outcome blocks further work.
+Earlier completed replies remain readable. Studio does not guess a result
+or automatically reconcile the uncertain operation.
+
+Plan mutations, write-enabled editors and tree runs retain host journals
+under `Plan`, `Editors` and `Trees`. Successful read-only Plan queries and
+clean read-only editor sessions discard their temporary logs. Journals
+and review records can contain sensitive source, prompts and output. They
+are private local files without encryption or automatic expiry. Workspaces
+containing the host state directory are rejected to keep that state outside
+project authority.
+
+### Checks for this cutover
+
+The bundled offline smoke run exercised Human variable reuse and writes,
+Plan import, proposal approval, stale evidence, reverification, combined
+intent and source changes, acceptance wake, replay, runtime switch and
+rollback. The Go tests also exercise child attenuation, interrupted intents,
+grant mismatches and replay after removing a source file. Separate synthetic
+legacy and system conversations using the same UUID reopened independently.
+Provider tests used simulated Claude commands. Live service availability,
+cache behavior and production-sized journal performance remain unmeasured.

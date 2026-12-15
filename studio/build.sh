@@ -4,13 +4,16 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app ]; then export DE
 cd "$(dirname "$0")"
 base="$PWD/../build"
 app="$base/Skyra Studio.app/Contents"
-mkdir -p "$app/MacOS" "$app/Resources"
-(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/skyra-project" ./experiment/86-living-tree/cmd/project)
-(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/skyra-supervisor" ./experiment/91-runtime-supervisor)
-(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/skyra-node" ./experiment/studio)
-(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/skyra-boot" ./experiment/80-plan-from-spec/cmd/boot)
+mkdir -p "$app/MacOS/Legacy" "$app/Resources"
+(cd ../system && go build -o "$app/MacOS/skyra-project" ./cmd/project)
+(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/Legacy/skyra-supervisor" ./experiment/91-runtime-supervisor)
+(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/Legacy/skyra-node" ./experiment/studio)
+(cd ../system && go build -o "$app/MacOS/skyra-boot" ./cmd/boot)
 (cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/skyra-capabilities" ./experiment/capabilities/cmd/skyra-capabilities)
 "$app/MacOS/skyra-capabilities" > "$app/Resources/capabilities.json"
+cp "$app/MacOS/skyra-capabilities" "$app/MacOS/Legacy/skyra-capabilities"
+(cd ../system && go build -o "$app/MacOS/skyra-supervisor" ./cmd/supervisor)
+(cd ../system && go build -o "$app/MacOS/skyra-node" ./cmd/studio)
 swift build -c release
 cp .build/release/Studio "$app/MacOS/Studio"
 cp ../controller/apprentice/typesys-prototype/experiment/80-plan-from-spec/planner.yaml "$app/Resources/"

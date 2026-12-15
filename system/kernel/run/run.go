@@ -120,7 +120,17 @@ func clone[T any](v T) T {
 var ErrBlocked = errors.New("no runnable frame")
 var ErrResponse = errors.New("unexpected response")
 
+// Interpreter is a deterministic image ABI. Implementations may inspect only
+// pinned inputs and the transcript and must yield at the next effect.
+type Interpreter interface {
+	Resume(source, directory string, frame process.Frame, steps int) (process.End, error)
+}
+type Machine struct{ Interpreter Interpreter }
+
 func Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
+	return Machine{}.Step(p, r, e)
+}
+func (m Machine) Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 	fail := func(err error) (Run, []Effect, error) { return r, nil, err }
 	if r.ID != "" && r.Program != node.Digest(p) {
 		return fail(errors.New("program changed"))
@@ -200,7 +210,7 @@ func Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 		}
 		n.Steps++
 		var err error
-		work, err = n.advance(p)
+		work, err = n.advance(p, m.Interpreter)
 		if err != nil {
 			return fail(err)
 		}
@@ -250,14 +260,15 @@ func Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 
 // Validate the exact committed record by recomputing it, including the
 // scheduled request. Ignore dispatch effects even for the final intent.
-func Replay(p node.Program, records []Record) (Run, error) {
+func Replay(p node.Program, records []Record) (Run, error) { return Machine{}.Replay(p, records) }
+func (m Machine) Replay(p node.Program, records []Record) (Run, error) {
 	var r Run
 	for i, rec := range records {
-		n, fx, err := Step(p, r, rec.Event)
+		n, fx, err := m.Step(p, r, rec.Event)
 		if err != nil || len(fx) != 1 || node.Digest(fx[0].Commit) != node.Digest(rec) {
 			return Run{}, fmt.Errorf("journal mismatch at record %d: %v", i, err)
 		}
-		r, _, err = Step(p, n, Event{Response: &Response{Key: rec.Key}})
+		r, _, err = m.Step(p, n, Event{Response: &Response{Key: rec.Key}})
 		if err != nil {
 			return Run{}, err
 		}

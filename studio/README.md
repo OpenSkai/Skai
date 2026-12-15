@@ -1,6 +1,8 @@
 # Skyra Studio
 
-A standalone macOS 14+ client for the Think and Act experiments.
+A standalone macOS 14+ client for the [Skyra system runtime](../system/README.md).
+See the [cutover decisions](../ideas/seam.md#studio-cutover--2026-12-15) for the
+desktop contracts and compatibility limits.
 The original Skyra desktop app and its data are independent.
 
 Build from this directory with Xcode and Go 1.25 installed.
@@ -30,7 +32,7 @@ sharing with your model.
   questions populate the composer for editing before sending.
   After a reply, use **Runtime → Switch runtime…** to try a trusted
   replacement worker in this conversation. Build one from the Skyra root
-  with `./build-runtime 91b`. The same menu offers rollback. Reopening
+  with `./build-runtime system-test`. The same menu offers rollback. Reopening
   the conversation starts the bundled worker again.
   See [Experiment 91](../controller/apprentice/typesys-prototype/experiment/91-runtime-supervisor/README.md).
   With ls and cat granted, ask Think how far the workspace has progressed
@@ -199,28 +201,31 @@ metadata to each line. Think sees the same [flag interfaces](../controller/appre
 
 ## Restart and recovery
 
-Studio saves each completed Think turn before displaying its final reply.
-The local journal is in `~/Library/Application Support/Skyra Studio/Think`
-under a conversation UUID. **History → Show in Finder** opens that location.
-The files are private to your account and unencrypted. They contain conversation
-text, program source, executable arguments, observations including file contents,
-status traces and provider session metadata. Quit Studio before removing a
-conversation directory. Removing it does not remove Claude's own records.
+New Think conversations run on protocol 2. Studio writes the proposed work
+before dispatch and commits its outcome before continuing. **History** shows
+both generations. Entries labeled **Runtime 110** reopen with their bundled
+legacy worker. Starting a new conversation uses the system worker.
 
-Opening a conversation reconstructs the interpreter from recorded responses
-and observations. No provider or workspace calls are made during replay.
-If the runtime produces different requests or state, replay stops and leaves
-the original journal intact. Old observations reflect their original time.
-Ask for a fresh read to see changes to a file.
+**History → Show in Finder** opens `~/Library/Application Support/Skyra Studio`.
+New conversations live under `System/<UUID>`. The small history.json header
+describes the workspace and grants. The run.jsonl journal contains the pinned
+program, inputs, tool requests, observations and provider session metadata.
+Older histories stay under `Think/<UUID>`. Plan changes, write-enabled editor
+sessions and YAML executions have separate journals under `Plan`, `Editors`
+and `Trees`. These files can include source code and file contents. They
+are unencrypted. Quit Studio before removing a run. Removing a run does
+not remove the provider's own records.
 
-A compatible session resumes Claude in its original working directory.
-After a prompt change, a legacy import or an interrupted turn, the next message
-starts a new Claude session with the committed exchanges as context. This
-can cost more input tokens. If the provider no longer recognizes the saved
-session, retry after the error to start a fresh provider session.
-Only completed turns recover. A stopped program cannot resume mid-call.
+Restoring Think checks each recorded request against the interpreter. The
+host refreshes current review decisions for the inspector. No model calls
+or workspace mutations are repeated. Historical observations retain their
+original values. Ask Think to read again for current contents.
 
-The desktop helper accepts `--import-legacy PATH` for trusted pre-journal
-Studio Claude JSONL transcripts. It reconstructs missing origin metadata and
-replays complete turns locally before creating a new copy. Legacy notification
-timestamps are unavailable. It never overwrites an existing conversation.
+The provider resumes a matching session with only the new input. After
+a recorded provider failure, the next message starts a fresh session with
+committed exchanges. Mismatched replay or an unresolved intent stops the
+worker. Inspect the affected workspace and journal before retrying any
+interrupted operation. The desktop app has no automatic reconciliation.
+
+For trusted pre-journal transcripts the legacy helper in
+`Contents/MacOS/Legacy/skyra-node` retains `--import-legacy PATH`.

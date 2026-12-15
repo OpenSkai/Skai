@@ -7,6 +7,6 @@ case "$version" in
 esac
 out="$PWD/build/runtimes/$version"
 mkdir -p "$out"
-cd controller/apprentice/typesys-prototype
-go build -ldflags "-X main.runtimeVersion=$version" -o "$out/skyra-node" ./experiment/studio
+cd system
+go build -ldflags "-X main.runtimeVersion=$version" -o "$out/skyra-node" ./cmd/studio
 printf '%s\n' "$out/skyra-node"
