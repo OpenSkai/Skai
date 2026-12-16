@@ -47,9 +47,8 @@ type evaluator struct {
 	workspace      string // absolute directory the program's paths are relative to
 	frame          *act.Frame
 	session        act.Session
-	user, cursor   int
-	history        []process.Exchange
-	pending        *process.Request
+	user           int
+	conduit        *process.Conduit
 	current        Turn
 	notices        act.Notifications
 	end            *act.End
@@ -57,15 +56,15 @@ type evaluator struct {
 }
 type yield struct{}
 
-// Library callbacks use synchronous signatures. Unwind only our private
-// suspension token, never a library fault. Resume reconstructs all locals.
+// Library callbacks use synchronous signatures, so request blocks in the
+// evaluator's goroutine until the core answers. A rebuild that diverges from
+// the transcript, or a stopped evaluator, unwinds with our private token,
+// never a library fault.
 func (e *evaluator) request(q process.Request) process.Outcome {
-	if e.cursor == len(e.history) || e.history[e.cursor].Request != q {
-		e.pending = &q
+	out, err := e.conduit.Ask(q)
+	if err != nil {
 		panic(yield{})
 	}
-	out := e.history[e.cursor].Outcome
-	e.cursor++
 	return out
 }
 
@@ -77,17 +76,32 @@ func encode(v any) string {
 	return string(b)
 }
 
-func (d Definition) Resume(source, _ string, f process.Frame, _ int) (result process.End, err error) {
-	e := &evaluator{history: f.History, fd: 3, root: d.Node.Directory, workspace: d.Node.Directory}
+var errTranscript = errors.New("Studio transcript mismatch")
+
+// Start prepares a live evaluator for a Studio frame.
+func (d Definition) Start(source, _ string, f process.Frame, _ int) (process.Evaluator, error) {
+	return process.Live(f, errTranscript, func(c *process.Conduit) (process.End, error) { return d.evaluate(source, c) }), nil
+}
+
+// Resume rebuilds the frame's evaluator, runs it to its next end and stops it.
+func (d Definition) Resume(source, dir string, f process.Frame, steps int) (process.End, error) {
+	ev, err := d.Start(source, dir, f, steps)
+	if err != nil {
+		return process.End{}, err
+	}
+	defer ev.Stop()
+	return ev.Next(f)
+}
+
+func (d Definition) evaluate(source string, c *process.Conduit) (result process.End, err error) {
+	f := c.Frame()
+	e := &evaluator{conduit: c, fd: 3, root: d.Node.Directory, workspace: d.Node.Directory}
 	defer func() {
 		if v := recover(); v != nil {
 			if _, ok := v.(yield); !ok {
 				panic(v)
 			}
-			result.Request = e.pending
-		}
-		if e.cursor != len(e.history) {
-			err = errors.New("Studio transcript mismatch")
+			result, err = process.End{}, errTranscript
 		}
 	}()
 	human, err := Commands(d.Human)

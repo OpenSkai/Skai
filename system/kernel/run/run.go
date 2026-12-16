@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"unicode/utf8"
 
 	"skyra/system/kernel/capabilities"
@@ -29,9 +31,15 @@ type Key struct {
 }
 type Session struct{ ID, Directory, System, Model, Effort string }
 type Exchange struct{ Delta, Reply string }
+
+// Conversation keeps a session and its exchanges. State holds the length
+// and running hash; the exchanges are a log the core reads only to start a
+// fresh provider session.
 type Conversation struct {
 	Session Session
-	Context []Exchange
+	Context *process.Log[Exchange] `json:"-"`
+	Length  int
+	Hash    string
 }
 type Execute struct {
 	Operation, Directory, Path, Value, System string
@@ -72,10 +80,12 @@ type Event struct {
 	Cancel   bool
 }
 
-// Format 3 records every file operation, including cd and Studio's
-// composite tools, as a descriptor, a relative path and the resolved
-// workspace path. Replay rejects earlier records as mismatches.
-const Format = 3
+// Format 4 chains StateDigest: each is H(previous digest, event, state
+// change), and run state holds history lengths and running hashes rather
+// than the exchanges. Format 3 recorded file operations as a descriptor, a
+// relative path and the resolved workspace path. Replay rejects earlier
+// records as mismatches.
+const Format = 4
 
 type Record struct {
 	Format      int
@@ -109,6 +119,83 @@ type Run struct {
 	Barrier         *Proposal
 	Complete        bool
 	Result          process.Outcome
+	// Digest is the head of the state hash chain.
+	Digest string
+
+	// Frames and processes this step copied. A step writes only to these.
+	frames, processes map[int]bool
+}
+
+// next starts a step: it copies the run's tables, not the frames or
+// processes they point to. Those are copied on first write.
+func (r Run) next() Run {
+	n := r
+	n.Processes = maps.Clone(r.Processes)
+	n.Frames = maps.Clone(r.Frames)
+	n.Runnable = slices.Clone(r.Runnable)
+	n.Receivers = slices.Clone(r.Receivers)
+	n.Messages = slices.Clone(r.Messages)
+	n.Outstanding = maps.Clone(r.Outstanding)
+	n.Conversations = maps.Clone(r.Conversations)
+	n.frames, n.processes = map[int]bool{}, map[int]bool{}
+	return n
+}
+
+// frame returns a frame this step may write.
+func (r *Run) frame(id int) *process.Frame {
+	f := r.Frames[id]
+	if r.frames[id] {
+		return f
+	}
+	c := *f
+	c.Grants = slices.Clone(f.Grants)
+	c.Descriptors = maps.Clone(f.Descriptors)
+	c.Children = slices.Clone(f.Children)
+	c.Results = maps.Clone(f.Results)
+	r.Frames[id] = &c
+	r.frames[id] = true
+	return &c
+}
+
+// process returns a process this step may write.
+func (r *Run) process(pid int) *process.Process {
+	p := r.Processes[pid]
+	if r.processes[pid] {
+		return p
+	}
+	c := *p
+	c.Resources = maps.Clone(p.Resources)
+	r.Processes[pid] = &c
+	r.processes[pid] = true
+	return &c
+}
+
+// change is what a step hashes into the chain: the run's bounded tables and
+// the frames and processes the step wrote. Its size does not grow with
+// history.
+func (r *Run) change() any {
+	frames := map[int]*process.Frame{}
+	for id := range r.frames {
+		frames[id] = r.Frames[id]
+	}
+	procs := map[int]*process.Process{}
+	for id := range r.processes {
+		procs[id] = r.Processes[id]
+	}
+	return struct {
+		ID, Program     string
+		Authority       capabilities.Authority
+		Sequence, Steps int
+		Runnable        []int
+		Receivers       []int
+		Messages        []Message
+		Outstanding     map[int]Work
+		Conversations   map[int]Conversation
+		Complete        bool
+		Result          process.Outcome
+		Frames          map[int]*process.Frame
+		Processes       map[int]*process.Process
+	}{r.ID, r.Program, r.Authority, r.Sequence, r.Steps, r.Runnable, r.Receivers, r.Messages, r.Outstanding, r.Conversations, r.Complete, r.Result, frames, procs}
 }
 
 func clone[T any](v T) T {
@@ -126,12 +213,19 @@ func clone[T any](v T) T {
 var ErrBlocked = errors.New("no runnable frame")
 var ErrResponse = errors.New("unexpected response")
 
-// Interpreter is a deterministic image ABI. Implementations may inspect only
-// pinned inputs and the transcript and must yield at the next effect.
+// Interpreter is a deterministic image ABI. Start prepares an evaluator
+// that answers the frame's recorded history and then blocks at each new
+// effect. Implementations may inspect only pinned inputs and the transcript.
 type Interpreter interface {
-	Resume(source, directory string, frame process.Frame, steps int) (process.End, error)
+	Start(source, directory string, frame process.Frame, steps int) (process.Evaluator, error)
 }
-type Machine struct{ Interpreter Interpreter }
+
+// Machine is the core with an optional cache of live evaluators. The cache
+// is not run state: with or without it, every step's result is the same.
+type Machine struct {
+	Interpreter Interpreter
+	Cache       *Cache
+}
 
 func Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 	return Machine{}.Step(p, r, e)
@@ -161,14 +255,24 @@ func (m Machine) Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 		if a.Failure != "" {
 			return fail(fmt.Errorf("journal failure: %s", a.Failure))
 		}
-		next := clone(*b.Next)
+		next := *b.Next
 		if a.Key.Phase != Pending {
 			return next, nil, nil
 		}
 		k := a.Key
 		k.Phase = Ready
-		w := clone(next.Outstanding[k.Transaction])
-		return next, []Effect{{Key: k, Execute: w.Execute, Deliver: w.Deliver}}, nil
+		w := next.Outstanding[k.Transaction]
+		var x *Execute
+		if w.Execute != nil {
+			c := *w.Execute
+			x = &c
+		}
+		var d *Deliver
+		if w.Deliver != nil {
+			c := *w.Deliver
+			d = &c
+		}
+		return next, []Effect{{Key: k, Execute: x, Deliver: d}}, nil
 	}
 	if r.Complete {
 		return fail(errors.New("run completed"))
@@ -176,7 +280,7 @@ func (m Machine) Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 	if (r.ID == "") != (e.Start != nil) {
 		return fail(errors.New("expected exactly one start"))
 	}
-	n := clone(r)
+	n := r.next()
 	e = clone(e)
 	phase := Internal
 	tx := r.Sequence + 1
@@ -190,7 +294,7 @@ func (m Machine) Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 		if err := capabilities.Check(p, s.Authority, s.Input); err != nil {
 			return fail(err)
 		}
-		n = Run{ID: s.ID, Authority: s.Authority, Program: node.Digest(p), Frames: map[int]*process.Frame{}, Processes: map[int]*process.Process{}, Outstanding: map[int]Work{}, Conversations: map[int]Conversation{}}
+		n = Run{ID: s.ID, Authority: s.Authority, Program: node.Digest(p), Frames: map[int]*process.Frame{}, Processes: map[int]*process.Process{}, Outstanding: map[int]Work{}, Conversations: map[int]Conversation{}, frames: map[int]bool{}, processes: map[int]bool{}}
 		if _, err := n.enter(p, nil, p.Entry, s.Input, true); err != nil {
 			return fail(err)
 		}
@@ -216,7 +320,7 @@ func (m Machine) Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 		}
 		n.Steps++
 		var err error
-		work, err = n.advance(p, m.Interpreter)
+		work, err = n.advance(p, m)
 		if err != nil {
 			return fail(err)
 		}
@@ -238,7 +342,7 @@ func (m Machine) Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 		if w.Execute != nil && w.Execute.Operation == "cd" && o.Outcome.Error == "" {
 			// A runtime response cannot supply a different working directory.
 			rdir := w.Execute.Path
-			n.Frames[w.Frame].Directory = rdir
+			n.frame(w.Frame).Directory = rdir
 			o.Outcome.Value = rdir
 		}
 		if w.Execute != nil && w.Execute.Operation == "model" {
@@ -246,17 +350,25 @@ func (m Machine) Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 			c.Session = Session{}
 			if o.Outcome.Error == "" {
 				c.Session = o.Session
-				c.Context = append(c.Context, Exchange{w.Execute.Value, o.Outcome.Value})
+				ex := Exchange{w.Execute.Value, o.Outcome.Value}
+				c.Context = c.Context.Append(ex)
+				c.Length++
+				c.Hash = process.Chain(c.Hash, ex)
 			}
 			n.Conversations[w.Frame] = c
 		}
 		delete(n.Outstanding, tx)
-		n.resume(n.Frames[w.Frame], o.Outcome)
+		n.resume(n.frame(w.Frame), o.Outcome)
 		phase = Result
 	}
 	n.Sequence++
 	k := Key{n.ID, tx, phase}
-	record := Record{Format: Format, Key: k, Event: e, Intent: work, StateDigest: node.Digest(n)}
+	n.Digest = process.Chain(r.Digest, struct {
+		Event  Event
+		Change any
+	}{e, n.change()})
+	m.Cache.sweep(n)
+	record := Record{Format: Format, Key: k, Event: e, Intent: work, StateDigest: n.Digest}
 	if e.Start != nil {
 		record.Snapshot = clone(&p)
 	}

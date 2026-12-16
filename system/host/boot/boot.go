@@ -32,7 +32,10 @@ type Worker struct {
 	authority capabilities.Authority
 }
 
-func (w *Worker) Close() error { return errors.Join(w.log.Close(), w.root.Close()) }
+func (w *Worker) Close() error {
+	w.Shell.Machine.Cache.Close()
+	return errors.Join(w.log.Close(), w.root.Close())
+}
 
 // Load resolves the system fields of a living tree. Old nodes without an
 // image remain descriptive. The first commit pins this snapshot for replay.
@@ -202,7 +205,7 @@ func Open(p node.Program, c Config) (*Worker, error) {
 		return nil, err
 	}
 	rt := &executables.Runtime{Root: root, MaxBytes: p.Limits.Bytes, Model: c.Provider, Reviews: c.Reviews}
-	w := &Worker{Shell: &shell.Shell{Program: p, Runtime: rt, Journal: log, Host: c.Host}, root: root, log: log, authority: c.Authority}
+	w := &Worker{Shell: &shell.Shell{Program: p, Machine: run.Machine{Cache: run.NewCache()}, Runtime: rt, Journal: log, Host: c.Host}, root: root, log: log, authority: c.Authority}
 	if err = w.Recover(); err != nil {
 		w.Close()
 		return nil, err

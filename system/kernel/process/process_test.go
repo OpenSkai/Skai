@@ -23,16 +23,18 @@ func TestOpenRequest(t *testing.T) {
 	if q := end.Request; q == nil || *q != (Request{Op: "open", FD: 3, Path: "pkg", Rights: "read"}) {
 		t.Fatalf("%+v", end)
 	}
-	f := Frame{History: []Exchange{{Request: *end.Request, Outcome: Outcome{Value: "4"}}}}
+	f := Frame{History: logOf(Exchange{Request: *end.Request, Outcome: Outcome{Value: "4"}})}
 	end = resume(t, src, f)
 	if q := end.Request; q == nil || *q != (Request{Op: "read", FD: 4, Path: "a.go"}) {
 		t.Fatalf("%+v", end)
 	}
-	f.History = append(f.History, Exchange{Request: *end.Request, Outcome: Outcome{Value: "text"}})
+	f.History = f.History.Append(Exchange{Request: *end.Request, Outcome: Outcome{Value: "text"}})
 	if end = resume(t, src, f); end.Result.Value != "text" {
 		t.Fatalf("%+v", end)
 	}
-	f.History[0].Request.Path = "other"
+	h := f.History.All()
+	h[0].Request.Path = "other"
+	f.History = logOf(h...)
 	if _, err := Resume(src, ".", f, 100000); err == nil {
 		t.Fatal("replay accepted a different open")
 	}
@@ -62,7 +64,7 @@ done(tools.cat(fd, "a.go").stdout)`}
 	if q := end.Request; q == nil || *q != (Request{Op: "open", FD: 3, Path: "pkg", Rights: "read"}) {
 		t.Fatalf("%+v", end)
 	}
-	create.History = []Exchange{{Request: *end.Request, Outcome: Outcome{Value: "4"}}}
+	create.History = logOf(Exchange{Request: *end.Request, Outcome: Outcome{Value: "4"}})
 	end = resume(t, evaluate, create)
 	if q := end.Request; q == nil || *q != (Request{Op: "cat", FD: 4, Path: "a.go"}) {
 		t.Fatalf("%+v", end)
@@ -86,4 +88,12 @@ func TestToolsFollowGrants(t *testing.T) {
 	if end = resume(t, evaluate, f); end.Request != nil {
 		t.Fatal("called an unbound tool")
 	}
+}
+
+func logOf(exchanges ...Exchange) *Log[Exchange] {
+	var l *Log[Exchange]
+	for _, e := range exchanges {
+		l = l.Append(e)
+	}
+	return l
 }

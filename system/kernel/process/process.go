@@ -1,5 +1,6 @@
 // Package process rebuilds a frame's private evaluator from its transcript.
-// A builtin suspends at the first unanswered request. No Go stack is durable.
+// A builtin blocks at each unanswered request in its evaluator goroutine.
+// No Go stack is durable: a rebuild answers the recorded history first.
 package process
 
 import (
@@ -30,13 +31,17 @@ type Frame struct {
 	Node, Input, Intent, Digest, Directory string
 	Grants                                 []string
 	Descriptors                            handles.Descriptors
-	History                                []Exchange
-	Wait                                   Request
-	WaitingFor                             int
-	Children                               []int
-	Results                                map[int]Outcome
-	Finished                               bool
-	Result                                 Outcome
+	// History is read from the journal's exchanges; state keeps its length
+	// and running hash.
+	History     *Log[Exchange] `json:"-"`
+	HistoryLen  int
+	HistoryHash string
+	Wait        Request
+	WaitingFor  int
+	Children    []int
+	Results     map[int]Outcome
+	Finished    bool
+	Result      Outcome
 }
 
 // Request is what a frame asks the core for. File operations name a
@@ -72,44 +77,60 @@ type Interface interface {
 var _ Interface = (*Session)(nil)
 
 type Session struct {
-	frame                                Frame
-	cursor, program, Turn, sent, Dropped int
-	globals                              sta.StringDict
-	literals                             map[site]string
-	held                                 []any
-	pending                              *Request
-	mismatch                             bool
-	thread                               *sta.Thread
-	end                                  *Outcome
-	cwd                                  string
+	conduit                      *Conduit
+	program, Turn, sent, Dropped int
+	globals                      sta.StringDict
+	literals                     map[site]string
+	held                         []any
+	mismatch                     bool
+	thread                       *sta.Thread
+	end                          *Outcome
+	cwd                          string
 }
 
 var suspend = errors.New("suspended")
+
+func (s *Session) frame() Frame { return s.conduit.Frame() }
 
 func (s *Session) request(q Request) (Outcome, error) {
 	if !utf8.ValidString(q.Value) || !utf8.ValidString(q.Target) || !utf8.ValidString(q.System) || !utf8.ValidString(q.Op) || !utf8.ValidString(q.Path) || !utf8.ValidString(q.Rights) {
 		return Outcome{}, errors.New("invalid UTF-8 in request")
 	}
-	if s.cursor == len(s.frame.History) {
-		s.pending = &q
-		return Outcome{}, suspend
-	}
-	e := s.frame.History[s.cursor]
-	s.cursor++
-	if e.Request != q {
+	o, err := s.conduit.Ask(q)
+	if err != nil {
+		// A rebuild that diverges, or a stopped evaluator, unwinds the image.
 		s.mismatch = true
-		return Outcome{}, errors.New("request mismatch")
+		return Outcome{}, err
 	}
-	if q.Op == "cd" && e.Outcome.Error == "" {
-		s.cwd = e.Outcome.Value
+	if q.Op == "cd" && o.Error == "" {
+		s.cwd = o.Value
 	}
-	return e.Outcome, nil
+	return o, nil
 }
 
+// Start prepares a live evaluator for the frame's image.
+func Start(source, initialDir string, f Frame, steps int) (Evaluator, error) {
+	return Live(f, errors.New("interpreter replay mismatch"), func(c *Conduit) (End, error) {
+		return runImage(source, initialDir, c, steps)
+	}), nil
+}
+
+// Resume rebuilds the frame's evaluator, runs it to its next end and stops it.
 func Resume(source, initialDir string, f Frame, steps int) (End, error) {
+	ev, err := Start(source, initialDir, f, steps)
+	if err != nil {
+		return End{}, err
+	}
+	defer ev.Stop()
+	return ev.Next(f)
+}
+
+func runImage(source, initialDir string, c *Conduit, steps int) (End, error) {
+	f := c.Frame()
 	t := &sta.Thread{Name: "image", Print: func(*sta.Thread, string) {}}
 	t.SetMaxExecutionSteps(uint64(steps))
-	s := &Session{frame: f, thread: t, cwd: initialDir}
+	s := &Session{conduit: c, thread: t, cwd: initialDir}
+	c.Count(t.ExecutionSteps)
 	s.Fresh()
 	env := sta.StringDict{"intent": sta.String(f.Intent), "json": starjson.Module}
 	for _, name := range strings.Fields("declare remember fresh state evaluate exec open call spawn send receive join exit cd notify") {
@@ -128,11 +149,8 @@ func Resume(source, initialDir string, f Frame, steps int) (End, error) {
 		}
 		v, err = sta.Call(t, globals["main"], sta.Tuple{sta.String(f.Input)}, nil)
 	}
-	if s.mismatch || s.cursor != len(f.History) {
+	if s.mismatch {
 		return End{}, errors.New("interpreter replay mismatch")
-	}
-	if s.pending != nil {
-		return End{Request: s.pending}, nil
 	}
 	if err != nil {
 		return End{Result: Outcome{Error: err.Error()}}, nil
@@ -156,7 +174,7 @@ func (s *Session) Fresh() {
 	if s.literals == nil {
 		s.literals = map[site]string{}
 	}
-	s.held = []any{s.frame.Intent}
+	s.held = []any{s.frame().Intent}
 }
 func (s *Session) Remember(v string) string {
 	s.Turn++
@@ -177,14 +195,14 @@ func (s *Session) delta(from int, end *Outcome) string {
 		Names     []string
 		Bindings  handles.Descriptors
 		End       *Outcome
-	}{values, s.cwd, s.globals.Keys(), s.frame.Descriptors, end})
+	}{values, s.cwd, s.globals.Keys(), s.frame().Descriptors, end})
 	return string(data)
 }
 func (s *Session) Evaluate(src string) (string, error) {
 	from := len(s.held)
 	s.end = nil
 	err := s.eval(&syntax.FileOptions{TopLevelControl: true, GlobalReassign: true}, s.thread, src)
-	if s.pending != nil || s.mismatch {
+	if s.mismatch {
 		return "", suspend
 	}
 	if err != nil && s.end == nil {
@@ -330,7 +348,7 @@ func scalar(v sta.Value) (string, error) {
 }
 func (s *Session) hold(v any) *Handle { s.held = append(s.held, v); return heldHandle(len(s.held), v) }
 func (s *Session) operand(name string, v sta.Value) (*Handle, error) {
-	if str, ok := sta.AsString(v); ok && slices.Contains(s.frame.Grants, "create") {
+	if str, ok := sta.AsString(v); ok && slices.Contains(s.frame().Grants, "create") {
 		return s.hold(str), nil
 	}
 	return handleArg(name, 0, v)
@@ -347,7 +365,7 @@ func (s *Session) bindings() sta.StringDict {
 	// Bind each descriptor operation the frame's grants could satisfy. The
 	// core still checks the rights on the descriptor each call names.
 	tools := sta.StringDict{"pwd": sta.NewBuiltin("pwd", s.tool)}
-	for _, op := range capabilities.Operations(s.frame.Grants) {
+	for _, op := range capabilities.Operations(s.frame().Grants) {
 		tools[op] = sta.NewBuiltin(op, s.tool)
 	}
 	names := strings.Join(tools.Keys(), ", ")

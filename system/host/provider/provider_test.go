@@ -55,6 +55,7 @@ echo '{"session_id":"abc","result":"ok"}'
 			t.Fatal(read("input"))
 		}
 		x.Conversation.Session = o.Session
-		x.Conversation.Context = append(x.Conversation.Context, run.Exchange{Delta: delta, Reply: o.Outcome.Value})
+		x.Conversation.Context = x.Conversation.Context.Append(run.Exchange{Delta: delta, Reply: o.Outcome.Value})
+		x.Conversation.Length++
 	}
 }

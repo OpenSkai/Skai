@@ -198,7 +198,8 @@ func RunTree(ctx context.Context, raw []byte, workspace string, human []string, 
 		}
 	}()
 	p := node.Program{Revision: "yaml-1", Root: "node-3", Entry: "node-3", Nodes: map[string]node.Node{}, Intents: map[string]string{}, Images: map[string]node.Image{"think": node.Pin(treeThink), "act": node.Pin(treeAct)}, Limits: node.Limits{Frames: 4096, Processes: 1, Messages: 1, Steps: 1000000, Bytes: 64 << 20}}
-	var machine run.Machine
+	machine := run.Machine{Cache: run.NewCache()}
+	defer machine.Cache.Close()
 	input := ""
 	if planning {
 		if strings.TrimSpace(string(raw)) == "" {

@@ -33,8 +33,9 @@ func (r *Run) enter(p node.Program, parent *process.Frame, id, input string, spa
 		}
 		f.PID = len(r.Processes) + 1
 		r.Processes[f.PID] = &process.Process{ID: f.PID, Root: f.ID, RuntimeVersion: node.Interface, Resources: handles.Table{}}
+		r.processes[f.PID] = true
 	}
-	f.Descriptors, err = r.Processes[f.PID].Resources.Bind(n.Bindings)
+	f.Descriptors, err = r.process(f.PID).Resources.Bind(n.Bindings)
 	if err != nil {
 		if spawn {
 			delete(r.Processes, f.PID)
@@ -45,26 +46,27 @@ func (r *Run) enter(p node.Program, parent *process.Frame, id, input string, spa
 		parent.Children = append(parent.Children, f.ID)
 	}
 	r.Frames[f.ID] = f
+	r.frames[f.ID] = true
 	r.Runnable = append(r.Runnable, f.ID)
 	return f.ID, nil
 }
 
+// resume answers a frame's request. f must be a frame this step may write.
 func (r *Run) resume(f *process.Frame, o process.Outcome) {
-	f.History = append(f.History, process.Exchange{Request: f.Wait, Outcome: o})
+	ex := process.Exchange{Request: f.Wait, Outcome: o}
+	f.History = f.History.Append(ex)
+	f.HistoryLen++
+	f.HistoryHash = process.Chain(f.HistoryHash, ex)
 	f.Wait = process.Request{}
 	f.WaitingFor = 0
 	r.Runnable = append(r.Runnable, f.ID)
 }
 
-func (r *Run) advance(p node.Program, interpreter Interpreter) (*Work, error) {
-	f := r.Frames[r.Runnable[0]]
+func (r *Run) advance(p node.Program, m Machine) (*Work, error) {
+	f := r.frame(r.Runnable[0])
 	r.Runnable = r.Runnable[1:]
 	n := p.Nodes[f.Node]
-	resume := process.Resume
-	if interpreter != nil {
-		resume = interpreter.Resume
-	}
-	end, err := resume(p.Images[n.Image].Source, n.Directory, *f, p.Limits.Steps)
+	end, err := m.end(r.ID, p.Images[n.Image].Source, n.Directory, *f, p.Limits.Steps)
 	if err != nil {
 		return nil, err
 	}
@@ -136,6 +138,7 @@ func (r *Run) advance(p node.Program, interpreter Interpreter) (*Work, error) {
 	table := r.Processes[f.PID].Resources
 	switch q.Op {
 	case "open":
+		table = r.process(f.PID).Resources
 		// Logical: replay derives the same number without touching the disk.
 		fd, err := table.Open(f.Descriptors, q.FD, q.Path, strings.Fields(q.Rights))
 		if err != nil {
@@ -207,10 +210,9 @@ func (r *Run) send(p node.Program, m Message) error {
 		return errors.New("message too large")
 	}
 	for i, id := range r.Receivers {
-		f := r.Frames[id]
-		if f.Wait.Target == m.Endpoint {
+		if r.Frames[id].Wait.Target == m.Endpoint {
 			r.Receivers = slices.Delete(r.Receivers, i, i+1)
-			r.resume(f, process.Outcome{Value: m.Value})
+			r.resume(r.frame(id), process.Outcome{Value: m.Value})
 			return nil
 		}
 	}
@@ -233,7 +235,7 @@ func (r *Run) join(f *process.Frame) {
 func (r *Run) finish(f *process.Frame, o process.Outcome) {
 	f.Result = o
 	f.Finished = true
-	r.Processes[f.PID].Resources.Release(f.Descriptors)
+	r.process(f.PID).Resources.Release(f.Descriptors)
 	f.Descriptors = nil
 	delete(r.Conversations, f.ID)
 	r.collect(f)
@@ -243,7 +245,7 @@ func (r *Run) collect(f *process.Frame) {
 		return
 	}
 	if r.Processes[f.PID].Root == f.ID {
-		r.Processes[f.PID].Exited = true
+		r.process(f.PID).Exited = true
 	}
 	if f.Parent == 0 {
 		r.Result = f.Result
@@ -258,7 +260,7 @@ func (r *Run) collect(f *process.Frame) {
 		}
 		return
 	}
-	parent := r.Frames[f.Parent]
+	parent := r.frame(f.Parent)
 	parent.Results[f.ID] = f.Result
 	if parent.Finished {
 		r.collect(parent)
@@ -269,14 +271,15 @@ func (r *Run) collect(f *process.Frame) {
 	}
 }
 func (r *Run) exit(pid int, o process.Outcome) {
-	proc := r.Processes[pid]
+	proc := r.process(pid)
 	inProcess := func(id int) bool { return r.Frames[id].PID == pid }
 	r.Runnable = slices.DeleteFunc(r.Runnable, inProcess)
 	r.Receivers = slices.DeleteFunc(r.Receivers, inProcess)
-	for _, f := range r.Frames {
+	for id, f := range r.Frames {
 		if f.PID != pid {
 			continue
 		}
+		f = r.frame(id)
 		proc.Resources.Release(f.Descriptors)
 		f.Descriptors = nil
 		delete(r.Conversations, f.ID)
@@ -285,7 +288,7 @@ func (r *Run) exit(pid int, o process.Outcome) {
 		f.WaitingFor = 0
 		f.Result = process.Outcome{Error: "process exited"}
 	}
-	root := r.Frames[proc.Root]
+	root := r.frame(proc.Root)
 	root.Result = o
 	// Keep live spawned processes attached to the exiting root.
 	root.Children = nil
@@ -293,6 +296,7 @@ func (r *Run) exit(pid int, o process.Outcome) {
 	for id := 1; id <= len(r.Frames); id++ {
 		child := r.Frames[id]
 		if child.Parent != 0 && inProcess(child.Parent) && child.PID != pid && !r.Processes[child.PID].Exited {
+			child = r.frame(id)
 			child.Parent = root.ID
 			root.Children = append(root.Children, id)
 		}
@@ -306,18 +310,19 @@ func (r *Run) cancel() {
 	r.Receivers = nil
 	r.Messages = nil
 	clear(r.Conversations)
-	for _, f := range r.Frames {
+	for id := range r.Frames {
+		f := r.frame(id)
 		if !f.Finished {
 			f.Result = process.Outcome{Error: "cancelled"}
 		}
 		f.Finished = true
 		f.Wait = process.Request{}
 		f.WaitingFor = 0
-		r.Processes[f.PID].Resources.Release(f.Descriptors)
+		r.process(f.PID).Resources.Release(f.Descriptors)
 		f.Descriptors = nil
 	}
-	for _, p := range r.Processes {
-		p.Exited = true
+	for pid := range r.Processes {
+		r.process(pid).Exited = true
 	}
 	r.Complete = true
 	r.Result = process.Outcome{Error: "cancelled"}

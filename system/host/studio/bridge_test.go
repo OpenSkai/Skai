@@ -176,7 +176,7 @@ done(a.stdout, received.goal, a.stdout)`
 	if err := b.Serve(context.Background(), strings.NewReader(encode(req)), &out); !errors.Is(err, io.EOF) {
 		t.Fatal(err)
 	}
-	h := b.machine.State.Frames[1].History
+	h := b.machine.State.Frames[1].History.All()
 	var got []string
 	for _, ex := range h {
 		got = append(got, ex.Request.Op+" "+ex.Request.Path+" "+ex.Outcome.Error)
@@ -283,7 +283,7 @@ if [ -f used ]; then cat next; else touch used; cat first; fi
 		t.Fatal(err, out.String())
 	}
 	var ops []string
-	for _, ex := range b.machine.State.Frames[1].History {
+	for _, ex := range b.machine.State.Frames[1].History.All() {
 		if ex.Request.Op != "model" && ex.Request.Op != "notify" {
 			ops = append(ops, fmt.Sprintf("%s fd=%d path=%q err=%q", ex.Request.Op, ex.Request.FD, ex.Request.Path, ex.Outcome.Error))
 		}

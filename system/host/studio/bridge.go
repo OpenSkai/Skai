@@ -194,7 +194,8 @@ func (b *Bridge) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	b.pending = reviews{}
 	b.delivered = []string{}
 	b.runtime = tools.Runtime{Node: b.def.Node, Human: conversion.Human(human), Think: init.Mode == "think", Model: provider.Claude{Model: provider.NewClaudeModel(), Directory: filepath.Join(b.dir, "provider")}, Pending: b.pending}
-	b.machine = shell.Shell{Program: p, Machine: run.Machine{Interpreter: b.def}, Host: b, Runtime: &b.runtime}
+	b.machine = shell.Shell{Program: p, Machine: run.Machine{Interpreter: b.def, Cache: run.NewCache()}, Host: b, Runtime: &b.runtime}
+	defer b.machine.Machine.Cache.Close()
 	defer func() {
 		if b.runtime.Workspace != nil {
 			b.runtime.Workspace.Close()
@@ -257,16 +258,17 @@ func (b *Bridge) restore(id string) error {
 	}
 
 	f := s.Frames[1]
+	history := f.History.All()
 	if len(s.Outstanding) > 0 || f.Wait.Op != "receive" {
 		// Even when reconciliation is required, keep earlier replies visible.
 		last := 0
-		for i, ex := range f.History {
+		for i, ex := range history {
 			if ex.Request.Op == "reply" {
 				last = i + 1
 			}
 		}
 		if last > 0 {
-			if err := b.render(f.Input, f.History[:last], true); err != nil {
+			if err := b.render(f.Input, history[:last], true); err != nil {
 				return err
 			}
 		}
@@ -275,7 +277,7 @@ func (b *Bridge) restore(id string) error {
 		}
 		return errors.New("interrupted before a complete turn checkpoint")
 	}
-	if err := b.render(f.Input, f.History, true); err != nil {
+	if err := b.render(f.Input, history, true); err != nil {
 		return err
 	}
 	// Decision files may have changed since the last committed turn. They
@@ -333,7 +335,7 @@ func (b *Bridge) turn(ctx context.Context, r Request) error {
 		b.machine.Program = p
 		e.Start = &run.Start{ID: r.Session, Input: input, Authority: a}
 	} else {
-		from = len(b.machine.State.Frames[1].History)
+		from = b.machine.State.Frames[1].HistoryLen
 		e.Message = &run.Message{Endpoint: "turn", Value: input}
 	}
 	if err := b.withJournal(func() error { return b.machine.Drive(ctx, &e) }); err != nil {
@@ -346,7 +348,7 @@ func (b *Bridge) turn(ctx context.Context, r Request) error {
 	if from > 0 {
 		input = ""
 	}
-	return b.render(input, state.Frames[1].History[from:], false)
+	return b.render(input, state.Frames[1].History.Since(from), false)
 }
 
 func (b *Bridge) render(input string, history []process.Exchange, replay bool) error {

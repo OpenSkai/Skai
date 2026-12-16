@@ -88,7 +88,7 @@ func TestPhases(t *testing.T) {
 	}
 	response := run.Event{Response: &run.Response{Key: fx[0].Key, Observation: &run.Observation{}}}
 	n, fx = transition(t, p, r, response)
-	if len(n.Runnable) > 0 || len(n.Frames[1].History) > 0 || fx[0].Key.Phase != run.Result {
+	if len(n.Runnable) > 0 || n.Frames[1].History.Len() > 0 || fx[0].Key.Phase != run.Result {
 		t.Fatal("published early")
 	}
 	r, _ = transition(t, p, n, run.Event{Response: &run.Response{Key: fx[0].Key}})

@@ -116,6 +116,16 @@ run and an event. The imperative shell drives the loop, writes the journal,
 dispatches authorized work and returns responses. Each process has a cactus
 stack of node invocations.
 
+A run's cost grows with the work done ([linear-cost runs](../ideas/linear-cost-runs.md)).
+Each frame's image runs in its own goroutine and blocks at each request. The
+machine keeps these live evaluators in a cache keyed by frame and history
+position; a miss, as after recovery, rebuilds one from the pinned source and
+the frame's history. The cache never changes a step's result. Run state keeps
+each frame's history length and running hash, not the exchanges, and a step
+copies only the frames and processes it writes. Each record's `StateDigest`
+is `H(previous digest, event, state change)`, so replay checks the chain
+record by record. Journal format 4.
+
 - [Run](kernel/run/README.md)
 - [Node](kernel/node/README.md)
 - [Process](kernel/process/README.md)

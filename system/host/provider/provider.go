@@ -30,8 +30,8 @@ func (c Claude) Exec(ctx context.Context, x run.Execute) (run.Observation, error
 	delta := x.Value
 	if old.ID != "" && old.System == x.System && old.Directory == c.Directory && old.Model == c.Model.Model && old.Effort == c.Model.Effort {
 		s.Resume(old.ID, old.System)
-	} else if len(x.Conversation.Context) > 0 {
-		history, _ := json.Marshal(x.Conversation.Context)
+	} else if x.Conversation.Context.Len() > 0 {
+		history, _ := json.Marshal(x.Conversation.Context.All())
 		delta = "Committed conversation\n" + string(history) + "\n" + delta
 	}
 	reply, err := s.exchange(ctx, x.System, delta)

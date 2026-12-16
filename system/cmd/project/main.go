@@ -96,7 +96,8 @@ func execute(ctx context.Context, args []string, in io.Reader, out io.Writer) er
 	if p, a, err = boot.Approved(approved); err != nil {
 		return err
 	}
-	s := shell.Shell{Program: p, Journal: log, Runtime: svc}
+	s := shell.Shell{Program: p, Machine: run.Machine{Cache: run.NewCache()}, Journal: log, Runtime: svc}
+	defer s.Machine.Cache.Close()
 	if err = s.Drive(ctx, &run.Event{Start: &run.Start{ID: id, Authority: a, Input: input}}); err != nil {
 		return fmt.Errorf("Plan journal %s: %w", file, err)
 	}
