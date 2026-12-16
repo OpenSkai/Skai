@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"skyra/system/host/boot"
 	protocol "skyra/system/host/lease"
 	"skyra/system/host/provider"
 	"skyra/system/kernel/capabilities"
@@ -23,8 +24,6 @@ import (
 	"skyra/system/kernel/shell"
 	tools "skyra/system/runtime/executables/studio"
 	writes "skyra/typesys-prototype/experiment/85-first-writes"
-	grants "skyra/typesys-prototype/experiment/capabilities"
-	library "skyra/typesys-prototype/experiment/node"
 )
 
 type Request struct {
@@ -40,6 +39,7 @@ type Bridge struct {
 	out           *json.Encoder
 	dir           string
 	def           Definition
+	workspace     string
 	machine       shell.Shell
 	runtime       tools.Runtime
 	pending       reviews
@@ -53,46 +53,39 @@ func (d Definition) program() (node.Program, error) {
 	if !filepath.IsAbs(d.Node.Directory) || strings.TrimSpace(d.Node.Goal) == "" || d.Node.Image != "" || len(d.Node.Results) > 0 {
 		return node.Program{}, errors.New("invalid Studio entry")
 	}
-	human, err := grants.New(d.Human)
+	names, err := Commands(d.Node.Executables)
 	if err != nil {
 		return node.Program{}, err
 	}
-	if err = human.Check(d.Node.Executables); err != nil {
+	human, err := Commands(d.Human)
+	if err != nil {
 		return node.Program{}, err
 	}
-	ops := []string{"studio.cd"}
-	for _, name := range d.Node.Executables {
-		if d.Mode == "think" && writes.IsWrite(name) {
-			return node.Program{}, errors.New("Think cannot bind workspace writes")
+	for _, name := range names {
+		if !slices.Contains(human, name) {
+			return node.Program{}, fmt.Errorf("executable %q is outside the human's grants", name)
 		}
-		ops = append(ops, "studio."+name)
 	}
+	// Think holds a read-only workspace descriptor. Writes happen in Act
+	// frames whose descriptors carry rights the Human approved.
+	if d.Mode == "think" && mutates(names) {
+		return node.Program{}, errors.New("Think cannot bind workspace writes")
+	}
+	rights := Rights(names)
 	source := editorSource
 	caps := []string{"reply", "notify"}
 	if d.Mode == "think" {
 		source = thinkSource
-		caps = append(caps, "model")
-		ops = append(ops, "studio.help", "studio.capabilities", "studio.judge")
-		if slices.Contains(d.Node.Executables, "ls") && slices.Contains(d.Node.Executables, "cat") {
-			ops = append(ops, "studio.tree", "studio.conversion")
-		}
+		caps = append(caps, "model", "help", "capabilities", capabilities.NativeGo)
 	}
 	if d.Mode != "act" {
 		caps = append(caps, "create")
 	}
-	n := node.Node{Name: d.Mode, Revision: "1", Directory: ".", Intent: "entry", Image: d.Mode, Capabilities: append(append(caps, ops...), descriptorRights(d.Node.Executables)...), Bindings: []handles.Binding{{FD: 3, Path: ".", Rights: descriptorRights(d.Node.Executables)}}}
-	return node.Program{Revision: "studio-1", Root: d.Mode, Entry: d.Mode, Nodes: map[string]node.Node{d.Mode: n}, Images: map[string]node.Image{d.Mode: node.Pin(source)}, Intents: map[string]string{"entry": encode(d)}, Endpoints: map[string]node.Endpoint{"turn": {Host: true, Receivers: []string{d.Mode}}}, Limits: node.Limits{Frames: 1, Processes: 1, Messages: 1, Steps: 100000, Bytes: 64 << 20}}, nil
-}
-
-// descriptorRights maps Studio executables to the kernel's closed rights.
-func descriptorRights(executables []string) []string {
-	rights := []string{"list", "read"}
-	for _, name := range []string{"write", "edit", "mkdir"} {
-		if slices.Contains(executables, name) {
-			rights = append(rights, name)
-		}
+	n := node.Node{Name: d.Mode, Revision: "1", Directory: ".", Intent: "entry", Image: d.Mode, Capabilities: append(caps, rights...)}
+	if len(rights) > 0 {
+		n.Bindings = []handles.Binding{{FD: 3, Path: ".", Rights: rights}}
 	}
-	return rights
+	return node.Program{Revision: "studio-2", Root: d.Mode, Entry: d.Mode, Nodes: map[string]node.Node{d.Mode: n}, Images: map[string]node.Image{d.Mode: node.Pin(source)}, Intents: map[string]string{"entry": encode(d)}, Endpoints: map[string]node.Endpoint{"turn": {Host: true, Receivers: []string{d.Mode}}}, Limits: node.Limits{Frames: 1, Processes: 1, Messages: 1, Steps: 100000, Bytes: 64 << 20}}, nil
 }
 
 type status struct {
@@ -134,7 +127,7 @@ func (b *Bridge) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 			return errors.New("editor has no saved conversation")
 		}
 		parent := ""
-		durable := slices.ContainsFunc(init.Node.Executables, writes.IsWrite)
+		durable := mutates(init.Node.Executables)
 		if durable {
 			parent = filepath.Join(filepath.Dir(b.Base), "Editors")
 			if err := os.MkdirAll(parent, 0700); err != nil {
@@ -162,9 +155,10 @@ func (b *Bridge) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if rel, err := filepath.Rel(canonical, storage); err != nil || filepath.IsLocal(rel) {
+	if !boot.Outside(canonical, storage) {
 		return errors.New("Studio state must be outside the workspace")
 	}
+	b.workspace = canonical
 	header := filepath.Join(b.dir, "history.json")
 	if init.Resume {
 		data, err := os.ReadFile(header)
@@ -185,7 +179,17 @@ func (b *Bridge) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	human, _ := grants.New(b.def.Human)
+	if init.Resume {
+		// The saved approval must still match the Human column. A change
+		// needs a new conversation and fresh approval.
+		if _, err = reapprove(b.dir, p, b.def.Human); err != nil {
+			return err
+		}
+	}
+	human, err := tools.LegacyHuman(b.def.Human)
+	if err != nil {
+		return err
+	}
 	b.pending = reviews{}
 	b.delivered = []string{}
 	b.runtime = tools.Runtime{Node: b.def.Node, Human: human, Think: init.Mode == "think", Model: provider.Claude{Model: provider.NewClaudeModel(), Directory: filepath.Join(b.dir, "provider")}, Pending: b.pending}
@@ -314,10 +318,18 @@ func (b *Bridge) turn(ctx context.Context, r Request) error {
 	var e run.Event
 	from := 0
 	if b.machine.State.ID == "" {
-		p := b.machine.Program
-		ops := p.Nodes[p.Entry].Capabilities
-		workspace := b.def.Node.Directory
-		a := capabilities.Authority{Workspace: workspace, Allowed: ops, Human: capabilities.Approval{Workspace: workspace, Program: node.Digest(p), Grants: ops, EntryInput: input}}
+		// Studio writes the program and the Human's approval in the system
+		// command's formats to its host state directory, then starts the run
+		// from what the loader reads back.
+		a, err := approve(b.machine.Program, b.workspace, input, b.def.Human)
+		if err != nil {
+			return err
+		}
+		p, a, err := load(b.dir, b.machine.Program, a)
+		if err != nil {
+			return err
+		}
+		b.machine.Program = p
 		e.Start = &run.Start{ID: r.Session, Input: input, Authority: a}
 	} else {
 		from = len(b.machine.State.Frames[1].History)
@@ -385,16 +397,10 @@ func (b *Bridge) render(input string, history []process.Exchange, replay bool) e
 			ev.Delivered = &b.delivered
 		default:
 			var c tools.Call
-			var o library.Observation
 			if err := json.Unmarshal([]byte(q.Value), &c); err != nil {
 				return err
 			}
-			if ex.Outcome.Error != "" {
-				o.Exit = 1
-				o.Stderr = ex.Outcome.Error
-			} else if err := json.Unmarshal([]byte(ex.Outcome.Value), &o); err != nil {
-				return err
-			}
+			o := observation(q, ex.Outcome, b.def.Node.Directory)
 			ev = execEvent(c.Exec, o)
 			if ev.Proposal != nil {
 				b.pending[ev.Proposal.ID] = ev.Proposal

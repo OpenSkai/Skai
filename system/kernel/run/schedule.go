@@ -3,7 +3,6 @@ package run
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"path"
 	"skyra/system/kernel/capabilities"
@@ -146,15 +145,21 @@ func (r *Run) advance(p node.Program, interpreter Interpreter) (*Work, error) {
 	case "pwd":
 		return reply(f.Directory)
 	case "cd":
-		dir := path.Join(f.Directory, q.Value)
-		if path.IsAbs(q.Value) || !fs.ValidPath(dir) || !beneath(f.Descriptors, dir) {
+		// cd names its target as a path relative to the working directory.
+		dir := path.Join(f.Directory, q.Path)
+		if q.Path == "" || path.IsAbs(q.Path) || !fs.ValidPath(dir) || !beneath(f.Descriptors, dir) {
 			return deny("directory denied")
 		}
 		w.Execute = &Execute{Operation: "cd", Directory: f.Directory, Path: dir}
 		return w, nil
 	}
-	op, file := capabilities.Lookup(q.Op)
-	if !file && !slices.Contains(f.Grants, q.Op) {
+	// Notify, reply, help and model are granted by name. Every other operation
+	// is in the closed table and needs its declared capabilities and rights.
+	op, known := capabilities.Lookup(q.Op)
+	if !known && !slices.Contains(capabilities.Primitives, q.Op) {
+		return deny("operation denied: " + q.Op)
+	}
+	if !known && !slices.Contains(f.Grants, q.Op) {
 		return deny("operation denied: " + q.Op)
 	}
 	for _, c := range op.Capabilities {
@@ -168,10 +173,13 @@ func (r *Run) advance(p node.Program, interpreter Interpreter) (*Work, error) {
 	case q.Op == "reply":
 		w.Deliver = &Deliver{Reply: q.Value}
 	case q.Op == "help":
-		w.Execute = &Execute{Operation: q.Op}
+		w.Execute = &Execute{Operation: q.Op, Value: q.Value}
 	case q.Op == "model":
 		w.Execute = &Execute{Operation: q.Op, System: q.System, Value: q.Value, Conversation: r.Conversations[f.ID]}
-	case file:
+	case len(op.Rights) == 0:
+		// A composite tool that touches no workspace file.
+		w.Execute = &Execute{Operation: q.Op, Directory: f.Directory, Value: q.Value}
+	default:
 		name, err := table.Resolve(f.Descriptors, q.FD, q.Path, op.Rights...)
 		if err != nil {
 			return deny(err.Error())
@@ -179,14 +187,6 @@ func (r *Run) advance(p node.Program, interpreter Interpreter) (*Work, error) {
 		// The intent carries the resolved workspace path, so the journal
 		// records exactly which file the operation touches.
 		w.Execute = &Execute{Operation: q.Op, Directory: f.Directory, Path: name, FD: q.FD, Value: q.Value}
-	default:
-		// Transitional: a granted opaque host operation. It must still name a
-		// descriptor bound in this frame. Removed with Studio's studio.* ops.
-		b, ok := f.Descriptors[q.FD]
-		if !ok || table[b.Path].References <= 0 {
-			return deny(fmt.Sprintf("fd %d is not bound in this frame", q.FD))
-		}
-		w.Execute = &Execute{Operation: q.Op, Directory: f.Directory, Path: b.Path, FD: q.FD, Value: q.Value}
 	}
 	return w, nil
 }

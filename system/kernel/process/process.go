@@ -242,8 +242,10 @@ func (s *Session) builtin(t *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []st
 		err = unpack("endpoint", &q.Target)
 	case "join":
 		err = unpack()
-	case "exit", "cd":
+	case "exit":
 		err = unpack("value", &q.Value)
+	case "cd":
+		err = unpack("path", &q.Path)
 	case "notify":
 		return s.notify(t, b, args, kw)
 	}
@@ -394,7 +396,7 @@ func (s *Session) local(_ *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []sta.
 		}
 		return nil, errors.New("end")
 	case "cd":
-		o, e := s.request(Request{Op: "cd", Value: text(h.value())})
+		o, e := s.request(Request{Op: "cd", Path: text(h.value())})
 		if e != nil {
 			return nil, e
 		}

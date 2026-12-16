@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"skyra/system/host/boot"
 	"skyra/system/kernel/capabilities"
 	"skyra/system/kernel/handles"
 	"skyra/system/kernel/journal"
@@ -73,15 +74,26 @@ func execute(ctx context.Context, args []string, in io.Reader, out io.Writer) er
 		return err
 	}
 	defer log.Close()
-	rights := []string{"project." + op}
-	files := []string{"list", "read"}
-	if !query {
-		files = append(files, "edit", "mkdir", "write")
-	}
-	image := node.Pin(fmt.Sprintf("def main(input):\n    return exec(%q,3,input)\n", rights[0]))
-	n := node.Node{Revision: "1", Image: "plan", Directory: ".", Intent: "revision", Capabilities: append(slices.Clone(rights), files...), Bindings: []handles.Binding{{FD: 3, Path: ".", Rights: files}}}
-	p := node.Program{Revision: "plan-1", Root: "plan", Entry: "plan", Nodes: map[string]node.Node{"plan": n}, Intents: map[string]string{"revision": svc.Revision}, Images: map[string]node.Image{"plan": image}, Limits: node.Limits{Processes: 1, Frames: 1, Messages: 1, Steps: 1000, Bytes: maxBytes}}
+	// The operation declares the descriptor rights and capabilities it needs
+	// in the kernel's table. The button press approves exactly this action.
+	name := "plan." + op
+	need, _ := capabilities.Lookup(name)
+	image := node.Pin(fmt.Sprintf("def main(input):\n    return exec(%q,3,input)\n", name))
+	n := node.Node{Revision: "1", Image: "plan", Directory: ".", Intent: "revision", Capabilities: append(slices.Clone(need.Rights), need.Capabilities...), Bindings: []handles.Binding{{FD: 3, Path: ".", Rights: need.Rights}}}
+	p := node.Program{Revision: "plan-2", Root: "plan", Entry: "plan", Nodes: map[string]node.Node{"plan": n}, Intents: map[string]string{"revision": svc.Revision}, Images: map[string]node.Image{"plan": image}, Limits: node.Limits{Processes: 1, Frames: 1, Messages: 1, Steps: 1000, Bytes: maxBytes}}
 	a := capabilities.Authority{Workspace: dir, Allowed: n.Capabilities, Human: capabilities.Approval{Workspace: dir, EntryInput: input, Grants: n.Capabilities, Program: node.Digest(p)}}
+	// Write the program and approval to host state and start from what the
+	// system loader reads back.
+	approved := filepath.Join(path, id)
+	if err = boot.WriteApproved(approved, p, a); err != nil {
+		return err
+	}
+	if query {
+		defer os.RemoveAll(approved)
+	}
+	if p, a, err = boot.Approved(approved); err != nil {
+		return err
+	}
 	s := shell.Shell{Program: p, Journal: log, Runtime: svc}
 	if err = s.Drive(ctx, &run.Event{Start: &run.Start{ID: id, Authority: a, Input: input}}); err != nil {
 		return fmt.Errorf("Plan journal %s: %w", file, err)

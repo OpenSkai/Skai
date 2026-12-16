@@ -72,9 +72,10 @@ type Event struct {
 	Cancel   bool
 }
 
-// Format 2 records file operations as a descriptor, a relative path and the
-// resolved workspace path. Replay rejects format 1 records as mismatches.
-const Format = 2
+// Format 3 records every file operation, including cd and Studio's
+// composite tools, as a descriptor, a relative path and the resolved
+// workspace path. Replay rejects earlier records as mismatches.
+const Format = 3
 
 type Record struct {
 	Format      int

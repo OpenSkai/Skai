@@ -10,7 +10,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -24,7 +23,6 @@ import (
 	tools "skyra/system/runtime/executables/studio"
 	plan "skyra/typesys-prototype/experiment/80-plan-from-spec"
 	writes "skyra/typesys-prototype/experiment/85-first-writes"
-	grants "skyra/typesys-prototype/experiment/capabilities"
 	library "skyra/typesys-prototype/experiment/node"
 )
 
@@ -35,16 +33,30 @@ var treeAct string
 var treeThink string
 
 type treeSlot struct {
-	Node     library.Node
-	FD       int
-	Children []string
+	Node      library.Node
+	FD        int
+	Children  []string
+	Workspace string
 }
 type treeRuntime struct {
 	model     provider.Claude
 	roots     map[int]*writes.Shell
+	dirs      map[int]string
 	receipts  io.Writer
-	human     grants.Human
+	human     []string
 	workspace string
+}
+
+// beneath rewrites a workspace path the kernel resolved as relative to the
+// directory bound to a node's descriptor.
+func beneath(dir, name string) string {
+	if dir == "." || dir == "" {
+		return name
+	}
+	if name == dir {
+		return "."
+	}
+	return strings.TrimPrefix(name, dir+"/")
 }
 
 func (t *treeRuntime) Exec(ctx context.Context, x run.Execute) (run.Observation, error) {
@@ -59,7 +71,7 @@ func (t *treeRuntime) Exec(ctx context.Context, x run.Execute) (run.Observation,
 		if err != nil {
 			return out, err
 		}
-		if err = t.human.Check(tree.Executables); err != nil {
+		if err = within(t.human, tree.Executables); err != nil {
 			return out, err
 		}
 		data, err := tree.YAML()
@@ -81,17 +93,30 @@ func (t *treeRuntime) Exec(ctx context.Context, x run.Execute) (run.Observation,
 		}
 		out.Outcome.Value = f.Name()
 		return out, nil
+	case "cd":
+		return out, tools.IsDir(t.workspace, x.Path)
+	case "pwd":
+		return out, nil
 	}
 	var c tools.Call
 	if err := json.Unmarshal([]byte(x.Value), &c); err != nil {
 		return out, err
 	}
 	workspace := t.roots[x.FD]
-	if workspace == nil || len(c.Exec.Argv) == 0 || x.Operation != "studio."+c.Exec.Argv[0] {
+	if workspace == nil {
 		return out, errors.New("unbound tree request")
 	}
-	obs := workspace.Exec(c.Exec)
-	if obs.Exit == 0 && writes.IsWrite(c.Exec.Argv[0]) {
+	local := x
+	local.Path = beneath(t.dirs[x.FD], x.Path)
+	exec, composite, err := tools.Bind(c.Exec, local, filepath.Join(t.workspace, t.dirs[x.FD]))
+	if err != nil || composite {
+		return out, errors.New("unbound tree request")
+	}
+	obs := workspace.Exec(exec)
+	if obs.Origin == "" {
+		obs.Origin = c.Exec.Directory
+	}
+	if obs.Exit == 0 && mutates(c.Exec.Argv[:1]) {
 		fmt.Fprintf(t.receipts, "Changed in %q\n%s", x.Path, obs.Stdout)
 	}
 	out.Outcome.Value = encode(obs)
@@ -120,16 +145,20 @@ func (t *treeRuntime) add(p *node.Program, tree plan.Tree, parent *os.Root, pare
 		return err
 	}
 	t.roots[fd] = w
-	rights := []string{"studio.cd"}
-	for _, name := range n.Executables {
-		rights = append(rights, "studio."+name)
-	}
-	caps := append(slices.Clone(rights), "model", "notify")
+	t.dirs[fd] = filepath.ToSlash(dir)
+	rights := Rights(n.Executables)
+	caps := append([]string{"model", "notify"}, rights...)
 	if n.Image == "think" {
 		caps = append(caps, "create")
 	}
-	p.Nodes[id] = node.Node{Name: n.Goal, Parent: parentID, Revision: "1", Image: n.Image, Intent: id, Directory: dir, Capabilities: append(caps, descriptorRights(n.Executables)...), Bindings: []handles.Binding{{FD: fd, Path: dir, Rights: descriptorRights(n.Executables)}}}
-	slot := treeSlot{Node: n, FD: fd}
+	// Each node's descriptor is the workspace directory attenuated to the
+	// node's own directory and the rights its commands need.
+	nn := node.Node{Name: n.Goal, Parent: parentID, Revision: "1", Image: n.Image, Intent: id, Directory: filepath.ToSlash(dir), Capabilities: caps}
+	if len(rights) > 0 {
+		nn.Bindings = []handles.Binding{{FD: fd, Path: filepath.ToSlash(dir), Rights: rights}}
+	}
+	p.Nodes[id] = nn
+	slot := treeSlot{Node: n, FD: fd, Workspace: t.workspace}
 	for _, child := range tree.Children {
 		childID := fmt.Sprintf("node-%d", 3+len(t.roots))
 		slot.Children = append(slot.Children, childID)
@@ -147,8 +176,14 @@ func (t *treeRuntime) Deliver(_ context.Context, d run.Deliver) error {
 	return err
 }
 
-func RunTree(ctx context.Context, raw []byte, workspace string, h grants.Human, planning bool, receipts io.Writer) (string, error) {
-	workspace, err := filepath.Abs(workspace)
+// RunTree runs a reviewed YAML tree, or the planner that proposes one. human
+// is the Human column: the commands the person enabled.
+func RunTree(ctx context.Context, raw []byte, workspace string, human []string, planning bool, receipts io.Writer) (string, error) {
+	human, err := Commands(human)
+	if err != nil {
+		return "", err
+	}
+	workspace, err = filepath.Abs(workspace)
 	if err != nil {
 		return "", err
 	}
@@ -156,7 +191,7 @@ func RunTree(ctx context.Context, raw []byte, workspace string, h grants.Human, 
 	if err != nil {
 		return "", err
 	}
-	t := &treeRuntime{workspace: workspace, roots: map[int]*writes.Shell{}, receipts: receipts, human: h}
+	t := &treeRuntime{workspace: workspace, roots: map[int]*writes.Shell{}, dirs: map[int]string{}, receipts: receipts, human: human}
 	defer func() {
 		for _, w := range t.roots {
 			w.Close()
@@ -170,15 +205,15 @@ func RunTree(ctx context.Context, raw []byte, workspace string, h grants.Human, 
 			return "", errors.New("empty spec.md")
 		}
 		input = string(raw)
-		p.Intents[p.Entry] = strings.TrimSuffix(plan.Prompt(), strings.Join(grants.Readers().Names(), " ")) + strings.Join(h.Names(), " ")
+		p.Intents[p.Entry] = strings.TrimSuffix(plan.Prompt(), strings.Join(readers, " ")) + strings.Join(human, " ")
 		p.Images["planner"] = node.Pin("def main(spec):\n    return exec('planner.save', 3, exec('model', value=spec, system=intent))\n")
-		p.Nodes[p.Entry] = node.Node{Revision: "1", Image: "planner", Intent: p.Entry, Directory: ".", Capabilities: []string{"model", "planner.save", "write"}, Bindings: []handles.Binding{{FD: 3, Path: ".", Rights: []string{"write"}}}}
+		p.Nodes[p.Entry] = node.Node{Revision: "1", Image: "planner", Intent: p.Entry, Directory: ".", Capabilities: []string{"model", "write"}, Bindings: []handles.Binding{{FD: 3, Path: ".", Rights: []string{"write"}}}}
 	} else {
 		tree, err := plan.Load(raw)
 		if err != nil {
 			return "", err
 		}
-		if err = h.Check(tree.Executables); err != nil {
+		if err = within(human, tree.Executables); err != nil {
 			return "", err
 		}
 		root, err := os.OpenRoot(workspace)
@@ -189,7 +224,7 @@ func RunTree(ctx context.Context, raw []byte, workspace string, h grants.Human, 
 		if err = t.add(&p, tree, root, ".", ""); err != nil {
 			return "", err
 		}
-		machine.Interpreter = Definition{Mode: "tree", Human: h.Names()}
+		machine.Interpreter = Definition{Mode: "tree", Human: human}
 	}
 	base, err := os.UserConfigDir()
 	if err != nil {
@@ -214,14 +249,19 @@ func RunTree(ctx context.Context, raw []byte, workspace string, h grants.Human, 
 	}
 	defer os.RemoveAll(dir)
 	t.model = provider.Claude{Model: provider.NewClaudeModel(), Directory: dir}
-	allowed := append([]string{"model", "notify", "create", "studio.cd", "write"}, descriptorRights(h.Names())...)
-	for _, name := range h.Names() {
-		allowed = append(allowed, "studio."+name)
-	}
+	// The Plan button approves writing one new plan file. A tree run is
+	// approved by the Human column.
+	var extra []string
 	if planning {
-		allowed = append(allowed, "planner.save")
+		extra = append(extra, capabilities.Write)
 	}
-	a := capabilities.Authority{Workspace: workspace, Allowed: allowed, Human: capabilities.Approval{Workspace: workspace, Program: node.Digest(p), Grants: allowed, EntryInput: input}}
+	a, err := approve(p, workspace, input, human, extra...)
+	if err != nil {
+		return "", err
+	}
+	if p, a, err = load(filepath.Join(base, id), p, a); err != nil {
+		return "", err
+	}
 	s := shell.Shell{Program: p, Machine: machine, Runtime: t, Host: t, Journal: log}
 	if err = s.Drive(ctx, &run.Event{Start: &run.Start{ID: id, Input: input, Authority: a}}); err != nil {
 		return "", err

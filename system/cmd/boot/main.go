@@ -11,7 +11,6 @@ import (
 
 	"skyra/system/host/studio"
 	plan "skyra/typesys-prototype/experiment/80-plan-from-spec"
-	"skyra/typesys-prototype/experiment/capabilities"
 )
 
 // inspect decodes the exact source Studio is previewing without opening a workspace.
@@ -35,12 +34,16 @@ func main() {
 		}
 		return
 	}
-	human := capabilities.Readers()
+	// The Human column arrives as --allow=ls,cat,... Explicitly empty
+	// means none. Without it a tree gets only the read-only commands.
+	human := studio.Readers()
 	args := os.Args
 	if len(args) > 1 && strings.HasPrefix(args[1], "--allow=") {
-		var err error
-		human, err = capabilities.ParseAllow(args[1])
-		if err != nil {
+		human = nil
+		if names := strings.TrimPrefix(args[1], "--allow="); names != "" {
+			human = strings.Split(names, ",")
+		}
+		if _, err := studio.Commands(human); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(2)
 		}

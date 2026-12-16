@@ -22,7 +22,7 @@ type ProjectService struct{ Directory, Operation, Revision string }
 
 func (s ProjectService) Exec(ctx context.Context, x run.Execute) (run.Observation, error) {
 	var o run.Observation
-	if x.Operation != "project."+s.Operation || x.Path != "." || x.FD != 3 {
+	if x.Operation != "plan."+s.Operation || x.Path != "." || x.FD != 3 {
 		return o, errors.New("project operation mismatch")
 	}
 	root, err := os.OpenRoot(s.Directory)

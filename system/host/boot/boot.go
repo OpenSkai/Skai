@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"skyra/system/image/act"
@@ -62,6 +63,108 @@ func Load(manifest []byte) (node.Program, error) {
 		p.Images[n.Image] = im
 	}
 	return p, nil
+}
+
+// ReadAuthority reads a trusted approval file. The file must lie outside
+// the workspace it approves.
+func ReadAuthority(file string) (capabilities.Authority, error) {
+	var a capabilities.Authority
+	file, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		return a, err
+	}
+	if file, err = filepath.Abs(file); err != nil {
+		return a, err
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return a, err
+	}
+	if err = json.Unmarshal(data, &a); err != nil {
+		return a, err
+	}
+	if !Outside(a.Workspace, file) {
+		return a, errors.New("host files must be outside workspace")
+	}
+	return a, nil
+}
+
+// ReadProgram loads a reviewed manifest.
+func ReadProgram(file string) (node.Program, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return node.Program{}, err
+	}
+	p, err := Load(data)
+	if err == nil && p.Revision == "" {
+		err = errors.New("missing program revision")
+	}
+	return p, err
+}
+
+// Outside reports whether path is not the workspace or beneath it.
+func Outside(workspace, path string) bool {
+	rel, err := filepath.Rel(workspace, path)
+	return workspace != "" && err == nil && !filepath.IsLocal(rel)
+}
+
+// Approved is the one way a host turns its files into a program and an
+// authority. A host that generates a program, such as Studio, writes both
+// files with WriteApproved and reads them back through here, exactly as the
+// system command reads files a Human reviewed.
+func Approved(dir string) (node.Program, capabilities.Authority, error) {
+	p, err := ReadProgram(filepath.Join(dir, "program.json"))
+	if err != nil {
+		return p, capabilities.Authority{}, err
+	}
+	a, err := ReadAuthority(filepath.Join(dir, "approval.json"))
+	if err != nil {
+		return p, a, err
+	}
+	if a.Human.Program != node.Digest(p) {
+		return p, a, errors.New("approval does not cover this program")
+	}
+	return p, a, nil
+}
+
+// WriteApproved stores a program and its approval in a private host
+// directory outside the workspace. An existing approval is never replaced:
+// a different one requires a new directory, so a change needs fresh approval.
+func WriteApproved(dir string, p node.Program, a capabilities.Authority) error {
+	if !filepath.IsAbs(dir) || !Outside(a.Workspace, dir) {
+		return errors.New("approval directory must be outside the workspace")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	for _, f := range []struct {
+		name string
+		v    any
+	}{{"program.json", p}, {"approval.json", a}} {
+		data, err := json.MarshalIndent(f.v, "", "  ")
+		if err != nil {
+			return err
+		}
+		path := filepath.Join(dir, f.name)
+		if old, err := os.ReadFile(path); err == nil {
+			if string(old) != string(data) {
+				return fmt.Errorf("%s differs from the approved %s; start a new run for fresh approval", f.name, f.name)
+			}
+			continue
+		}
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		_, err = file.Write(data)
+		if err == nil {
+			err = file.Sync()
+		}
+		if err = errors.Join(err, file.Close()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func Open(p node.Program, c Config) (*Worker, error) {

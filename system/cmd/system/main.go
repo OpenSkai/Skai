@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"skyra/system/host/boot"
 	"skyra/system/host/provider"
-	"skyra/system/kernel/capabilities"
 	"skyra/system/kernel/node"
 	"skyra/system/kernel/run"
 	"skyra/system/kernel/shell"
@@ -44,16 +43,9 @@ func serve(ctx context.Context) error {
 	flag.Parse()
 	var p node.Program
 	if *manifest != "" {
-		data, err := os.ReadFile(*manifest)
-		if err != nil {
+		var err error
+		if p, err = boot.ReadProgram(*manifest); err != nil {
 			return err
-		}
-		p, err = boot.Load(data)
-		if err != nil {
-			return err
-		}
-		if p.Revision == "" {
-			return errors.New("missing program revision")
 		}
 		if *inspect {
 			fmt.Println(node.Digest(p))
@@ -63,30 +55,8 @@ func serve(ctx context.Context) error {
 	if *auth == "" || *log == "" {
 		return errors.New("expected -authority and -journal")
 	}
-	file, err := filepath.EvalSymlinks(*auth)
+	a, err := boot.ReadAuthority(*auth)
 	if err != nil {
-		return err
-	}
-	file, err = filepath.Abs(file)
-	if err != nil {
-		return err
-	}
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return err
-	}
-	var a capabilities.Authority
-	if err = json.Unmarshal(data, &a); err != nil {
-		return err
-	}
-	outside := func(path string) error {
-		rel, err := filepath.Rel(a.Workspace, path)
-		if err != nil || filepath.IsLocal(rel) {
-			return errors.New("host files must be outside workspace")
-		}
-		return nil
-	}
-	if err = outside(file); err != nil {
 		return err
 	}
 	out := output{json.NewEncoder(os.Stdout)}
@@ -96,8 +66,8 @@ func serve(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err = outside(dir); err != nil {
-			return err
+		if !boot.Outside(a.Workspace, dir) {
+			return errors.New("host files must be outside workspace")
 		}
 		c.Provider = provider.Claude{Directory: dir, Model: provider.NewClaudeModel()}
 	}

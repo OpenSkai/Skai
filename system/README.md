@@ -94,6 +94,20 @@ for name in tools.ls(3).stdout.lines():
         done(tools.head(3, name).stdout)
 ```
 
+### Studio and composite tools
+
+Studio is a projection of this model. It writes a program and an approval in
+the same formats as `-manifest` and `-authority` to its host state directory
+and loads them through [boot.Approved](host/boot/boot.go). The approval's
+grants come from the Human column, mapped onto the rights vocabulary, never
+from the operations the program needs. An approval file is never replaced, so
+a changed Human column needs a new conversation. Think binds the workspace
+read-only. Each Studio command becomes an ordinary request on `(fd, path)`, and
+`cd` names its target as a path. Composite tools such as `conversion.verify`
+and `plan.decide` declare descriptor rights and non-file capabilities such as
+`native_go` in the [operation table](kernel/capabilities/policy.go). They name
+the root of their descriptor. Journal format 3.
+
 ## Kernel
 
 The [functional core](../ideas/kernel-image-runtime.md#functional-core-and-imperative-shell)

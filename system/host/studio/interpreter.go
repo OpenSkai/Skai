@@ -44,6 +44,8 @@ type Turn struct {
 
 type evaluator struct {
 	fd             int
+	root           string // absolute directory bound to fd
+	workspace      string // absolute directory the program's paths are relative to
 	frame          *act.Frame
 	session        act.Session
 	user, cursor   int
@@ -77,7 +79,7 @@ func encode(v any) string {
 }
 
 func (d Definition) Resume(source, _ string, f process.Frame, _ int) (result process.End, err error) {
-	e := &evaluator{history: f.History, fd: 3}
+	e := &evaluator{history: f.History, fd: 3, root: d.Node.Directory, workspace: d.Node.Directory}
 	defer func() {
 		if v := recover(); v != nil {
 			if _, ok := v.(yield); !ok {
@@ -89,7 +91,7 @@ func (d Definition) Resume(source, _ string, f process.Frame, _ int) (result pro
 			err = errors.New("Studio transcript mismatch")
 		}
 	}()
-	human, err := capabilities.New(d.Human)
+	human, err := tools.LegacyHuman(d.Human)
 	if err != nil {
 		return result, err
 	}
@@ -102,6 +104,8 @@ func (d Definition) Resume(source, _ string, f process.Frame, _ int) (result pro
 		}
 		n = slot.Node
 		e.fd = slot.FD
+		e.root = n.Directory
+		e.workspace = slot.Workspace
 		for _, child := range slot.Children {
 			answer := e.request(process.Request{Op: "call", Target: child})
 			if answer.Error != "" {
@@ -126,7 +130,7 @@ func (d Definition) Resume(source, _ string, f process.Frame, _ int) (result pro
 			e.frame.Author = "think"
 		}
 		usage := readonly.Usage
-		if slices.ContainsFunc(n.Executables, writes.IsWrite) {
+		if mutates(n.Executables) {
 			usage += " " + writes.Usage
 		}
 		env["usage"] = starlark.String(usage)
@@ -251,11 +255,131 @@ func (e *evaluator) observe(x node.Exec) node.Observation {
 			}
 		}
 	}
-	out := e.request(process.Request{Op: "studio." + x.Argv[0], FD: e.fd, Value: encode(call)})
-	var obs node.Observation
+	q, local := e.project(x)
+	if local != nil {
+		return *local
+	}
+	q.Value = encode(call)
+	return observation(q, e.request(q), e.workspace)
+}
+
+// project maps a held-path command onto a kernel request at the projection
+// boundary. Paths are resolved from the exec's directory and operand
+// origins to a path relative to the frame's descriptor. The kernel checks
+// that path and the descriptor's rights and records the resolved result.
+// A path that leaves the descriptor is passed through so the kernel denies it.
+func (e *evaluator) project(x node.Exec) (process.Request, *node.Observation) {
+	fail := func(msg string) (process.Request, *node.Observation) {
+		return process.Request{}, &node.Observation{Exit: 1, Stderr: msg}
+	}
+	if len(x.Argv) == 0 {
+		return fail("empty command")
+	}
+	a := x.Argv
+	q := process.Request{Op: a[0], FD: e.fd}
+	switch name := a[0]; name {
+	case "help", "capabilities", "judge":
+		q.FD = 0
+		return q, nil
+	case "tree":
+		q.Op = "project.tree"
+		return q, nil
+	case "conversion":
+		if len(a) < 2 {
+			return fail("wrong arguments for conversion, see tools.conversion.help()")
+		}
+		q.Op = "conversion." + a[1]
+		return q, nil
+	case "pwd":
+		if len(a) != 1 {
+			return fail("wrong arguments for pwd")
+		}
+		q.FD = 0
+		return q, nil
+	case "cd":
+		if x.FlagCount != 0 || len(a) > 2 {
+			return fail("cd expects at most one path")
+		}
+		// The kernel joins cd's path with its working directory, which
+		// mirrors this frame's.
+		target := e.root
+		if len(a) == 2 && a[1] == "" {
+			return fail("empty path")
+		}
+		if len(a) == 2 {
+			target = e.operand(x, 1)
+		}
+		rel, err := filepath.Rel(x.Directory, target)
+		if err != nil {
+			return fail("path outside node")
+		}
+		q.FD = 0
+		q.Path = filepath.ToSlash(rel)
+		return q, nil
+	}
+	if _, ok := commands[a[0]]; !ok {
+		return fail("unknown or ungranted operation")
+	}
+	// Mirror the dialect's operand positions. A malformed call still names
+	// the working directory, and the runtime reports the argument error.
+	index := -1
+	switch args := len(a) - 1 - x.FlagCount; {
+	case (a[0] == "ls" || a[0] == "du") && args == 0:
+	case a[0] == "grep" && args == 2:
+		index = x.FlagCount + 2
+	case mutates(a[:1]):
+		if len(a) > 1 {
+			index = 1
+		}
+	case args == 1:
+		index = x.FlagCount + 1
+	}
+	target := x.Directory
+	if index > 0 && a[index] == "" {
+		return fail("empty path")
+	}
+	if index > 0 {
+		target = e.operand(x, index)
+	}
+	rel, err := filepath.Rel(e.root, target)
+	if err != nil {
+		return fail("path outside node")
+	}
+	if rel = filepath.ToSlash(rel); rel == "." {
+		rel = ""
+	}
+	q.Path = rel
+	return q, nil
+}
+
+// operand is the absolute path a command operand names, using the same
+// directory and origin rules as the dialect.
+func (e *evaluator) operand(x node.Exec, i int) string {
+	p := x.Argv[i]
+	if filepath.IsAbs(p) {
+		return filepath.Clean(p)
+	}
+	dir := x.Directory
+	if i < len(x.Origins) && x.Origins[i] != "" {
+		dir = x.Origins[i]
+	}
+	return filepath.Join(dir, p)
+}
+
+// observation turns a kernel outcome back into the dialect's observation.
+// cd and pwd answer with a workspace-relative directory, which the
+// projection presents as an absolute path.
+func observation(q process.Request, out process.Outcome, workspace string) node.Observation {
 	if out.Error != "" {
 		return node.Observation{Exit: 1, Stderr: out.Error}
 	}
+	switch q.Op {
+	case "cd":
+		return node.Observation{Stdout: filepath.Join(workspace, out.Value)}
+	case "pwd":
+		return node.Observation{Stdout: filepath.Join(workspace, out.Value) + "\n"}
+	}
+	var obs node.Observation
 	if err := json.Unmarshal([]byte(out.Value), &obs); err != nil {
 		return node.Observation{Exit: 1, Stderr: err.Error()}
 	}

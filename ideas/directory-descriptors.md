@@ -87,11 +87,33 @@ path pairs from the journal. Editor recipes, held path origins, pending
 drafts and inspector references keep their path presentation, mapped to and
 from descriptors at the projection boundary.
 
-## Open
+## Decided
 
-1. The exact rights vocabulary, and which rights each composite tool
-   declares.
-2. Whether Studio asks for a directory per node or one workspace directory
-   attenuated per node.
-3. How the projection represents a pending approval change while a run is
-   live.
+These were open questions. Decided 2026-12-15 while implementing.
+
+1. **Vocabulary.** The rights are `read`, `list`, `write`, `edit` and `mkdir`,
+   nothing else. Studio's per-command toggles map onto them: `cat`, `head`,
+   `tail`, `grep`, `wc` and `file` need `read`; `ls`, `stat` and `du` need
+   `list`; `pwd` needs none. Composite tools declare rights on the descriptor
+   whose root they name, plus non-file capabilities, in the kernel's
+   [operation table](../system/kernel/capabilities/policy.go). Project queries
+   need `read` and `list`. Generation adds `model`. Verification and builds add
+   `native_go`. Plan mutations need all five rights, and decide and apply add
+   `native_go`. Why: a closed table can be checked by the core and shown in an
+   approval. The composites write evidence under `.skyra` and `build` as their
+   own output, which the frame can't direct. [Composite tools as
+   programs](composite-tools-as-programs.md) replaces those writes with
+   descriptor writes.
+2. **One workspace directory, attenuated per node.** Studio binds fd 3 to the
+   workspace root. A tree node binds its own directory beneath its parent's,
+   with the rights its commands need. Why: one root keeps every journal path
+   relative to the same workspace. A descriptor per node would be the same
+   binding written twice. Attenuation already expresses the narrower scope.
+3. **A live run keeps its approval.** A Human toggle while a run is live
+   changes only what the projection displays, and the next run's approval.
+   The worker never rewrites `approval.json`, and
+   [WriteApproved](../system/host/boot/boot.go) refuses to replace one, so
+   the change takes effect only in a new run that the Human starts. Resuming a
+   conversation whose Human column changed fails with a request for a new
+   conversation. Why: changing authority mid-run would make replay depend on
+   when a toggle arrived. A new run makes the fresh approval explicit.

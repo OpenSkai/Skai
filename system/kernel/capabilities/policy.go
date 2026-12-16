@@ -53,7 +53,58 @@ var operations = map[string]Operation{
 	// Mutations.
 	"write": {Rights: []string{Write}}, "edit": {Rights: []string{Edit}},
 	"mkdir": {Rights: []string{Mkdir}}, "apply": {Rights: []string{Edit}},
+
+	// Studio's composite Think tools. Each names the workspace descriptor.
+	// Evidence they record under .skyra and build/runtimes is the tool's
+	// own output, not a workspace write the frame can direct.
+	"project.tree":                 scan,
+	"conversion.status":            scan,
+	"conversion.inspect":           scan,
+	"conversion.missing_intents":   scan,
+	"conversion.candidates":        scan,
+	"conversion.verifications":     scan,
+	"conversion.blocked":           scan,
+	"conversion.pending":           scan,
+	"conversion.samples":           scan,
+	"conversion.propose":           scan,
+	"conversion.callers":           scan,
+	"conversion.dependencies":      scan,
+	"conversion.tests":             scan,
+	"conversion.history":           scan,
+	"conversion.reconstruct":       generate,
+	"conversion.challenge":         generate,
+	"conversion.draft_reconstruct": generate,
+	"conversion.draft_challenge":   generate,
+	"conversion.verify":            native,
+	"conversion.build":             native,
+	"conversion.draft_verify":      native,
+	"judge":                        {Capabilities: []string{"model"}},
+	// Plan writes a proposed tree as a new file in the workspace root.
+	"planner.save": {Rights: []string{Write}},
+
+	// Plan actions a Human button authorizes, one per run.
+	"plan.scan": scan, "plan.show": scan, "plan.source": scan, "plan.candidates": scan,
+	"plan.import":      manifest,
+	"plan.save":        manifest,
+	"plan.intent":      manifest,
+	"plan.decide":      {Rights: []string{Read, List, Write, Edit, Mkdir}, Capabilities: []string{NativeGo}},
+	"plan.reverify":    native,
+	"plan.reconstruct": native,
+	"plan.verify":      native,
+	"plan.build":       native,
+	"plan.apply":       {Rights: []string{Read, List, Edit}, Capabilities: []string{NativeGo}},
 }
+
+var (
+	scan     = Operation{Rights: []string{Read, List}}
+	generate = Operation{Rights: []string{Read, List}, Capabilities: []string{"model"}}
+	native   = Operation{Rights: []string{Read, List}, Capabilities: []string{NativeGo}}
+	manifest = Operation{Rights: []string{Read, List, Write, Edit, Mkdir}}
+)
+
+// Primitives are granted by name and touch no descriptor. capabilities
+// lists the approval's grants as metadata and dispatches nothing.
+var Primitives = []string{"notify", "reply", "help", "model", "capabilities"}
 
 func Lookup(name string) (Operation, bool) {
 	op, ok := operations[name]
@@ -61,12 +112,13 @@ func Lookup(name string) (Operation, bool) {
 }
 
 // Operations lists every descriptor operation whose requirements are met by
-// grants, in name order.
+// grants, in name order. Composite tools, whose names are namespaced or
+// which name no descriptor, are dispatched by their host and not listed.
 func Operations(grants []string) []string {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(operations)) {
 		op := operations[name]
-		if !slices.ContainsFunc(op.Rights, func(r string) bool { return !slices.Contains(grants, r) }) &&
+		if len(op.Rights) > 0 && !strings.Contains(name, ".") && !slices.ContainsFunc(op.Rights, func(r string) bool { return !slices.Contains(grants, r) }) &&
 			!slices.ContainsFunc(op.Capabilities, func(c string) bool { return !slices.Contains(grants, c) }) {
 			names = append(names, name)
 		}

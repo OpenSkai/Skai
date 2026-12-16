@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -49,29 +51,37 @@ type Runtime struct {
 
 func (r *Runtime) Exec(ctx context.Context, x run.Execute) (run.Observation, error) {
 	var o run.Observation
-	if x.Operation == "model" {
+	switch x.Operation {
+	case "model":
 		turn, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
 		return r.Model.Exec(turn, x)
+	case "cd":
+		// The kernel checked the directory against the frame's descriptors.
+		// Only existence and kind remain.
+		return o, IsDir(r.Node.Directory, x.Path)
+	case "pwd":
+		return o, nil
 	}
 	var c Call
 	if err := json.Unmarshal([]byte(x.Value), &c); err != nil {
 		return o, err
 	}
-	a := c.Exec.Argv
-	if x.Path != "." || x.FD != 3 || len(a) == 0 || x.Operation != "studio."+a[0] || c.Native != r.Native {
-		return o, errors.New("mismatched Studio operation")
+	if c.Native != r.Native {
+		return o, errors.New("mismatched Native Go setting")
+	}
+	exec, composite, err := Bind(c.Exec, x, r.Node.Directory)
+	if err != nil {
+		return o, err
 	}
 	var result node.Observation
-	if r.Think {
-		switch a[0] {
-		case "help", "judge", "conversion", "tree", capabilities.Command:
-			result = r.project(ctx, c)
-		default:
-			result = r.Workspace.ExecHeld(c.Exec)
-		}
-	} else {
-		result = r.Workspace.Exec(c.Exec)
+	switch {
+	case composite:
+		result = r.project(ctx, Call{Exec: exec, Native: c.Native, Receipts: c.Receipts})
+	case r.Think:
+		result = r.Workspace.ExecHeld(exec)
+	default:
+		result = r.Workspace.Exec(exec)
 	}
 	if result.Origin == "" {
 		result.Origin = c.Exec.Directory
@@ -83,6 +93,84 @@ func (r *Runtime) Exec(ctx context.Context, x run.Execute) (run.Observation, err
 	o.Outcome.Value = string(data)
 	return o, err
 }
+
+// Bind checks that a projected command matches its kernel operation and
+// rewrites it to act on exactly the path the kernel resolved, relative to
+// root, the directory the program's workspace paths are relative to. A
+// composite tool must name its descriptor's root. Its operand list is data
+// for the tool.
+func Bind(e node.Exec, x run.Execute, root string) (node.Exec, bool, error) {
+	a := e.Argv
+	mismatch := errors.New("mismatched Studio operation")
+	if len(a) == 0 {
+		return e, false, mismatch
+	}
+	composite := ""
+	switch a[0] {
+	case "help", "capabilities", "judge":
+		composite = a[0]
+	case "tree":
+		composite = "project.tree"
+	case "conversion":
+		if len(a) > 1 {
+			composite = "conversion." + a[1]
+		}
+	}
+	if composite != "" {
+		if x.Operation != composite || (x.Path != "" && x.Path != ".") {
+			return e, false, mismatch
+		}
+		return e, true, nil
+	}
+	if x.Operation != a[0] || x.Path == "" {
+		return e, false, mismatch
+	}
+	e.Argv = slices.Clone(a)
+	e.Origins = nil
+	index := -1
+	switch args := len(a) - 1 - e.FlagCount; {
+	case (a[0] == "ls" || a[0] == "du") && args == 0:
+	case a[0] == "grep" && args == 2:
+		index = e.FlagCount + 2
+	case a[0] == "write" || a[0] == "edit" || a[0] == "mkdir":
+		if len(a) > 1 {
+			index = 1
+		}
+	case args == 1:
+		index = e.FlagCount + 1
+	}
+	if index < 0 {
+		e.Directory = filepath.Join(root, filepath.FromSlash(x.Path))
+		return e, false, nil
+	}
+	e.Directory = root
+	e.Argv[index] = filepath.FromSlash(x.Path)
+	return e, false, nil
+}
+
+// IsDir reports whether a workspace path names a directory without
+// following a link out of the workspace.
+func IsDir(workspace, rel string) error {
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	info, err := root.Stat(filepath.FromSlash(rel))
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("not a directory")
+	}
+	return nil
+}
+
+// LegacyHuman projects a Human column into the prototype's grant value.
+// Only prototype help and conversion services read it, for their own
+// listings and argument checks. Authority comes from the kernel approval.
+// Removed with the prototype dependency.
+func LegacyHuman(names []string) (capabilities.Human, error) { return capabilities.New(names) }
 
 // The selected service owns its argument validation. Route directly to
 // the implementation instead of falling through historical image wrappers.
