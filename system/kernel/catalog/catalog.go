@@ -53,9 +53,9 @@ func Definition(name string) Executable {
 		d.Change = AdvancesConversation
 		d.Kind = "model"
 		d.Recovery = Repeat
-	case "write", "mkdir", "edit", "apply":
+	case "write", "mkdir", "edit":
 		d.Recovery = Witness
-	case "read", "cat", "stat", "du", "ls", "head", "tail", "file", "grep", "wc", "tree", "help":
+	case "read", "cat", "stat", "du", "ls", "head", "tail", "file", "grep", "wc", "help":
 		d.Recovery = Repeat
 	default:
 		if !Composite(name) {
@@ -69,8 +69,6 @@ func Definition(name string) Executable {
 // whole-file and unique-match edits. Other request dialects use a probe.
 func Replacement(name, value, before string) (string, bool) {
 	switch name {
-	case "apply":
-		return value, true
 	case "edit":
 		var edit struct{ Old, New string }
 		if json.Unmarshal([]byte(value), &edit) == nil && edit.Old != "" && strings.Index(before, edit.Old) >= 0 && strings.Index(before, edit.Old) == strings.LastIndex(before, edit.Old) {

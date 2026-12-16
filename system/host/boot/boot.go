@@ -23,7 +23,6 @@ type Config struct {
 	Authority      capabilities.Authority
 	Provider       executables.Provider
 	Host           shell.Endpoint
-	Reviews        executables.Reviews
 }
 type Worker struct {
 	*shell.Shell
@@ -229,7 +228,7 @@ func Open(p node.Program, c Config) (*Worker, error) {
 		root.Close()
 		return nil, err
 	}
-	rt := &executables.Runtime{Root: root, MaxBytes: p.Limits.Bytes, Model: c.Provider, Reviews: c.Reviews}
+	rt := &executables.Runtime{Root: root, MaxBytes: p.Limits.Bytes, Model: c.Provider}
 	w := &Worker{Shell: &shell.Shell{Program: p, Machine: run.Machine{Cache: run.NewCache()}, Runtime: rt, Journal: log, Host: c.Host}, root: root, log: log, path: c.Log, authority: c.Authority}
 	if err = w.Recover(); err != nil {
 		w.Close()

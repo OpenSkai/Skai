@@ -10,7 +10,6 @@ import (
 )
 
 type Project struct {
-	Commits         map[string]Commit         `json:"commits,omitempty"`
 	Revision        string                    `json:"revision,omitempty"`
 	Version         int                       `json:"version"`
 	ID              string                    `json:"id"`

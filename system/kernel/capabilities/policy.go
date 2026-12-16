@@ -55,12 +55,12 @@ var operations = map[string]Operation{
 	"read": {Rights: []string{Read}}, "cat": {Rights: []string{Read}},
 	"head": {Rights: []string{Read}}, "tail": {Rights: []string{Read}},
 	"grep": {Rights: []string{Read}}, "wc": {Rights: []string{Read}},
-	"file": {Rights: []string{Read}}, "tree": {Rights: []string{Read}},
-	"ls": {Rights: []string{List}}, "stat": {Rights: []string{List}},
+	"file": {Rights: []string{Read}},
+	"ls":   {Rights: []string{List}}, "stat": {Rights: []string{List}},
 	"du": {Rights: []string{List}},
 	// Mutations.
 	"write": {Rights: []string{Write}}, "edit": {Rights: []string{Edit}},
-	"mkdir": {Rights: []string{Mkdir}}, "apply": {Rights: []string{Edit}},
+	"mkdir": {Rights: []string{Mkdir}},
 
 	// Plan actions a Human button authorizes, one per run. The reconstruction
 	// loop runs as built-in programs whose steps the kernel journals.

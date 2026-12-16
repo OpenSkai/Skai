@@ -16,23 +16,16 @@ import (
 
 	"golang.org/x/sys/unix"
 	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/node"
 	"skyra/system/kernel/run"
-	"skyra/system/runtime/conversion"
 )
 
 type Provider interface {
 	Exec(context.Context, run.Execute) (run.Observation, error)
 }
 
-// Reviews looks up a trusted decision and recomputes the current staged inputs.
-type Reviews interface {
-	Lookup(context.Context, string) (conversion.Review, conversion.Candidate, error)
-}
 type Runtime struct {
 	Root     *os.File
 	Model    Provider
-	Reviews  Reviews
 	MaxBytes int
 }
 type Edit struct{ Old, New string }
@@ -48,7 +41,6 @@ var catalog = []Spec{
 	{"du", "Logical bytes of a regular file", false, nil}, {"pwd", "Current directory", false, nil}, {"cd", "Enter a directory beneath a descriptor held with read or list", false, nil},
 	{"read", "Read a regular file", false, nil}, {"cat", "Read a regular file", false, nil}, {"ls", "List a directory", false, nil},
 	{"mkdir", "Create a directory", true, nil}, {"write", "Create a new file", true, nil}, {"edit", "Replace one unique match using JSON Old and New", true, nil},
-	{"tree", "Read the project manifest", false, nil}, {"apply", "Install an approved verified candidate", true, nil},
 	{"model", "Submit a conversation delta", false, nil}, {"help", "List operation specifications", false, nil},
 	{"open", "Derive a descriptor beneath fd with a subset of its rights", false, nil},
 }
@@ -122,10 +114,7 @@ func (w *Runtime) Exec(ctx context.Context, x run.Execute) (run.Observation, err
 		}
 		sort.Strings(entries)
 		o.Outcome.Value = strings.Join(entries, "\n")
-	case "tree", "read", "cat", "edit", "apply", "head", "tail", "grep", "wc", "file":
-		if x.Operation == "tree" && x.Path != ".skyra/project.json" {
-			return o, errors.New("invalid manifest descriptor")
-		}
+	case "read", "cat", "edit", "head", "tail", "grep", "wc", "file":
 		data, mode, e := read(fd, name, w.MaxBytes)
 		if e != nil {
 			return o, e
@@ -141,21 +130,6 @@ func (w *Runtime) Exec(ctx context.Context, x run.Execute) (run.Observation, err
 				return o, errors.New("edited file too large")
 			}
 			err = replace(fd, name, updated, mode)
-		case "apply":
-			if w.Reviews == nil {
-				return o, errors.New("missing review service")
-			}
-			review, current, e := w.Reviews.Lookup(ctx, x.Path)
-			if e != nil {
-				return o, e
-			}
-			current.Path = x.Path
-			current.Original = node.Hash(data)
-			current.Candidate = node.Hash(x.Value)
-			if e = review.Check(current); e != nil {
-				return o, e
-			}
-			err = replace(fd, name, x.Value, mode)
 		default:
 			o.FullFile = x.Operation == "read" || x.Operation == "cat"
 			o.Outcome.Value, err = project(x.Operation, data, x.Value)

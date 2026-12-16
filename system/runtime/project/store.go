@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -74,33 +73,6 @@ func decode(data []byte) (Project, error) {
 	if err := p.Validate(); err != nil {
 		return p, err
 	}
-	// Runtime 101 saved the accepted tree and proposal together but omitted
-	// per-node revisions. Recover them before Scan refreshes the working tree.
-	for id, c := range p.Commits {
-		if c.Proposal.Batch == "" || c.Applied != nil || c.Decision.Status != "accepted" {
-			continue
-		}
-		c.Applied = map[string]string{}
-		for _, change := range c.Proposal.Changes {
-			n := p.Nodes[change.Node]
-			code := p.Implementations[n.Implementation]
-			if change.Source == nil || change.Source.Intent != p.Intents[n.Intent] || code.Digest != change.ProposedID {
-				continue
-			}
-			var children []string
-			for child, slot := range p.Nodes {
-				if slot.Parent == change.Node {
-					children = append(children, child)
-				}
-			}
-			slices.Sort(children)
-			code.Digest = change.PreviousID
-			if nodeRevision(change.Node, n, children, code) == change.Revision {
-				c.Applied[change.Node] = n.Revision
-			}
-		}
-		p.Commits[id] = c
-	}
 	return p, nil
 }
 
@@ -156,7 +128,7 @@ func Save(r *os.Root, s Snapshot) (Snapshot, error) {
 	if err := r.Mkdir(".skyra", 0755); err != nil && !os.IsExist(err) {
 		return s, err
 	}
-	return withLock(r, func() (Snapshot, error) { return saveLocked(r, s, nil) })
+	return withLock(r, func() (Snapshot, error) { return saveLocked(r, s) })
 }
 func withLock(r *os.Root, run func() (Snapshot, error)) (s Snapshot, err error) {
 	// Serialize the compare-and-rename across Studio helper processes.
@@ -171,8 +143,7 @@ func withLock(r *os.Root, run func() (Snapshot, error)) (s Snapshot, err error) 
 	defer syscall.Flock(int(dir.Fd()), syscall.LOCK_UN)
 	return run()
 }
-func saveLocked(r *os.Root, s Snapshot, commit *Commit) (Snapshot, error) {
-	s.Project.Commits = nil
+func saveLocked(r *os.Root, s Snapshot) (Snapshot, error) {
 	b, err := load(r)
 	if err != nil {
 		return s, err
@@ -192,7 +163,6 @@ func saveLocked(r *os.Root, s Snapshot, commit *Commit) (Snapshot, error) {
 		if s.Project.ID != prior.ID {
 			return s, errors.New("different project identity")
 		}
-		s.Project.Commits = prior.Commits
 		for id, goal := range prior.Intents {
 			if s.Project.Intents[id] != goal {
 				return s, errors.New("cannot remove an immutable intent")
@@ -200,12 +170,6 @@ func saveLocked(r *os.Root, s Snapshot, commit *Commit) (Snapshot, error) {
 		}
 	}
 	s.Project.revise()
-	if commit != nil {
-		if s.Project.Commits == nil {
-			s.Project.Commits = map[string]Commit{}
-		}
-		s.Project.Commits[commit.Proposal.ID] = *commit
-	}
 	data, err := json.MarshalIndent(s.Project, "", "  ")
 	if err != nil {
 		return s, err

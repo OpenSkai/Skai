@@ -98,41 +98,6 @@ func record(ctx context.Context, root *os.Root, op string, q Request, p Report) 
 // not silently turn into a claim that a project has no prior checks.
 func ReadEvidence(root *os.Root, tree string) (map[string][]Evidence, error) {
 	byNode := map[string][]Evidence{}
-	commits, err := project.AcceptedImplementations(root, tree)
-	if err != nil {
-		return nil, err
-	}
-	for _, commit := range commits {
-		p := commit.Proposal
-		if commit.Recheck != nil {
-			p = *commit.Recheck
-		}
-		for _, change := range p.Changes {
-			review := change.Source
-			revision := commit.Applied[change.Node]
-			if revision == "" || review == nil || !review.Ready() || digest([]byte(change.Goal)) != change.ProposedID {
-				continue
-			}
-			count := review.Compared
-			if count == 0 && commit.AcceptedAt.IsZero() {
-				// 101 stored counts in the signed-off review text. Never infer
-				// coverage from a standalone verification of a similar candidate.
-				var total int
-				if _, err := fmt.Sscanf(review.Details, "%d of %d inputs compared · 0 differences", &count, &total); err != nil || count != total {
-					continue
-				}
-			}
-			if count <= 0 {
-				continue
-			}
-			// The batch gate issues matched only for complete, varied comparisons.
-			varied := true
-			samples := &Samples{ChallengeSHA: review.ChallengeSHA, Total: count, Compared: count, Varied: &varied, Generator: "Combined implementation verification"}
-			samples.Mismatches = review.Differences
-			ev := Evidence{Action: "apply", Outcome: "applied", CommitID: commit.Proposal.ID, Time: commit.AcceptedAt, Tree: tree, TreeRevision: commit.Decision.After, Node: change.Node, Branch: p.Branch, Head: p.Head, PreviousRevision: change.Revision, Revision: revision, Candidate: change.ProposedID, Verified: p.Batch, Samples: samples}
-			byNode[change.Node] = append(byNode[change.Node], ev)
-		}
-	}
 	dir, err := root.OpenRoot(evidenceDir)
 	if os.IsNotExist(err) {
 		sortEvidence(byNode)

@@ -64,19 +64,15 @@ func (w *Runtime) Prepare(ctx context.Context, x run.Execute) (run.Expectation, 
 		if x.Operation == "mkdir" {
 			e.After = run.Directory
 		}
-	case "edit", "apply":
+	case "edit":
 		if before == run.Absent || before == run.Directory {
 			return e, errors.New("expected regular file")
 		}
-		after := x.Value
-		if x.Operation == "edit" {
-			var edit Edit
-			if json.Unmarshal([]byte(x.Value), &edit) != nil || edit.Old == "" || strings.Index(data, edit.Old) < 0 || strings.Index(data, edit.Old) != strings.LastIndex(data, edit.Old) {
-				return e, errors.New("expected one nonempty match")
-			}
-			after = strings.Replace(data, edit.Old, edit.New, 1)
+		var edit Edit
+		if json.Unmarshal([]byte(x.Value), &edit) != nil || edit.Old == "" || strings.Index(data, edit.Old) < 0 || strings.Index(data, edit.Old) != strings.LastIndex(data, edit.Old) {
+			return e, errors.New("expected one nonempty match")
 		}
-		e.After = node.Hash(after)
+		e.After = node.Hash(strings.Replace(data, edit.Old, edit.New, 1))
 	default:
 		return e, errors.New("no file witness")
 	}
