@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 236 22" fill="none" stroke="#252525" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round">
+<!-- Letterforms from studio/Pencils/letters.js -->
+  <path transform="translate(2 0)" d="M0 1H11M6 1L5 15"/>
+  <path transform="translate(16 0)" d="M8 7C2 2 -2 15 3 15Q6 15 8 7Q7 14 9 15"/>
+  <path transform="translate(28 0)" d="M1 0V15M8 6L1 11L8 15"/>
+  <path transform="translate(40 0)" d="M2 6L2 15M2 2V2.4"/>
+  <path transform="translate(46 0)" d="M1 6L1 15C2 6 9 1 9 15"/>
+  <path transform="translate(58 0)" d="M8 7C1 2 -3 18 4 14Q8 12 8 6Q10 26 0 19"/>
+  <path transform="translate(76 0)" d="M5 6C0 5 -2 15 4 15C10 16 11 6 5 6"/>
+  <path transform="translate(88 0)" d="M2 19Q1 -3 7 1M0 7H6"/>
+  <path transform="translate(98 0)" d="M2 19Q1 -3 7 1M0 7H6"/>
+  <path transform="translate(114 0)" d="M3 1H10M8 1V11Q7 18 0 13"/>
+  <path transform="translate(128 0)" d="M8 7C2 2 -2 15 3 15Q6 15 8 7Q7 14 9 15"/>
+  <path transform="translate(140 0)" d="M1 6L1 15C2 6 9 1 9 15"/>
+  <path transform="translate(152 0)" d="M1 6C-1 19 7 17 8 6L9 15"/>
+  <path transform="translate(164 0)" d="M8 7C2 2 -2 15 3 15Q6 15 8 7Q7 14 9 15"/>
+  <path transform="translate(176 0)" d="M1 6V15Q2 5 7 6"/>
+  <path transform="translate(188 0)" d="M0 6L5 15M9 6Q4 22 0 20"/>
+  <path transform="translate(206 0)" d="M1 5L6 1V15M1 15H9"/>
+  <path transform="translate(218 0)" d="M9 1H2L1 8C11 3 12 19 0 14"/>
+  <path transform="translate(230 0)" d="M2 14V15"/>
+</svg>

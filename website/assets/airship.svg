@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 340" fill="none" stroke="#292723" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+  <defs>
+    <filter id="graphite" x="-6%" y="-10%" width="112%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency=".046 .082" numOctaves="3" seed="12" result="grain"/>
+      <feDisplacementMap in="SourceGraphic" in2="grain" scale="6.5" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <pattern id="shade" width="47" height="72" patternUnits="userSpaceOnUse" patternTransform="skewX(-32)">
+      <path d="M1 0l1 72M6 71Q3 35 7 3M12 14l-1 47M17 72L16 0M22 3l-3 53M27 24l-1 48M32 65L30 2M38 0l-3 72M42 58l2-53" opacity=".65" stroke-width="1.6"/>
+      <path d="M3 32l1 35M14 43L13 4M25 0l-2 44M29 70l1-41M40 38l1 34M46 21l-1 38" opacity=".34"/>
+    </pattern>
+    <path id="bag" d="M42 151C43 88 120 39 241 27C387 11 561 42 736 147Q660 209 514 248C382 283 190 287 93 224Q42 192 42 151Z"/>
+    <clipPath id="inside"><use href="#bag"/></clipPath>
+  </defs>
+  <g transform="translate(800 0) scale(-1 1)" filter="url(#graphite)">
+    <!-- Fin outlines and the light strokes extending beyond the joins. -->
+    <path d="M532 107L641 23Q675 16 722 15L703 148L724 271L646 268L552 195" fill="url(#shade)" stroke-width="3"/>
+    <path d="M591 67L646 17M633 27L729 12M716 18L708 91M683 18L666 114M671 198L689 274M702 189L728 278M636 265L732 271M642 270L596 230"/>
+    <path d="M225 249L277 304L300 260M366 265L353 305L448 240M390 251L361 304"/>
+    <use href="#bag" fill="#fffefa" stroke-width="3.2"/>
+    <g clip-path="url(#inside)">
+      <path d="M26 139C90 263 464 269 753 142V293H24Z" fill="url(#shade)"/>
+      <path d="M33 152C81 301 534 280 742 147L739 219L152 318Z" fill="url(#shade)" transform="translate(3 2)"/>
+      <path d="M29 164Q53 34 307 36Q518 34 745 154L744 7L31 1Z" fill="url(#shade)" opacity=".64"/>
+      <path d="M45 135Q60 203 144 215L137 252L36 215Z" fill="url(#shade)"/>
+      <path d="M113 207Q254 262 493 219M78 197Q174 259 338 254M199 248Q391 282 578 213M402 241L533 218" opacity=".32" stroke-width="4"/>
+    </g>
+    <!-- Loose construction arcs, ribs and fabric seams. -->
+    <path d="M39 162C31 82 151 20 299 25M69 91Q121 34 246 24M212 28Q363 3 523 55M441 33Q578 56 696 124M636 96L751 153M746 142Q647 216 505 253M595 222Q462 271 323 273M386 273C231 289 73 249 46 175" opacity=".75"/>
+    <path d="M40 156C104 7 514 21 731 149M48 141C131 47 490 52 737 148M42 144C107 294 528 261 734 149M65 184Q125 248 333 255Q558 253 719 158" opacity=".64"/>
+    <path d="M164 39Q45 143 148 251M139 62Q56 151 154 246M545 58Q631 139 551 238M560 73Q631 145 547 244M42 150Q66 116 126 110M42 154Q76 193 117 187M550 112Q650 118 734 148M550 191Q640 184 726 156" opacity=".7"/>
+    <path d="M42 141L21 152L42 158M558 157L650 137L768 143L668 164Z" fill="#fffefa"/>
+    <path d="M555 157L775 142L667 166Z" fill="url(#shade)"/>
+    <path d="M259 270L271 304Q287 319 349 313L379 273Z" fill="#fffefa" stroke-width="3"/>
+    <path d="M267 298L361 297L349 314L290 314Z" fill="url(#shade)"/>
+    <path d="M277 281l8 1v9h-7zM294 282h8v9l-8-1zM311 282h9v8h-9zM330 282h8v8h-9zM347 282h10l-4 9h-7z" fill="#46433d"/>
+    <path d="M364 298L391 297M387 298Q370 252 385 292Q401 338 387 298" stroke-width="3"/>
+    <path d="M742 88l36-2M751 96l42-3M736 209l50-2M747 216l19-1M404 299l29-1" opacity=".55"/>
+  </g>
+</svg>
