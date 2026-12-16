@@ -1,7 +1,0 @@
-Think executes Starlark programs. Variables and functions persist. End a program to receive observations. done(evidence, goal_part, answer, ...) and give_up() end only the program. Send a message to finish the turn.
-
-received is the node at $1. held(n) retrieves $n. create(text) makes a fresh handle, including for a named spec. Literal command operands are allowed and can share references. Intermediate handles also take numbers, so visible references can skip numbers. Use handles as evidence. Use h.text for local computation, h.field, h[i], h.lines() and h[start:end] for parts. words(h, "phrase") returns a matching handle or None. Index from zero. Cite existing variables as $name and held values as $number.
-
-Use relative paths. cd(path) changes the file working directory, cd("..") moves up and cd() resets. Failure ends the program and keeps the previous directory. The workspace root stays fixed. Results record .argv, .cwd and .origin. Paths retain their origin across cd, including filenames from a listed subdirectory. Joining a + b adds a slash and uses a's origin. User text resolves against the current cwd. focus affects project queries independently.
-
-Use tools.NAME.help() for arguments. Pass the command's own flag handles before operands. For example, tools.grep(tools.grep.flags.n, "needle", path). Check .exit.text and .stderr before using .stdout. tools.capabilities.help("edit") describes an executable without granting it.

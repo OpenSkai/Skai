@@ -28,13 +28,38 @@ type Config struct {
 type Worker struct {
 	*shell.Shell
 	log       *journal.File
+	path      string
 	root      *os.File
 	authority capabilities.Authority
 }
 
 func (w *Worker) Close() error {
 	w.Shell.Machine.Cache.Close()
-	return errors.Join(w.log.Close(), w.root.Close())
+	return errors.Join(w.Release(), w.root.Close())
+}
+
+// Release unlocks the journal between drives, so a supervisor can start a
+// replacement worker that replays it. Hold relocks it for one drive.
+func (w *Worker) Release() error {
+	if w.log == nil {
+		return nil
+	}
+	err := w.log.Close()
+	w.log, w.Shell.Journal = nil, nil
+	return err
+}
+
+func (w *Worker) Hold(fn func() error) error {
+	if w.log != nil {
+		return fn()
+	}
+	log, err := journal.Open(w.path)
+	if err != nil {
+		return err
+	}
+	w.log, w.Shell.Journal = log, log
+	defer w.Release()
+	return fn()
 }
 
 // Load resolves the system fields of a living tree. Old nodes without an
@@ -205,7 +230,7 @@ func Open(p node.Program, c Config) (*Worker, error) {
 		return nil, err
 	}
 	rt := &executables.Runtime{Root: root, MaxBytes: p.Limits.Bytes, Model: c.Provider, Reviews: c.Reviews}
-	w := &Worker{Shell: &shell.Shell{Program: p, Machine: run.Machine{Cache: run.NewCache()}, Runtime: rt, Journal: log, Host: c.Host}, root: root, log: log, authority: c.Authority}
+	w := &Worker{Shell: &shell.Shell{Program: p, Machine: run.Machine{Cache: run.NewCache()}, Runtime: rt, Journal: log, Host: c.Host}, root: root, log: log, path: c.Log, authority: c.Authority}
 	if err = w.Recover(); err != nil {
 		w.Close()
 		return nil, err

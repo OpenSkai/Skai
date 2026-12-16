@@ -3,27 +3,26 @@
 Decision · 2026-12-15 · Builds on [concurrent branches](concurrent-branches.md)
 
 The kernel schedules the model calls, checks and evidence writes behind
-[Studio tools](../system/runtime/executables/studio/runtime.go). Each
-step has its own durable intent and outcome.
+[Plan actions](../system/runtime/executables/plan/plan.go). Each step has
+its own durable intent and outcome.
 
 ## Status
 
 The [built-in runner](../system/kernel/run/pipeline.go) handles single-node
-reconstruction, challenge, verification, build and apply, including the draft
-variants. Each invocation gets a frame. The existing writer, challenger and
-judge remain separately requested operations. Independent package and
+challenge, reconstruction, verification, build and apply. Each invocation
+gets a frame. The writer and challenger are model steps inside the built-in
+program; since the [fresh start](studio-on-the-kernel.md) there is no nested
+interpreter, draft variant or Think-side judge. Independent package and
 behavior checks fork into child frames and join in declaration order.
 
 [Recorded steps](../system/runtime/steps/steps.go) let a worker rebuild a
 private staging directory and reuse committed outcomes. Changed inputs fail
 the continuation. A final runtime build and binary publication share one
-step, so an interrupted publication requires human review. Batch proposal
-decisions and reverification still run as outer operations.
+step, so an interrupted publication requires human review.
 
-The standalone system module no longer stages the prototype. The
-[fingerprint test](../system/runtime/reconstruction/native/studio_test.go)
-checks independence. The prototype vectors and 5,470-input baseline remain
-in the test suite alongside [recovery and cap tests](../system/kernel/run/composite_test.go).
+The prototype companion module and the prototype vectors were cut. The
+5,470-input baseline remains in the reconstruction tests alongside the
+[recovery and cap tests](../system/kernel/run/composite_test.go).
 
 ## Why
 
@@ -76,16 +75,15 @@ only in its declared output region.
 | `publish_challenge` | `.skyra/challenges/` |
 | `publish_runtime` | `build/runtimes/` |
 
-Studio ties review publication to the existing `cat` and `ls` grants. Think
-retains read-only workspace access. Applying a source edit also requires
-the caller's edit descriptor for that path.
+Each Plan button grants exactly the rights and capabilities its operation
+declares. Think holds no built-in operations. Applying a source edit also
+requires the caller's edit descriptor for that path.
 
 ## Tests
 
-- A crash after the challenger's outcome commits resumes at the judge
+- A crash after the challenger's outcome commits resumes at the next step
   without repeating the writer or the challenger.
 - Five concurrent reconstructions stay within the `model` cap.
 - An evidence write overlapping another live write region is refused at
   provisioning.
-- The golden vectors for every evidence check pass unchanged.
 - The journal shows each step's intent and outcome.

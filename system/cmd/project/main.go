@@ -22,7 +22,7 @@ import (
 	"skyra/system/kernel/node"
 	"skyra/system/kernel/run"
 	"skyra/system/kernel/shell"
-	"skyra/system/runtime/executables/studio"
+	"skyra/system/runtime/executables/plan"
 )
 
 func execute(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
@@ -34,7 +34,7 @@ func execute(ctx context.Context, args []string, in io.Reader, out io.Writer) er
 	}
 	op := args[0]
 	query := slices.Contains([]string{"scan", "show", "source", "candidates"}, op)
-	if !query && !slices.Contains(strings.Fields("import save intent decide reverify reconstruct verify build apply"), op) {
+	if !query && !slices.Contains(strings.Fields("import save intent challenge reconstruct verify build apply"), op) {
 		return errors.New("unsupported project operation")
 	}
 	dir, err := filepath.Abs(args[1])
@@ -46,7 +46,7 @@ func execute(ctx context.Context, args []string, in io.Reader, out io.Writer) er
 		return err
 	}
 	model := provider.Claude{Model: provider.NewClaudeModel()}
-	svc := studio.ProjectService{Directory: dir, Operation: op, Ask: func(system, input string) (string, error) { return model.Isolated(ctx, system, input) }}
+	svc := plan.Service{Directory: dir, Operation: op, Ask: func(system, input string) (string, error) { return model.Isolated(ctx, system, input) }}
 	if len(args) == 3 {
 		svc.Revision = args[2]
 	}

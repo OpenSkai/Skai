@@ -3,6 +3,7 @@ package reconstruction
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -17,10 +18,7 @@ import (
 	"strings"
 	"time"
 
-	writes "skyra/system/runtime/executables/studio/writes"
 	project "skyra/system/runtime/project"
-
-	"skyra/system/image/studio/act"
 )
 
 // Include sibling fixture directories as well as package-local testdata.
@@ -41,10 +39,6 @@ func fixture(path string) bool {
 // Stage source and build inputs in a private module, with only the selected
 // declaration replaced. Recompute this fingerprint for every approval.
 func stage(r *os.Root, t target, q Request, dir string) (string, string, error) {
-	return stageModule(r, t, q, dir, nil)
-}
-
-func stageModule(r *os.Root, t target, q Request, dir string, edits map[string]*fileEdit) (string, string, error) {
 	base := filepath.Dir(t.path)
 	for {
 		if _, err := r.Stat(filepath.Join(base, "go.mod")); err == nil {
@@ -96,14 +90,7 @@ func stageModule(r *os.Root, t target, q Request, dir string, edits map[string]*
 		if err != nil {
 			return err
 		}
-		if edit := edits[filepath.Join(base, path)]; edit != nil {
-			if !bytes.Equal(data, edit.before) {
-				return errors.New("source changed during batch verification")
-			}
-			edit.rel = path
-			data = edit.after
-			found = true
-		} else if path == rel {
+		if path == rel {
 			if !bytes.Equal(data, t.data) {
 				return errors.New("source changed during reconstruction")
 			}
@@ -122,9 +109,6 @@ func stageModule(r *os.Root, t target, q Request, dir string, edits map[string]*
 	}
 	if !found {
 		return "", "", errors.New("target is outside the staged module")
-	}
-	if err = stageCompanion(r, base, dir, enc); err != nil {
-		return "", "", err
 	}
 	return rel, fmt.Sprintf("%x", h.Sum(nil)), nil
 }
@@ -177,7 +161,6 @@ const differential = `package %s
 import "testing"
 import "encoding/json"
 import "fmt"
-import skyraSHA "crypto/sha256"
 
 func TestSkyraReconstruction(t *testing.T) {
  original := %s
@@ -206,8 +189,7 @@ func TestSkyraReconstruction(t *testing.T) {
  var first any
  varied:=false
  mismatches:=0
- var examples,changes []map[string]any
- capture:=%t
+ var examples []map[string]any
  for i,s:=range cases{
   want,got:=original(s),%s(s)
   if i==0{first=want}else if first!=want{varied=true}
@@ -232,10 +214,6 @@ func TestSkyraReconstruction(t *testing.T) {
   }
   if want!=got{
    mismatches++
-   if capture{
-    row["key"]=fmt.Sprintf("%%x",skyraSHA.Sum256([]byte(fmt.Sprintf("%%#v|%%#v|%%#v",s,want,got))))
-    changes=append(changes,row)
-   }
    if len(examples)<3 {examples=append(examples,row)}
   }
  }
@@ -245,19 +223,13 @@ func TestSkyraReconstruction(t *testing.T) {
  }
  if mismatches>0{
   data,_:=json.Marshal(map[string]any{"mismatches":mismatches,"original_varied":varied,"compared":len(cases),"examples":examples})
-  if capture {
-   full,_:=json.Marshal(changes)
-   t.Logf("SKYRA_CHANGES %%s",full)
-   t.Logf("SKYRA_MISMATCH %%s",data)
-   return
-  }
   t.Fatalf("SKYRA_MISMATCH %%s",data)
  }
  t.Logf("matched %%d inputs, original varied=%%t",len(cases),varied)
 }
 `
 
-func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string, packages map[string][]Check) {
+func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string) {
 	ctx = context.WithValue(ctx, verifyKey{}, hash)
 	pkg := "./" + filepath.Dir(rel)
 	check := func(name string, args ...string) bool {
@@ -281,21 +253,6 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string, pa
 			out = strings.Join(lines, "\n")
 			if err == nil && len(p.Samples.ChallengeResults) == 0 {
 				err = errors.New("missing challenge comparisons")
-			}
-		}
-		if name == "Behavior" && t.compatibility && err == nil && strings.Contains(out, "--- PASS: TestSkyraReconstruction") {
-			lines := strings.Split(out, "\n")
-			for i, line := range lines {
-				if _, raw, ok := strings.Cut(line, "SKYRA_CHANGES "); ok {
-					if json.Unmarshal([]byte(raw), &p.differences) == nil {
-						lines[i] = "Captured compatibility differences"
-					}
-				}
-			}
-			out = strings.Join(lines, "\n")
-			if len(p.differences) > 0 {
-				p.complete = true
-				err = errors.New("behavior changed")
 			}
 		}
 		if name == "Behavior" && err != nil {
@@ -327,16 +284,8 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string, pa
 		p.Checks = append(p.Checks, Check{"Compile", false, "Selected file unavailable for this build. " + files})
 		return
 	}
-	// The package tests see the same staged source for every leaf in a batch.
-	if prior := packages[pkg]; prior != nil {
-		p.Checks = append(p.Checks, prior...)
-	} else {
-		if check("Compile", "test", "-c", "-o", filepath.Join(dir, "package.test"), pkg) {
-			check("Package tests", "test", "-count=1", "-timeout=45s", pkg)
-		}
-		if packages != nil {
-			packages[pkg] = p.Checks
-		}
+	if check("Compile", "test", "-c", "-o", filepath.Join(dir, "package.test"), pkg) {
+		check("Package tests", "test", "-count=1", "-timeout=45s", pkg)
 	}
 	if len(p.Checks) != 2 {
 		return
@@ -348,11 +297,6 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string, pa
 	// Keep the original private to the comparison test. Act never sees it.
 	original := "func" + string(t.data[t.params:t.end])
 	extra := probes(original, t.Intent)
-	for _, v := range t.priorInputs {
-		if !slices.Contains(extra, v) && !slices.Contains(t.challenge.Inputs, v) {
-			extra = append(extra, v)
-		}
-	}
 	p.Samples.addProbes(extra)
 	if t.challenge.Hash != "" {
 		p.Samples.ChallengeSHA = t.challenge.Hash
@@ -367,7 +311,7 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string, pa
 	for _, c := range t.challenge.Cases {
 		expectations = append(expectations, c.Expected)
 	}
-	test := fmt.Sprintf(differential, t.pkg, original, edges, extra, len(p.Samples.Probes), expectations, t.compatibility, t.name)
+	test := fmt.Sprintf(differential, t.pkg, original, edges, extra, len(p.Samples.Probes), expectations, t.name)
 	for _, pkg := range t.originalImports {
 		test = strings.Replace(test, "import \"testing\"", fmt.Sprintf("import \"testing\"\nimport %q", pkg), 1)
 	}
@@ -407,7 +351,11 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string, pa
 
 func build(ctx context.Context, r *os.Root, dir, rel, hash string, p *Report) error {
 	ctx = context.WithValue(ctx, verifyKey{}, hash)
-	work, target, prefix := studioBuildTarget(dir)
+	// Runtime builds target the system module's Studio worker.
+	work, target, prefix := dir, "./cmd/studio", "system-"
+	if mod, err := os.ReadFile(filepath.Join(dir, "go.mod")); err != nil || !bytes.HasPrefix(mod, []byte("module skyra/system\n")) {
+		return errors.New("runtime builds require the skyra/system module")
+	}
 	list, err := runGo(ctx, work, "list", "-deps", "-f", "{{range .GoFiles}}{{$.Dir}}/{{.}}{{println}}{{end}}", target)
 	if err != nil {
 		return fmt.Errorf("cannot resolve Skyra runtime: %s %w", list, err)
@@ -515,7 +463,7 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 	}
 	if op == "verify" {
 		p.Samples = SamplePlan()
-		p.verify(ctx, t, dir, rel, hash, nil)
+		p.verify(ctx, t, dir, rel, hash)
 		return p, record(ctx, r, op, q, p)
 	}
 	if q.Verified == "" {
@@ -543,11 +491,6 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 		err = build(ctx, r, dir, rel, hash, &p)
 	case "apply":
 		// The human approves this source edit separately from the runtime build.
-		shell, e := writes.OpenAt(nil, act.Entry{Directory: r.Name(), Executables: []string{"edit"}})
-		if e != nil {
-			return p, e
-		}
-		defer shell.Close()
 		before := string(t.data)
 		after := string(t.data[:t.start]) + q.Candidate + string(t.data[t.end:])
 		saved, e := json.Marshal(p)
@@ -555,11 +498,7 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 			return p, e
 		}
 		_, err = steps.Do(ctx, "apply", "", t.path, steps.Edit{Before: before, After: after, Report: string(saved)}, func() (string, error) {
-			result := shell.Exec(act.Exec{Directory: r.Name(), Argv: []string{"edit", t.path, before, after}})
-			if result.Exit != 0 {
-				return "", errors.New(result.Stderr)
-			}
-			return string(saved), nil
+			return string(saved), replace(r, t.path, before, after)
 		})
 	default:
 		err = errors.New("unknown reconstruction operation")
@@ -570,4 +509,37 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 		}
 	}
 	return p, err
+}
+
+// replace swaps a file's whole content when it still holds before. It stays
+// beneath the root, and readers see the old or the new file, never a part.
+func replace(r *os.Root, path, before, after string) error {
+	info, err := r.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("expected a regular file")
+	}
+	current, err := r.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if string(current) != before {
+		return errors.New("source changed since verification")
+	}
+	tmp := filepath.Join(filepath.Dir(path), ".skyra-"+rand.Text())
+	file, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	defer r.Remove(tmp)
+	_, err = file.WriteString(after)
+	if err == nil {
+		err = file.Sync()
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	return r.Rename(tmp, path)
 }

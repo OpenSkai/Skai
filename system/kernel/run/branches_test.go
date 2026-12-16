@@ -228,15 +228,20 @@ func TestRecoveryFreesSlotForSibling(t *testing.T) {
     start("a2","")
     return join()`)
 	p.Caps = &node.Caps{Exec: 1}
+	// plan.save is an exec-kind write whose outcome no witness can prove.
 	p.Images["child"] = node.Pin(`def main(v):
-    return exec("planner.save",3,v)`)
+    return exec("plan.save",3,v)`)
+	rights := []string{"read", "list", "write", "edit", "mkdir"}
 	for _, name := range []string{"a1", "a2"} {
-		p.Nodes[name] = node.Node{Parent: "a", Image: "child", Directory: ".", Revision: "1", Capabilities: []string{"write"}, Bindings: []handles.Binding{{FD: 3, Path: name, Rights: []string{"write"}}}}
+		p.Nodes[name] = node.Node{Parent: "a", Image: "child", Directory: ".", Revision: "1", Capabilities: rights, Bindings: []handles.Binding{{FD: 3, Path: name, Rights: rights}}}
 		p.Routes = append(p.Routes, node.Invocation{From: "a", To: name, Mode: "async"})
 	}
 	l := &logbook{}
 	var r run.Run
-	for event := start(p); ; event = (run.Event{Tick: true}) {
+	first := start(p)
+	first.Start.Authority.Allowed = append(first.Start.Authority.Allowed, "edit", "mkdir")
+	first.Start.Authority.Human.Grants = first.Start.Authority.Allowed
+	for event := first; ; event = (run.Event{Tick: true}) {
 		proposed, fx := transition(t, p, r, event)
 		l.records = append(l.records, *fx[0].Commit)
 		r, _ = transition(t, p, proposed, run.Event{Response: &run.Response{Key: fx[0].Key}})

@@ -108,30 +108,71 @@ the Go caller read the file back. The model already supplies only data, and
 trusted Go already chooses where output goes. As pipeline steps
 (`steps.Do(… "model" …)`), each call is a journaled effect with a receipt,
 counted against the model cap and repeated in a fresh session on recovery.
-Wrapping it in an image frame would add a second hop with no new authority
-boundary. The prompts moved into Go constants beside their callers.
+An image frame would add a second hop with no new authority boundary. The
+prompts are now Go constants beside their callers.
 
-**Apply edits through `os.Root`, not the write dialect.** `apply` swapped the
-`writes` shell for a root-scoped compare-and-replace. The pipeline step keeps
-its before and after witnesses.
+**Challenge generation is a Plan action.** `plan.challenge` replaces Think's
+`conversion.challenge`, so the whole loop (challenge, reconstruct, verify,
+build, apply) runs through the Human's channel. The request names the node
+revision the person reviewed; a changed node refuses.
 
-**Native Go comes from the approval.** The Think-side switch existed only for
-Think's verify and build tools. Plan's native operations declare `native_go`
-in the operation table as before.
+**Apply edits through `os.Root`.** `apply` swapped the `writes` shell for a
+root-scoped compare, synced temp file and rename. The pipeline step keeps its
+before and after witnesses, and `TestCompositeReconstruction` still recovers
+from every interrupted step.
 
-**Think gets file tools only.** Exposing namespaced composite tools to images
-would have meant a kernel change to serve a set of tools this cut removes.
-How Think invokes the compiler is a construction question.
+**Think gets file tools only.** Exposing namespaced built-ins to images
+would have needed a kernel change to serve tools this cut removes. How Think
+invokes the compiler is a construction question. Native Go is now only in
+the Plan operations that declare it.
+
+**An approval covers what the program holds, not the UI toggles.** Resume
+rebuilds the program from the desktop's request and compares digests.
+Narrowing the Human column without changing Think's rights keeps the
+conversation. Changing Think's rights needs a new one.
+
+**A supervised worker locks its journal only while it drives.** The first
+version of the bridge held the journal for the whole session, and the
+supervisor's swap test failed: the replacement worker couldn't replay the
+journal to prove it reached the same state. The old bridge reopened the
+journal per turn. `boot.Worker` now has `Release` and `Hold` for this.
+
+**Smaller cuts.** The supervisor no longer passes the prototype's
+`skyra-capabilities` catalog path to workers. Runtime builds target only
+`skyra/system`'s `./cmd/studio`. Existing `.draft` challenge files are
+ignored. `studio/build.sh` no longer builds `skyra-boot`.
+
+## Result
+
+| | Before | After |
+| --- | --- | --- |
+| Non-test Go in `system/` | 16,748 | 9,432 |
+| Studio integration (Go + Starlark) | ~7,000 | 508 + 8 |
+| Tool contracts | 2 | 1 |
+| Starlark interpreters | 3 (kernel, act library, isolated) | 1 |
+
+`go vet ./...` and `go test -race ./...` pass. New tests cover Think reading
+through fd 3, write denial, resume, a changed approval, an interrupted model
+call recovered in a fresh session, both editor modes, and `plan.challenge`
+feeding verification end to end. The supervisor's swap and rollback test was
+rewritten against the kernel's Think and passes.
 
 ## Open
 
+- **Proposal and commit model in `runtime/project`.** `commit.go`,
+  `superseded.go` and most of `records.go` (about 450 lines) served the cut
+  proposal flow. `store.go` still reads and writes `commits` in
+  `.skyra/project.json`. Removing them changes the project file format in
+  users' workspaces, so it's a separate decision.
 - **Bounded model context.** `image/think` sends every newly held value to
   the model in full. The old `Selection` hid large values and paged them on
   request. That belongs in `kernel/process` as a general image facility.
-  It was cut rather than ported.
+  It was cut, not ported.
 - **Desktop.** The Swift app still renders the cut events (inspector,
-  tree commits, Plan proposals, tree preview) and calls `skyra-boot`. Those
-  views now receive nothing. The app needs its own pass.
-- **Construction.** Think driving reconstruct, challenge and verify should
+  tree commits, Plan proposals, tree preview) and calls `skyra-boot` from
+  `Boot.swift` and `TreePreview.swift`. Those views now get nothing. The
+  app needs its own pass. Think chat, editors, recovery and runtime
+  switching use the same wire messages as before.
+- **Construction.** Think driving challenge, reconstruct and verify should
   come back as routes to built-in nodes, so the kernel's route policy
   governs it.

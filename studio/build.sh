@@ -8,7 +8,6 @@ mkdir -p "$app/MacOS/Legacy" "$app/Resources"
 (cd ../system && go build -o "$app/MacOS/skyra-project" ./cmd/project)
 (cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/Legacy/skyra-supervisor" ./experiment/91-runtime-supervisor)
 (cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/Legacy/skyra-node" ./experiment/studio)
-(cd ../system && go build -o "$app/MacOS/skyra-boot" ./cmd/boot)
 (cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/skyra-capabilities" ./experiment/capabilities/cmd/skyra-capabilities)
 "$app/MacOS/skyra-capabilities" > "$app/Resources/capabilities.json"
 cp "$app/MacOS/skyra-capabilities" "$app/MacOS/Legacy/skyra-capabilities"
@@ -35,5 +34,4 @@ cat > "$app/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 codesign --force --deep --sign - "$base/Skyra Studio.app"
-cp "$app/MacOS/skyra-boot" "$base/skyra-boot"
 clang -Os launcher.c -o "$base/skyra-studio"

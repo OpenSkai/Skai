@@ -20,7 +20,7 @@ func main() {
 	go func() { <-ctx.Done(); os.Stdin.Close() }()
 	base, err := protocol.Base()
 	b := studio.Bridge{Base: base, Version: runtimeVersion}
-	if len(os.Args) == 3 && os.Args[1] == "--supervised" {
+	if len(os.Args) == 2 && os.Args[1] == "--supervised" {
 		syscall.CloseOnExec(3)
 		b.Lease = os.NewFile(3, "lease")
 		if err == nil {

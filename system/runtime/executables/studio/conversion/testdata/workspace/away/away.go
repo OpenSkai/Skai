@@ -1,3 +1,0 @@
-package away
-
-func Other() {}

@@ -2,9 +2,11 @@
 
 This Go module implements the [runtime plan](../ideas/kernel-image-runtime.md).
 The [decision log](../ideas/seam.md) covers the rough seams and integration
-limits. [Studio](../studio/README.md) uses this module for new conversations, the editor,
-project actions and YAML runs. Its [desktop bridge](host/studio/bridge.go) uses the local held-value and
-project libraries.
+limits. It is a fresh start: nothing from the prototype is ported here, and
+[Studio on the kernel](../ideas/studio-on-the-kernel.md) lists what was cut.
+[Studio](../studio/README.md) uses this module for new conversations, the
+editor and Plan actions. Its [desktop bridge](host/studio/bridge.go) turns
+the desktop's toggles into an approval and drives one kernel run.
 The bundled legacy worker handles earlier conversations.
 Use a separate journal for every system run.
 
@@ -52,7 +54,7 @@ the unresolved transactions to stderr. Rerun the recovery command with
 still enforces the original operation's preconditions.
 
 Studio offers recovery for Think and write-enabled editors. For a saved
-Plan reconstruction, verification, build or apply, use
+Plan challenge, reconstruction, verification, build or apply, use
 `go run ./cmd/project resume DIRECTORY ID`. The ID is the journal filename
 without `.jsonl` under the user's Skyra Studio Plan directory. Append
 `TX CHOICE` for a human decision. Recovery checks the original workspace,
@@ -114,28 +116,38 @@ for name in tools.ls(3).stdout.lines():
         done(tools.head(3, name).stdout)
 ```
 
-### Studio and composite tools
+### Studio and Plan
 
-Studio is a projection of this model. It writes a program and an approval in
-the same formats as `-manifest` and `-authority` to its host state directory
-and loads them through [boot.Approved](host/boot/boot.go). The approval's
-grants come from the Human column, mapped onto the rights vocabulary, never
-from the operations the program needs. An approval file is never replaced, so
-a changed Human column needs a new conversation. Think binds the workspace
-read-only. Each Studio command becomes an ordinary request on `(fd, path)`, and
-`cd` names its target as a path. Composite tools such as `conversion.verify`
-and `plan.decide` declare descriptor rights and non-file capabilities such as
-`native_go` in the [operation table](kernel/capabilities/policy.go). They name
-the root of their descriptor. The [built-in programs](kernel/run/pipeline.go)
-journal model calls, private checks and publications separately. Package and
-behavior tests run in independent private directories after compilation.
-An interrupted binary publication requires review.
+Studio is a projection of this model. The [bridge](host/studio/bridge.go)
+writes a program and an approval in the same formats as `-manifest` and
+`-authority` to its host state directory and loads them through
+[boot.Approved](host/boot/boot.go). The desktop's Human and Think columns
+toggle commands, and each maps onto one descriptor right when the approval
+is written. An approval is never replaced, so changing what Think holds
+needs a new conversation. Think runs the `system/conversation` image with
+the workspace bound read-only. The editor runs `system/act` once, or a
+REPL image across several programs, with the Human's rights. A supervised
+worker locks its journal only while it drives, so a replacement can replay
+it between turns.
 
-Studio authorizes built-in reviews when Think and the Human both enable
-`cat` and `ls`. The separate `publish_evidence`, `publish_challenge` and
-`publish_runtime` grants let each review bind only its own output file under
-`.skyra/conversion`, `.skyra/challenges` or `build/runtimes`. Think retains
-a read-only workspace descriptor. Runtime builds also require Native Go.
+Plan actions run through [cmd/project](cmd/project/main.go), one kernel run
+per button press. The [Plan service](runtime/executables/plan/plan.go) reads
+and saves the project. The reconstruction loop (`plan.challenge`,
+`plan.reconstruct`, `plan.verify`, `plan.build` and `plan.apply`) runs as
+[built-in programs](kernel/run/pipeline.go). The kernel journals each model
+call, private check and publication as a separate step. The writer and
+challenger are model steps that supply data only; trusted Go validates the
+reply and chooses where output goes. Package and behavior tests run in
+independent private directories after compilation. An interrupted binary
+publication requires review.
+
+Each built-in names the root of its descriptor and declares its rights and
+non-file capabilities such as `native_go` in the
+[operation table](kernel/capabilities/policy.go). The separate
+`publish_evidence`, `publish_challenge` and `publish_runtime` grants let each
+built-in bind only its own output file under `.skyra/conversion`,
+`.skyra/challenges` or `build/runtimes`. Runtime builds target this module's
+Studio worker.
 
 ## Kernel
 

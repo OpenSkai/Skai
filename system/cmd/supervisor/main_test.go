@@ -35,22 +35,24 @@ func TestSwapAndRollback(t *testing.T) {
 	}
 	bad := write("wrong", "#!/bin/sh\necho '{\"protocol\":1,\"version\":\"bad\"}'\n")
 	mismatch := write("wrong-state", "#!/bin/sh\necho '{\"protocol\":2,\"version\":\"liar\"}'\nread request\necho '{\"kind\":\"ready\",\"state\":\""+strings.Repeat("0", 64)+"\"}'\n")
+	// The stub Claude answers each Think turn with a program, then a reply.
+	// The program notifies only if state from the first turn survived every
+	// runtime switch, including the file read the journal answered.
 	script := "#!/bin/sh\ncat > \"$STUB/delta\"\ni=$(cat \"$STUB/count\")\necho $((i+1)) > \"$STUB/count\"\ncase $i in\n"
 	for i, version := range []string{"A", "B", "B", "A"} {
-		src := `if runtime.version!="` + version + `": fail("wrong runtime")
-`
-		if i == 0 {
-			src += `answer=create("persistent")
-observed=tools.cat("evidence")
-first=runtime.version`
+		src := `answer = "persistent"
+observed = tools.cat(3, "evidence")`
+		if i > 0 {
+			src = `if answer == "persistent" and observed.stdout.text == "data":
+    notify("note", "verified")`
 		} else {
-			src += `if first!="A" or answer.text!="persistent" or observed.stdout.text!="data": fail("lost state")`
+			src += `
+notify("note", "verified")`
 		}
-		src += "\nnotify(\"note\",\"verified\")"
 		for j, v := range []map[string]string{{"program": src}, {"message": "ok " + version}} {
 			body, _ := json.Marshal(v)
 			reply, _ := json.Marshal(map[string]string{"session_id": "fake", "result": string(body)})
-			script += fmt.Sprintf("%d) grep -q 'runtime.version=\"%s\"' \"$STUB/delta\" || exit 1; printf '%%s\\n' '%s';;\n", 2*i+j, version, reply)
+			script += fmt.Sprintf("%d) printf '%%s\\n' '%s';;\n", 2*i+j, reply)
 		}
 	}
 	write("count", "0")
@@ -69,7 +71,7 @@ first=runtime.version`
 	go func() { err := serve(ctx, in, out, dir); out.CloseWithError(err); done <- err }()
 	encoder, decoder := json.NewEncoder(writer), json.NewDecoder(reader)
 	send := func(op, path string) {
-		if err := encoder.Encode(map[string]any{"protocol": 2, "op": op, "path": path, "mode": "think", "session": "df2d5887-9974-40ef-b348-bab0c75467de", "text": "go", "human": []string{"cat"}, "node": map[string]any{"directory": dir, "goal": "test", "executables": []string{"cat"}}}); err != nil {
+		if err := encoder.Encode(map[string]any{"protocol": 2, "op": op, "path": path, "mode": "think", "session": "df2d5887-9974-40ef-b348-bab0c75467de", "text": "go", "human": []string{"cat", "ls"}, "node": map[string]any{"directory": dir, "goal": "test", "executables": []string{"cat", "ls"}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -86,7 +88,6 @@ first=runtime.version`
 	send("open", "")
 	receive("runtime", "A")
 	receive("note", "")
-	receive("exec", "")
 	receive("reply", "")
 	if err := os.Remove(filepath.Join(dir, "evidence")); err != nil {
 		t.Fatal(err)

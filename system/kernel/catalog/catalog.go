@@ -37,7 +37,7 @@ type Executable struct {
 
 func Composite(name string) bool {
 	switch name {
-	case "conversion.reconstruct", "conversion.challenge", "conversion.draft_reconstruct", "conversion.draft_challenge", "conversion.verify", "conversion.draft_verify", "conversion.build", "plan.reconstruct", "plan.verify", "plan.build", "plan.apply":
+	case "plan.challenge", "plan.reconstruct", "plan.verify", "plan.build", "plan.apply":
 		return true
 	}
 	return false
@@ -56,9 +56,6 @@ func Definition(name string) Executable {
 	case "write", "mkdir", "edit", "apply":
 		d.Recovery = Witness
 	case "read", "cat", "stat", "du", "ls", "head", "tail", "file", "grep", "wc", "tree", "help":
-		d.Recovery = Repeat
-	case "judge":
-		d.Kind = "model"
 		d.Recovery = Repeat
 	default:
 		if !Composite(name) {

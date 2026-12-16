@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-//go:embed kernel/run/pipeline.go kernel/capabilities/policy.go runtime/steps/*.go runtime/reconstruction/native/*.go runtime/reconstruction/native/*.star runtime/executables/studio/*.go runtime/executables/studio/conversion/*.go runtime/executables/studio/conversion/*.star runtime/project/*.go
+//go:embed kernel/run/pipeline.go kernel/capabilities/policy.go kernel/catalog/catalog.go runtime/steps/*.go runtime/reconstruction/native/*.go runtime/executables/plan/*.go runtime/project/*.go
 var reviews embed.FS
 
 var Review = fingerprint()

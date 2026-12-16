@@ -15,7 +15,7 @@ import (
 	"skyra/system/kernel/node"
 	"skyra/system/kernel/run"
 	"skyra/system/kernel/shell"
-	"skyra/system/runtime/executables/studio"
+	"skyra/system/runtime/executables/plan"
 	"strconv"
 )
 
@@ -60,8 +60,8 @@ func resume(ctx context.Context, args []string, out io.Writer) error {
 		return errors.New("workspace differs from approval")
 	}
 	model := provider.Claude{Model: provider.NewClaudeModel()}
-	svc := studio.ProjectService{Directory: dir, Revision: p.Intents["revision"], Ask: func(system, input string) (string, error) { return model.Isolated(ctx, system, input) }}
-	for _, op := range []string{"reconstruct", "verify", "build", "apply"} {
+	svc := plan.Service{Directory: dir, Revision: p.Intents["revision"], Ask: func(system, input string) (string, error) { return model.Isolated(ctx, system, input) }}
+	for _, op := range []string{"challenge", "reconstruct", "verify", "build", "apply"} {
 		if p.Images["plan"] == planImage(op) {
 			svc.Operation = op
 			break

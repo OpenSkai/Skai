@@ -62,41 +62,13 @@ var operations = map[string]Operation{
 	"write": {Rights: []string{Write}}, "edit": {Rights: []string{Edit}},
 	"mkdir": {Rights: []string{Mkdir}}, "apply": {Rights: []string{Edit}},
 
-	// Studio's composite Think tools. Each names the workspace descriptor.
-	// Evidence they record under .skyra and build/runtimes is the tool's
-	// own output, not a workspace write the frame can direct.
-	"project.tree":                 scan,
-	"conversion.status":            scan,
-	"conversion.inspect":           scan,
-	"conversion.missing_intents":   scan,
-	"conversion.candidates":        scan,
-	"conversion.verifications":     scan,
-	"conversion.blocked":           scan,
-	"conversion.pending":           scan,
-	"conversion.samples":           scan,
-	"conversion.propose":           scan,
-	"conversion.callers":           scan,
-	"conversion.dependencies":      scan,
-	"conversion.tests":             scan,
-	"conversion.history":           scan,
-	"conversion.reconstruct":       recordCandidate,
-	"conversion.challenge":         challenge,
-	"conversion.draft_reconstruct": generate,
-	"conversion.draft_challenge":   challenge,
-	"conversion.verify":            verify,
-	"conversion.build":             build,
-	"conversion.draft_verify":      native,
-	"judge":                        {Capabilities: []string{"model"}},
-	// Plan writes a proposed tree as a new file in the workspace root.
-	"planner.save": {Rights: []string{Write}},
-
-	// Plan actions a Human button authorizes, one per run.
+	// Plan actions a Human button authorizes, one per run. The reconstruction
+	// loop runs as built-in programs whose steps the kernel journals.
 	"plan.scan": scan, "plan.show": scan, "plan.source": scan, "plan.candidates": scan,
 	"plan.import":      manifest,
 	"plan.save":        manifest,
 	"plan.intent":      manifest,
-	"plan.decide":      {Rights: []string{Read, List, Write, Edit, Mkdir}, Capabilities: []string{NativeGo}},
-	"plan.reverify":    native,
+	"plan.challenge":   challenge,
 	"plan.reconstruct": recordCandidate,
 	"plan.verify":      verify,
 	"plan.build":       build,
@@ -109,14 +81,11 @@ var (
 	verify          = Operation{Rights: []string{Read, List}, Capabilities: []string{NativeGo, PublishEvidence}}
 	build           = Operation{Rights: []string{Read, List}, Capabilities: []string{NativeGo, PublishEvidence, PublishRuntime}}
 	scan            = Operation{Rights: []string{Read, List}}
-	generate        = Operation{Rights: []string{Read, List}, Capabilities: []string{"model"}}
-	native          = Operation{Rights: []string{Read, List}, Capabilities: []string{NativeGo}}
 	manifest        = Operation{Rights: []string{Read, List, Write, Edit, Mkdir}}
 )
 
-// Primitives are granted by name and touch no descriptor. capabilities
-// lists the approval's grants as metadata and dispatches nothing.
-var Primitives = []string{"notify", "reply", "help", "model", "capabilities"}
+// Primitives are granted by name and touch no descriptor.
+var Primitives = []string{"notify", "reply", "help", "model"}
 
 func Lookup(name string) (Operation, bool) {
 	op, ok := operations[name]

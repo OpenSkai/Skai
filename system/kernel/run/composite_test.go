@@ -9,7 +9,7 @@ import (
 	"skyra/system/kernel/node"
 	"skyra/system/kernel/run"
 	"skyra/system/kernel/shell"
-	studio "skyra/system/runtime/executables/studio"
+	"skyra/system/runtime/executables/plan"
 	"skyra/system/runtime/project"
 	native "skyra/system/runtime/reconstruction/native"
 	"skyra/system/runtime/steps"
@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-func plan(op string) (node.Program, run.Event) {
+func planned(op string) (node.Program, run.Event) {
 	name := "plan." + op
 	need, _ := capabilities.Lookup(name)
 	p := program("def main(v):\n    return exec(\"" + name + "\",3,v)")
@@ -59,12 +59,12 @@ func TestCompositeReconstruction(t *testing.T) {
 	}
 	calls := 0
 	for _, op := range []string{"reconstruct", "verify", "apply"} {
-		p, e := plan(op)
+		p, e := planned(op)
 		raw, _ := json.Marshal(q)
 		e.Start.Input = string(raw)
 		e.Start.Authority.Human.EntryInput = string(raw)
 		l := &logbook{}
-		rt := studio.ProjectService{Directory: root.Name(), Operation: op, Ask: func(string, string) (string, error) {
+		rt := plan.Service{Directory: root.Name(), Operation: op, Ask: func(string, string) (string, error) {
 			calls++
 			return "func count(s string) int { n := len(s); return n }", nil
 		}}
@@ -123,7 +123,7 @@ func TestCompositeReconstruction(t *testing.T) {
 }
 
 func TestInterruptedComposite(t *testing.T) {
-	p, e := plan("reconstruct")
+	p, e := planned("reconstruct")
 	l := &logbook{}
 	var calls []string
 	rt := handler(func(ctx context.Context, x run.Execute) (run.Observation, error) {
@@ -161,7 +161,7 @@ func TestCompositeModelCap(t *testing.T) {
     start("w","4")
     start("w","5")
     return join()`)
-	worker, _ := plan("reconstruct")
+	worker, _ := planned("reconstruct")
 	n := worker.Nodes["a"]
 	n.Parent = "a"
 	n.Image = "w"
@@ -208,7 +208,7 @@ func TestCompositeModelCap(t *testing.T) {
 }
 
 func TestEvidenceRegionConflict(t *testing.T) {
-	p, e := plan("reconstruct")
+	p, e := planned("reconstruct")
 	p.Images["a"] = node.Pin(`def main(v):
     start("lock","")
     return exec("plan.reconstruct",3,v)`)
@@ -239,7 +239,7 @@ func TestPublicationRequiresDelegatedGrant(t *testing.T) {
 		{"apply", capabilities.PublishEvidence},
 	} {
 		t.Run(tc.op, func(t *testing.T) {
-			p, _ := plan(tc.op)
+			p, _ := planned(tc.op)
 			n := p.Nodes["a"]
 			n.Capabilities = slices.DeleteFunc(n.Capabilities, func(c string) bool { return c == tc.grant })
 			p.Nodes["a"] = n
@@ -256,8 +256,8 @@ func TestPublicationRequiresDelegatedGrant(t *testing.T) {
 }
 
 func TestChallengeCannotPublishEvidence(t *testing.T) {
-	p, e := plan("reconstruct")
-	p.Images["a"] = node.Pin("def main(v):\n    return exec(\"conversion.challenge\",3,v)")
+	p, e := planned("reconstruct")
+	p.Images["a"] = node.Pin("def main(v):\n    return exec(\"plan.challenge\",3,v)")
 	n := p.Nodes["a"]
 	n.Capabilities = append(n.Capabilities, capabilities.PublishChallenge)
 	p.Nodes["a"] = n
@@ -272,5 +272,75 @@ func TestChallengeCannotPublishEvidence(t *testing.T) {
 	s := shell.Shell{Program: p, Journal: &logbook{}, Runtime: rt}
 	if err := s.Drive(context.Background(), &e); err != nil || !strings.Contains(s.State.Result.Error, "unauthorized composite step") {
 		t.Fatal(err, s.State.Result)
+	}
+}
+
+// The challenger is a model step of the built-in program. Its suite is
+// published once, under the challenge grant, and verification uses it.
+func TestCompositeChallenge(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	for path, text := range map[string]string{"go.mod": "module demo\ngo 1.25\n", "count.go": "package demo\n// count returns the byte count.\nfunc count(s string) int {return len(s)}\n"} {
+		if err = root.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot, err := project.Scan(root)
+	if err == nil {
+		snapshot, err = project.Save(root, snapshot)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var q native.Request
+	for id, n := range snapshot.Project.Nodes {
+		if n.Name == "count" {
+			q = native.Request{TreeID: snapshot.Project.ID, Node: id, Revision: n.Revision}
+		}
+	}
+	raw, _ := json.Marshal(q)
+	var systems []string
+	ask := func(system, input string) (string, error) {
+		systems = append(systems, system)
+		if strings.HasPrefix(system, "Design adversarial inputs") {
+			return `[{"input":"abc","expected":3},{"input":"","unsure":true}]`, nil
+		}
+		return "func count(s string) int { n := len(s); return n }", nil
+	}
+	run1 := func(op string) (native.Report, *logbook, string) {
+		p, e := planned(op)
+		e.Start.Input = string(raw)
+		e.Start.Authority.Human.EntryInput = string(raw)
+		l := &logbook{}
+		s := shell.Shell{Program: p, Journal: l, Runtime: plan.Service{Directory: root.Name(), Operation: op, Ask: ask}}
+		if err := s.Drive(context.Background(), &e); err != nil || s.State.Result.Error != "" {
+			t.Fatal(op, err, s.State.Result.Error)
+		}
+		var report native.Report
+		json.Unmarshal([]byte(s.State.Result.Value), &report)
+		return report, l, s.State.Result.Value
+	}
+	_, l, out := run1("challenge")
+	var steps []string
+	for _, rec := range l.records {
+		if rec.Intent != nil {
+			steps = append(steps, rec.Intent.Execute.Pipeline.Next.Name)
+		}
+	}
+	if strings.Join(steps, ",") != "plan,challenger,challenge" || !strings.Contains(out, `"abc"`) {
+		t.Fatal(steps, out)
+	}
+	report, _, _ := run1("reconstruct")
+	q.Candidate = report.Candidate
+	raw, _ = json.Marshal(q)
+	report, _, _ = run1("verify")
+	if len(report.Samples.ChallengeResults) != 2 || report.Samples.AgreementCounts["all_agree"] != 1 || report.Samples.AgreementCounts["unsure"] != 1 {
+		t.Fatal(report.Samples)
+	}
+	if len(systems) != 2 {
+		t.Fatal(systems)
 	}
 }

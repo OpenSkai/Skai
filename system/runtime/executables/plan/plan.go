@@ -1,4 +1,7 @@
-package studio
+// Package plan runs the Human's Plan actions on the workspace root. Each
+// action is one kernel run: queries and intent edits read or save the
+// project, and the reconstruction loop runs as recorded pipeline steps.
+package plan
 
 import (
 	"bytes"
@@ -9,6 +12,7 @@ import (
 	"io"
 	"os"
 	"skyra/system/kernel/run"
+	"skyra/system/runtime/executables"
 	"skyra/system/runtime/steps"
 	"slices"
 	"strings"
@@ -17,19 +21,19 @@ import (
 	reconstruct "skyra/system/runtime/reconstruction/native"
 )
 
-// ProjectService is reachable only from the human Plan channel. Think
-// cannot use this descriptor to save, decide, apply or reverify a proposal.
-type ProjectService struct {
+// Service is reachable only from the Human's Plan channel. It runs exactly
+// one operation, the one the button press approved.
+type Service struct {
 	Directory, Operation, Revision string
 	// Ask runs an isolated model session for reconstruction. The host
 	// supplies it. Without one, reconstruction fails before any model call.
 	Ask reconstruct.Ask
 }
 
-func (s ProjectService) Exec(ctx context.Context, x run.Execute) (run.Observation, error) {
+func (s Service) Exec(ctx context.Context, x run.Execute) (run.Observation, error) {
 	return steps.Run(ctx, x, s.exec)
 }
-func (s ProjectService) exec(ctx context.Context, x run.Execute) (run.Observation, error) {
+func (s Service) exec(ctx context.Context, x run.Execute) (run.Observation, error) {
 	var o run.Observation
 	if x.Operation != "plan."+s.Operation || x.Path != "." || x.FD != 3 {
 		return o, errors.New("project operation mismatch")
@@ -44,10 +48,27 @@ func (s ProjectService) exec(ctx context.Context, x run.Execute) (run.Observatio
 	o.Outcome.Value = output.String()
 	return o, err
 }
-func (service ProjectService) invoke(ctx context.Context, root *os.Root, in io.Reader, out io.Writer) error {
+func (service Service) invoke(ctx context.Context, root *os.Root, in io.Reader, out io.Writer) error {
 	var err error
 	var s project.Snapshot
 	switch op := service.Operation; op {
+	case "challenge":
+		var q reconstruct.Request
+		if err = json.NewDecoder(in).Decode(&q); err != nil {
+			return err
+		}
+		if s, err = project.Scan(root); err != nil {
+			return err
+		}
+		// The challenge is scoped to the node revision the Human reviewed.
+		if n, ok := s.Project.Nodes[q.Node]; !ok || s.Project.ID != q.TreeID || n.Revision != q.Revision {
+			return errors.New("project or node changed, reload Plan and review again")
+		}
+		suite, err := reconstruct.GenerateChallenge(ctx, root, &s, q.Node, service.Ask)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(suite)
 	case "reconstruct", "verify", "build", "apply":
 		var q reconstruct.Request
 		if err = json.NewDecoder(in).Decode(&q); err != nil {
@@ -112,30 +133,6 @@ func (service ProjectService) invoke(ctx context.Context, root *os.Root, in io.R
 			return err
 		}
 		return json.NewEncoder(out).Encode(text)
-	case "reverify":
-		var p project.Proposal
-		if err = json.NewDecoder(in).Decode(&p); err != nil {
-			return err
-		}
-		fresh, err := reconstruct.Reverify(ctx, root, p)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(out).Encode(fresh)
-	case "decide":
-		var q struct {
-			Proposal project.Proposal
-			Recheck  *project.Proposal
-			Action   string
-		}
-		if err = json.NewDecoder(in).Decode(&q); err != nil {
-			return err
-		}
-		d, err := project.DecideReviewed(root, q.Proposal, q.Recheck, q.Action, reconstruct.ApplyBatch)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(out).Encode(d)
 	case "intent":
 		var edit project.IntentEdit
 		if err = json.NewDecoder(in).Decode(&edit); err != nil {
@@ -167,4 +164,22 @@ func (service ProjectService) invoke(ctx context.Context, root *os.Root, in io.R
 		return err
 	}
 	return json.NewEncoder(out).Encode(s)
+}
+
+// Current fingerprints the file a pipeline step was about to change, so
+// recovery can tell whether the interrupted step happened.
+func (s Service) Current(ctx context.Context, x run.Execute) (string, error) {
+	if x.Pipeline != nil {
+		x.Path = x.Pipeline.Next.Path
+	}
+	root, err := os.Open(s.Directory)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	hash, err := (&executables.Runtime{Root: root, MaxBytes: 64 << 20}).Current(ctx, x)
+	if x.Pipeline != nil && errors.Is(err, os.ErrNotExist) {
+		return run.Absent, nil
+	}
+	return hash, err
 }

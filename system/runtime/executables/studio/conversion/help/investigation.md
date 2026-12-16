@@ -1,3 +1,0 @@
-Use tools.conversion.callers(row), dependencies(row), tests(row) and history(row) to investigate a proposed change. Inspect .findings, .limitations, .skipped and .git_file_history (history only). Static Go calls and test helper chains are scoped by focus. Tests discovers references without running code. History includes accepted node decisions and file-level Git subjects. Empty findings do not prove absence.
-
-Separate observed behavior from intended behavior. Explain tradeoffs and uncertainties. Cite relevant whole tool results using tools.conversion.help("decision"). Seek a human choice when evidence is inconclusive.

@@ -96,13 +96,13 @@ func stage(dir, path string) (binary, error) {
 }
 
 type supervisor struct {
-	ctx          context.Context
-	out          *json.Encoder
-	dir, catalog string
-	lock         *os.File
-	resume       json.RawMessage
-	active       *worker
-	previous     binary
+	ctx      context.Context
+	out      *json.Encoder
+	dir      string
+	lock     *os.File
+	resume   json.RawMessage
+	active   *worker
+	previous binary
 }
 
 func (s *supervisor) report(kind, text string) error {
@@ -111,7 +111,7 @@ func (s *supervisor) report(kind, text string) error {
 
 func (s *supervisor) start(b binary, restore bool) (*worker, error) {
 	ctx, cancel := context.WithCancel(s.ctx)
-	cmd := exec.CommandContext(ctx, b.path, "--supervised", s.catalog)
+	cmd := exec.CommandContext(ctx, b.path, "--supervised")
 	cmd.ExtraFiles = []*os.File{s.lock}
 	cmd.Stderr = os.Stderr
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
@@ -228,7 +228,7 @@ func (s *supervisor) replace(c command) error {
 
 func serve(ctx context.Context, in io.Reader, out io.Writer, bin string) error {
 	d := json.NewDecoder(in)
-	s := supervisor{ctx: ctx, out: json.NewEncoder(out), catalog: filepath.Join(bin, "skyra-capabilities")}
+	s := supervisor{ctx: ctx, out: json.NewEncoder(out)}
 	for {
 		var raw json.RawMessage
 		if err := d.Decode(&raw); err != nil {

@@ -18,6 +18,22 @@ const alternative = `func lineCount(s string) int {
  return lines
 }`
 
+// lineCount is a small real function with a varied output and a test.
+const lineCount = `// lineCount counts lines separated by LF, including empty lines. Empty text
+// has zero lines. A final LF ends the last line without starting another.
+func lineCount(s string) int {
+	if s == "" {
+		return 0
+	}
+	n := strings.Count(s, "\n")
+	if !strings.HasSuffix(s, "\n") {
+		n++
+	}
+	return n
+}
+
+`
+
 func TestReconstruction(t *testing.T) {
 	root, err := os.OpenRoot(t.TempDir())
 	if err != nil {
@@ -34,11 +50,7 @@ func TestReconstruction(t *testing.T) {
 		t.Fatal(err)
 	}
 	write("go.mod", "module demo\ngo 1.25\n")
-	data, err := os.ReadFile("../../../image/studio/act/pages.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := "package act\nimport \"strings\"\n" + string(data[strings.Index(string(data), "// lineCount"):strings.Index(string(data), "// pageItems")]) + "var secret=42\nvar _ = strings.TrimSpace\n"
+	src := "package act\nimport \"strings\"\n" + lineCount + "var secret=42\nvar _ = strings.TrimSpace\n"
 	write("act/pages.go", src)
 	write("act/pages_test.go", `package act
 import "testing"
