@@ -47,7 +47,13 @@ func render(input string) string {
 			b.WriteString("<end>\n" + quote(e.Value) + "\n</end>\n")
 		}
 	}
-	return strings.TrimSuffix(b.String(), "\n")
+	// A print-only program can produce {}. The CLI rejects empty stdin,
+	// including on --resume. Keep the observation explicit on replay too.
+	out := strings.TrimSuffix(b.String(), "\n")
+	if strings.TrimSpace(out) == "" {
+		return "<state>\nNo new observations. print() output is discarded. Use done(value) to inspect a value.\n</state>"
+	}
+	return out
 }
 
 // value shows a tool result as its output, with any error after it.

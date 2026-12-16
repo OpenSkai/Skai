@@ -1,5 +1,7 @@
 import SwiftUI
 
+let pencils = Bundle.main.bundleIdentifier == "local.skyra.pencils"
+
 @main struct StudioApp: App {
   @StateObject var session = Session()
   @State private var launched = false
@@ -8,13 +10,15 @@ import SwiftUI
   }
   @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
   var body: some Scene {
-    Window("Skyra Studio", id: "studio") {
-      Workspace(s: session)
+    Window(pencils ? "Skyra Pencils" : "Skyra Planets", id: "studio") {
+      Group {
+        if pencils { PencilWorkspace() } else { Workspace(s: session) }
+      }
         .frame(minWidth: 920, minHeight: 660)
         .onDisappear { session.clear() }
         .task {
           if CommandLine.arguments.contains("--check-history") { await checkHistory(session) }
-          guard normalLaunch, !launched else { return }
+          guard !pencils, normalLaunch, !launched else { return }
           launched = true
           if let item = SavedThink.last(in: session.folder) { session.restore(item) }
         }
@@ -23,7 +27,7 @@ import SwiftUI
         }
     }
     .windowStyle(.hiddenTitleBar)
-    .defaultSize(width: 1100, height: 760)
+    .defaultSize(width: 1280, height: 820)
     .commands { CommandGroup(replacing: .newItem) {} }
   }
 }
@@ -33,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct Workspace: View {
   @ObservedObject var s: Session
+  var book: PencilBook? = nil
   @State var planFocus = "."
   @State var settings = false
   @State var resetting = false
@@ -43,28 +48,40 @@ struct Workspace: View {
   @State var humanGrants = Set<String>()
   @FocusState var typing: Bool
   @State var composerMonitor: Any?
+  @State var projectSheet = false
+  @State var runtimeSheet = false
   var body: some View {
-    HStack(spacing: 0) {
-      if s.mode != .plan {
-        sidebar.frame(width: 300).transition(.move(edge: .leading))
-      }
-      VStack(spacing: 0) {
-        header
-        switch s.mode {
-        case .think:
-          conversation
-        case .plan:
-          ProjectView(folder: s.folder, focus: $planFocus, session: s).id(s.folder)
-        case .act:
-          editor
+    Group {
+      if let book {
+        PencilCanvas(session: s, book: book) { action in
+          switch action {
+          case "history": history = true
+          case "access": editSettings()
+          case "new": resetting = true
+          case "plan": projectSheet = true
+          case "runtime": runtimeSheet = true
+          default: break
+          }
         }
+      } else {
+        planetWorkspace
       }
-      .background(Color.night)
-      if s.mode == .think { drawer }
+    }
+    .sheet(isPresented: $projectSheet) {
+      VStack {
+        HStack { Spacer(); Button("Done") { projectSheet = false }.keyboardShortcut(.cancelAction) }
+        ProjectView(folder: s.folder, focus: $planFocus, session: s).id(s.folder)
+      }.padding().frame(minWidth: 1050, minHeight: 690).background(Color.night)
+    }
+    .sheet(isPresented: $runtimeSheet) {
+      HStack {
+        if let runtime = s.runtime { RuntimeMenu(session: s, runtime: runtime).disabled(busy) }
+        Button("Done") { runtimeSheet = false }.keyboardShortcut(.cancelAction)
+      }.padding(32)
     }
     .background(Color.night).ignoresSafeArea()
     .preferredColorScheme(.dark).buttonStyle(.plain)
-    .task { if CommandLine.arguments.contains("--smoke") { await smoke(s) } }
+    .task { if !pencils && CommandLine.arguments.contains("--smoke") { await smoke(s) } }
     .onChange(of: s.folder) { _, _ in planFocus = "." }
     .alert(
       "Runtime switch failed",
@@ -74,7 +91,7 @@ struct Workspace: View {
     } message: {
       Text(s.switchError ?? "")
     }
-    .sheet(isPresented: $history) { HistoryPicker(s: s) }
+    .sheet(isPresented: $history) { HistoryPicker(s: s, book: book) }
     .sheet(isPresented: $settings) { permissions }
     .alert("Start a fresh conversation?", isPresented: $resetting) {
       Button("Cancel", role: .cancel) {}
@@ -86,64 +103,12 @@ struct Workspace: View {
       Text("Completed Think turns remain in History. Your program stays in the editor.")
     }
   }
-  var sidebar: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      HStack(spacing: 10) {
-        Image(systemName: "sparkle").font(.system(size: 25)).foregroundStyle(Color.ice)
-        Text("Skyra").font(.system(size: 24, weight: .semibold, design: .rounded))
-        Spacer()
-      }.padding(.top, 55)
-      Spacer()
-      Button {
-        s.mode = .plan
-      } label: {
-        HStack {
-          Label("Project tree", systemImage: "point.3.connected.trianglepath.dotted")
-          Spacer()
-          Image(systemName: "arrow.up.right")
-        }.padding(12).foregroundStyle(Color.ice).background(
-          Color.ice.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-      }.keyboardShortcut("4").padding(.bottom, 12)
-      Text("WORKSPACE").tracking(1.8).font(.system(size: 10, weight: .bold)).foregroundStyle(
-        Color.quiet)
-      Button {
-        editSettings()
-      } label: {
-        HStack {
-          Image(systemName: "folder").foregroundStyle(Color.ice)
-          Text(s.folder.lastPathComponent).font(.system(size: 15, weight: .medium)).lineLimit(1)
-          Spacer()
-          Image(systemName: "chevron.up.chevron.down").font(.caption)
-        }.padding(13).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
-      }.padding(.vertical, 14).disabled(busy).keyboardShortcut("o")
-      HStack {
-        Label(
-          s.mode == .think
-            ? "Think · Read only" : (s.canWrite ? "Human · Writes enabled" : "Human · Read only"),
-          systemImage: s.mode != .think && s.canWrite ? "pencil" : "lock"
-        )
-        .foregroundStyle(Color.ice)
-        Spacer()
-        Button {
-          editSettings()
-        } label: {
-          Image(systemName: "slider.horizontal.3")
-        }.disabled(busy).help("View all capabilities")
-      }.font(.system(size: 13, weight: .medium))
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 5), spacing: 7)
-      {
-        ForEach(Session.readers + (s.mode == .think ? [] : Session.writers), id: \.self) { name in
-          Text(name).font(.system(size: 11, design: .monospaced))
-            .frame(maxWidth: .infinity).padding(.vertical, 6)
-            .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 5))
-            .opacity((s.mode == .think ? s.grants : s.humanGrants).contains(name) ? 1 : 0.25)
-        }
-      }.padding(.top, 14)
-      Spacer().frame(height: 34)
-    }.padding(.horizontal, 24).background(alignment: .top) {
-      Dusk(calls: (s.mode == .think ? s.chat : s.results).filter { $0.kind == "exec" }.count)
-        .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.bottom, 213)
-    }.background(Color(0x141522))
+  @ViewBuilder var activePane: some View {
+    switch s.mode {
+    case .think: conversation
+    case .plan: ProjectView(folder: s.folder, focus: $planFocus, session: s).id(s.folder)
+    case .act: editor
+    }
   }
 
   func editSettings() {
@@ -209,80 +174,58 @@ struct Workspace: View {
         }
       }
       Text(
-        "Claude receives messages and observations, including file contents. Applying changes clears the current session."
+        "Claude receives messages and observations, including file contents. Applying changes starts a new session."
       ).foregroundStyle(.secondary)
       HStack {
         Spacer()
         Button("Cancel") { settings = false }.keyboardShortcut(.cancelAction)
         Button("Apply") {
           UserDefaults.standard.set("", forKey: SavedThink.lastKey)
-          s.clear()
-          s.folder = folder ?? s.folder
-          s.grants = grants
-          s.humanGrants = humanGrants
+          let target = book?.fresh() ?? s
+          if book == nil { s.clear() }
+          target.folder = folder ?? s.folder
+          target.grants = grants
+          target.humanGrants = humanGrants
           settings = false
         }.keyboardShortcut(.defaultAction)
           .disabled(folder == s.folder && grants == s.grants && humanGrants == s.humanGrants)
       }
     }.padding(28).frame(width: 460).buttonStyle(.bordered)
   }
-  var header: some View {
-    HStack(spacing: 4) {
-      ForEach(Mode.allCases, id: \.self) { mode in
-        Button {
-          s.mode = mode
-        } label: {
-          Label(mode.rawValue, systemImage: s.running == mode ? "hourglass" : mode.icon)
-          .font(.system(size: 14, weight: .medium)).padding(.horizontal, 15).padding(
-            .vertical, 10
-          )
-          .foregroundStyle(mode == s.mode ? Color.ice : Color.quiet)
-          .background(Color.ice.opacity(mode == s.mode ? 0.11 : 0), in: Capsule())
-        }.keyboardShortcut(mode == .think ? "1" : mode == .plan ? "2" : "3")
-          .help(mode == .plan ? "Inspect the workspace" : mode == .act ? "Run a program" : "Open conversation")
-      }
-      Spacer()
-      if s.mode == .plan {
-        Button {
-          editSettings()
-        } label: {
-          Label("Workspace", systemImage: "folder").foregroundStyle(Color.ice)
-        }.disabled(busy).keyboardShortcut("o").padding(.trailing, 12)
-      }
-      if s.mode == .think {
-        Button {
-          s.showContext()
-        } label: {
-          Label("Context", systemImage: "text.alignleft").foregroundStyle(Color.quiet)
-        }.help("Show the model's context window").disabled(busy || !s.conversing).padding(.trailing, 12)
-        if let runtime = s.runtime {
-          RuntimeMenu(session: s, runtime: runtime).disabled(busy)
-        }
-      }
-      if let item = s.saved, s.mode == .think {
-        Button {
-          s.restore(item)
-        } label: {
-          Image(systemName: "arrow.clockwise").padding(8)
-        }
-        .help("Restart runtime and replay saved turns").keyboardShortcut(
-          "r", modifiers: [.command, .shift]
-        ).disabled(busy)
-      }
+  @ViewBuilder var sessionActions: some View {
+    if s.mode == .think {
       Button {
-        history = true
+        s.showContext()
       } label: {
-        Image(systemName: "clock.arrow.circlepath").foregroundStyle(Color.quiet)
-          .padding(.trailing, 14)
+        Label("Context", systemImage: "text.alignleft").foregroundStyle(Color.quiet)
+      }.help("Show the model's context window").disabled(busy || !s.conversing).padding(.trailing, 12)
+      if let runtime = s.runtime {
+        RuntimeMenu(session: s, runtime: runtime).disabled(busy)
       }
-      .help("History").accessibilityLabel("History").disabled(busy).keyboardShortcut("y")
+    }
+    if let item = s.saved, s.mode == .think {
       Button {
-        resetting = true
+        s.restore(item)
       } label: {
-        Label("New session", systemImage: "square.and.pencil").foregroundStyle(Color.quiet)
+        Image(systemName: "arrow.clockwise").padding(8)
       }
-      .keyboardShortcut("n").disabled(busy)
-    }.padding(.horizontal, 30).frame(height: 80).overlay(alignment: .bottom) { Divider() }
+      .help("Restart runtime and replay saved turns").keyboardShortcut(
+        "r", modifiers: [.command, .shift]
+      ).disabled(busy)
+    }
+    Button {
+      history = true
+    } label: {
+      Image(systemName: "clock.arrow.circlepath").foregroundStyle(Color.quiet)
+        .padding(.trailing, 14)
+    }
+    .help("History").accessibilityLabel("History").disabled(busy).keyboardShortcut("y")
+    Button {
+      resetting = true
+    } label: {
+      Label("New session", systemImage: "square.and.pencil").foregroundStyle(Color.quiet)
+    }
+    .keyboardShortcut("n").disabled(busy)
   }
   var busy: Bool { s.busy }
 }

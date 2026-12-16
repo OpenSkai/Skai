@@ -1,3 +1,4 @@
+import WebKit
 import SwiftUI
 
 // Exercise the bundled sample through the same stdio bridge used by the editor.
@@ -44,6 +45,11 @@ import SwiftUI
       kind: "handle", text: "quarterly numbers\n", origin: "tool", level: 3,
       request: #"tools.cat(3, "report.txt")"#, notices: ["Read report.txt at transaction 4. The file has changed since."])
     try await snapshot("Handle")
+    session.draft = "Compare"
+    session.insertReference(3)
+    session.insertReference(12)
+    guard session.draft == "Compare $3 $12 ", !session.busy else { exit(1) }
+    print("Passed handle insertion")
     session.drawer = nil
     print("Passed handle links and drawer")
     session.draft = "firstsecond"
@@ -102,6 +108,7 @@ import SwiftUI
     session.clear()
     session.mode = .plan
     try await snapshot("Plan")
+    try await smokeGalaxy(window.contentView!)
     session.mode = .act
     session.human = false
     for recipe in Recipe.all {
@@ -336,4 +343,53 @@ import SwiftUI
     guard gap() <= 21 else { print("Chat stopped following", gap()); exit(1) }
   }
   print("Passed chat reading position and resumed auto-scroll")
+}
+
+// Core Animation web content is absent from cacheDisplay. Exercise the actual
+// bundled page and capture its composited WebGL surface through WebKit.
+@MainActor private func smokeGalaxy(_ host: NSView) async throws {
+  func find(_ view: NSView) -> WKWebView? {
+    if let web = view as? WKWebView { return web }
+    for child in view.subviews {
+      if let web = find(child) { return web }
+    }
+    return nil
+  }
+  guard let web = find(host) else { throw CocoaError(.fileNoSuchFile) }
+  host.window?.makeKeyAndOrderFront(nil)
+  for _ in 0..<80 {
+    if try await web.evaluateJavaScript("document.querySelector('#sky')?.dataset.ready === 'true'") as? Bool == true { break }
+    try await Task.sleep(for: .milliseconds(100))
+  }
+  let loaded = try await web.evaluateJavaScript("document.querySelectorAll('.node').length")
+  guard (loaded as? Int ?? 0) > 0 else { print("Galaxy failed to load"); exit(1) }
+  func check(_ script: String) async throws {
+    guard try await web.evaluateJavaScript(script) as? Bool == true else {
+      print("Galaxy check failed", script)
+      exit(1)
+    }
+  }
+  try await check("""
+    const wheel = deltaY => document.getElementById('sky').dispatchEvent(
+      new WheelEvent('wheel',{deltaY,clientX:innerWidth/2,clientY:innerHeight/2,bubbles:true}));
+    document.querySelectorAll('.node').length > 0 && document.querySelector('.node').style.opacity === '0'
+    """)
+  try await check("""
+    document.getElementById('overlay').click();
+    const seek = document.getElementById('seek');
+    seek.value = .5; seek.dispatchEvent(new Event('input'));
+    wheel(-490);
+    !document.getElementById('back').hidden && !document.getElementById('playback').hidden
+    """)
+  try await Task.sleep(for: .milliseconds(950))
+  try await check("Number(document.getElementById('sky').dataset.zoom) >= 7")
+  let shot = try await web.takeSnapshot(configuration: nil)
+  if let data = shot.tiffRepresentation, let image = NSBitmapImageRep(data: data) {
+    try image.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "Studio-Galaxy.png"))
+  }
+  try await check("""
+    wheel(480);
+    document.getElementById('back').hidden && !document.getElementById('playback').hidden && +seek.value === .5
+    """)
+  print("Passed WebGL galaxy, hover-only labels, wheel zoom and simulation cursor")
 }

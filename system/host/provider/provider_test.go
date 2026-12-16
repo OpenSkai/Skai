@@ -23,6 +23,7 @@ func TestClaude(t *testing.T) {
 pwd > cwd
 printf '%s\n' "$@" > args
 cat > input
+test -s input || exit 1
 echo '{"session_id":"abc","result":"ok"}'
 `), 0700); err != nil {
 		t.Fatal(err)
@@ -35,7 +36,7 @@ echo '{"session_id":"abc","result":"ok"}'
 		return string(b)
 	}
 	x := run.Execute{Operation: "model", System: "stable", Value: "first"}
-	for i, delta := range []string{"first", "tool observation", "wake", "new prompt", "uncertain"} {
+	for i, delta := range []string{"first", "tool observation", "{}", "new prompt", "uncertain"} {
 		x.Value = delta
 		if i == 3 {
 			x.System = "changed"
@@ -51,8 +52,17 @@ echo '{"session_id":"abc","result":"ok"}'
 		if strings.TrimSpace(read("cwd")) != dir || strings.Contains(args, "--resume\nabc") != (i == 1 || i == 2) || !strings.Contains(args, "--system-prompt\n"+x.System+"\n") {
 			t.Fatal(args)
 		}
-		if i < 3 && read("input") != delta || i >= 3 && !strings.Contains(read("input"), "tool observation") {
-			t.Fatal(read("input"))
+		input := read("input")
+		if i < 2 && input != delta {
+			t.Fatal(input)
+		}
+		// The resumed turn and both reconstructed histories must explain
+		// the empty observation without inventing a new user message.
+		if i >= 2 && !strings.Contains(input, "<state>\nNo new observations.") {
+			t.Fatal(input)
+		}
+		if i >= 3 && !strings.Contains(input, "tool observation") {
+			t.Fatal(input)
 		}
 		x.Conversation.Session = o.Session
 		x.Conversation.Context = x.Conversation.Context.Append(run.Exchange{Delta: delta, Reply: o.Outcome.Value})

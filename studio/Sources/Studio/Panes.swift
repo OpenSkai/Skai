@@ -4,34 +4,7 @@ extension Workspace {
   var conversation: some View {
     VStack(spacing: 0) {
       if s.chat.isEmpty {
-        Spacer()
-        VStack(alignment: .leading, spacing: 16) {
-          Text("What’s on your mind?").font(.system(size: 38, weight: .medium, design: .serif))
-          Text("Ask about \(s.folder.lastPathComponent), or start with an idea.").font(
-            .system(size: 16)
-          ).foregroundStyle(Color.quiet)
-          Spacer().frame(height: 6)
-          ForEach(
-            [
-              ("text.alignleft", "Summarize the key files"),
-              ("point.3.connected.trianglepath.dotted", "How do these files fit together?"),
-            ], id: \.1
-          ) { icon, title in
-            Button {
-              s.draft = title
-              typing = true
-            } label: {
-              HStack(spacing: 14) {
-                Image(systemName: icon).frame(width: 18).foregroundStyle(Color(0xc6b3fa))
-                Text(title).font(.system(size: 15))
-                Spacer()
-                Image(systemName: "arrow.up.left").font(.caption).foregroundStyle(Color.quiet)
-              }.contentShape(Rectangle()).padding(.vertical, 6)
-            }
-            Divider()
-          }
-        }.frame(maxWidth: 550).padding(.horizontal, 40)
-        Spacer()
+        planetWelcome
       } else {
         log(s.chat)
       }
@@ -44,6 +17,7 @@ extension Workspace {
           .overlay(alignment: .topLeading) {
             if s.draft.isEmpty {
               Text("Message Think…").foregroundStyle(Color.quiet).allowsHitTesting(false)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             TextEditor(text: $s.draft)
               .scrollContentBackground(.hidden).focused($typing)
@@ -88,10 +62,11 @@ extension Workspace {
           )
           .help(s.running == .think ? "Stop" : "Send (⌘↩)")
         }.font(.system(size: 12)).foregroundStyle(Color.quiet)
-      }.padding(18).background(Color(0x1e1f2c), in: RoundedRectangle(cornerRadius: 19))
+      }.padding(18).background(Color(0x101d2e), in: RoundedRectangle(cornerRadius: 19))
         .overlay(
           RoundedRectangle(cornerRadius: 19).stroke(typing ? Color.ice.opacity(0.55) : .line)
         )
+        .frame(maxWidth: 790)
         .padding(.horizontal, 36).padding(.vertical, 12)
       Text("Think shares messages and file observations with Claude.   ⇧↩ New line   ⌘↩ Send")
         .font(.system(size: 11)).foregroundStyle(Color.quiet).padding(.bottom, 22)
@@ -136,7 +111,8 @@ extension Workspace {
               VStack(alignment: .leading, spacing: 7) {
                 Text(event.kind == "user" ? "You" : event.kind == "error" ? "Session" : "Think")
                   .font(.headline).foregroundStyle(event.kind == "error" ? Color.orange : accent)
-                Text(event.kind == "reply" ? handles(event.text) : AttributedString(event.text))
+                let linked = event.kind == "reply" || event.kind == "user"
+                Text(linked ? handles(event.text) : AttributedString(event.text))
                   .font(.system(size: 15)).lineSpacing(4)
                   .environment(\.openURL, OpenURLAction { url in
                     if url.scheme == "skyra-handle", let n = Int(url.host() ?? "") { s.inspect(n) }
@@ -167,7 +143,10 @@ extension Workspace {
           )
           .textSelection(.enabled).id(event.id)
         }
-      }.padding(.horizontal, 36)
+      }
+      .frame(maxWidth: s.mode == .think ? 790 : nil)
+      .frame(maxWidth: .infinity)
+      .padding(.horizontal, 36)
     }
   }
 
@@ -249,7 +228,7 @@ extension Workspace {
               }
             }
           }
-      }.background(Color(0x191b28), in: RoundedRectangle(cornerRadius: 14))
+      }.background(Color(0x0b1626), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.line))
       HStack {
         Text("Run output").font(.headline)

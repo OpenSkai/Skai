@@ -27,6 +27,13 @@ func handles(_ text: String) -> AttributedString {
   return out + AttributedString(text[start...])
 }
 
+extension Session {
+  func insertReference(_ level: Int) {
+    if let last = draft.last, !last.isWhitespace { draft += " " }
+    draft += "$\(level) "
+  }
+}
+
 extension Workspace {
   @ViewBuilder var drawer: some View {
     if let e = s.drawer {
@@ -56,7 +63,7 @@ extension Workspace {
           }.padding(20).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
         }
       }
-      .frame(width: 460).background(Color(0x171823))
+      .frame(width: 375).background(Color(0x0b1421))
       .overlay(alignment: .leading) { Divider() }
       .transition(.move(edge: .trailing))
     }
@@ -82,6 +89,12 @@ extension Workspace {
     HStack {
       Text("Value").font(.caption.bold()).foregroundStyle(Color.quiet)
       Spacer()
+      if let level = e.level {
+        Button("Insert $\(level)") {
+          s.insertReference(level)
+          typing = true
+        }.font(.caption).foregroundStyle(Color.ice).help("Reference this handle in your message")
+      }
       Button("Copy") {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(e.text, forType: .string)

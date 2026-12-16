@@ -161,6 +161,8 @@ struct ProjectView: View {
   @ObservedObject var session: Session
   @StateObject private var browser: ProjectBrowser
   @Binding var focus: String
+  @State private var mapVisible = true
+  @State private var showRevisions = false
   @State private var search = ""
   @State private var revision = "HEAD"
   @State private var filter = "All"
@@ -181,30 +183,34 @@ struct ProjectView: View {
     focus = path
     browser.selected = browser.directories[path]?.id
   }
-  var body: some View {
-    VStack(spacing: 0) {
-      HStack(spacing: 12) {
+  var revisionControls: some View {
+    HStack(spacing: 12) {
+      Button {
+        focusOn(".")
+      } label: {
+        Label(browser.folder.lastPathComponent, systemImage: "folder").lineLimit(1)
+      }.help("Show the full workspace")
+      if focus != "." {
+        Image(systemName: "chevron.right").foregroundStyle(Color.quiet)
+        Text(verbatim: focus).lineLimit(1).truncationMode(.head).foregroundStyle(Color.ice).help(
+          focus)
         Button {
           focusOn(".")
         } label: {
-          Label(browser.folder.lastPathComponent, systemImage: "folder").lineLimit(1)
-        }.help("Show the full workspace")
-        if focus != "." {
-          Image(systemName: "chevron.right").foregroundStyle(Color.quiet)
-          Text(verbatim: focus).lineLimit(1).truncationMode(.head).foregroundStyle(Color.ice).help(
-            focus)
-          Button {
-            focusOn(".")
-          } label: {
-            Image(systemName: "xmark.circle.fill")
-          }.help("Clear focus")
-        }
-        Spacer()
-        if browser.loading { ProgressView().controlSize(.small) }
-        Button("Working tree", systemImage: "arrow.clockwise") { Task { await browser.load() } }
-        TextField("Git ref", text: $revision).frame(width: 90)
-        Button("Inspect revision") { Task { await browser.load("show", ref: revision) } }
-      }.padding(14).disabled(browser.loading)
+          Image(systemName: "xmark.circle.fill")
+        }.help("Clear focus")
+      }
+      Spacer()
+      if browser.loading { ProgressView().controlSize(.small) }
+      Button("Working tree", systemImage: "arrow.clockwise") { Task { await browser.load() } }
+      TextField("Git ref", text: $revision).frame(width: 90)
+      Button("Inspect revision") { Task { await browser.load("show", ref: revision) } }
+    }.padding(14).disabled(browser.loading)
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      if browser.snapshot == nil { revisionControls }
       if !browser.error.isEmpty {
         Text(browser.error).foregroundStyle(.orange).textSelection(.enabled).padding(10)
       }
@@ -214,16 +220,31 @@ struct ProjectView: View {
         let root = browser.directories[focus] ?? browser.directories["."]!
         let scoped = browser.scoped(focus)
         HStack(spacing: 12) {
-          Image(systemName: "arrow.triangle.branch").foregroundStyle(Color.ice)
-          Text(
-            snapshot.branch.isEmpty
-              ? (snapshot.head.isEmpty ? "Local folder" : "Detached") : snapshot.branch
-          ).lineLimit(1).truncationMode(.middle)
-          Text(String(snapshot.head.prefix(9))).font(.body.monospaced()).foregroundStyle(
-            Color.quiet)
+          Picker("View", selection: $mapVisible) {
+            Text("Galaxy").tag(true)
+            Text("Tree").tag(false)
+          }.labelsHidden().pickerStyle(.segmented).frame(width: 142)
+          if focus != "." {
+            Button { focusOn(".") } label: {
+              Label(focus, systemImage: "xmark.circle").lineLimit(1).truncationMode(.head)
+            }.help("Clear focus")
+          }
           Spacer()
-          Text("Tree " + tree.revision.prefix(9)).font(.caption.monospaced()).help(tree.revision)
-          Text("\(scoped.count) nodes").foregroundStyle(Color.quiet)
+          if browser.loading { ProgressView().controlSize(.small) }
+          Button { showRevisions = true } label: {
+            HStack {
+              Image(systemName: "arrow.triangle.branch")
+              Text(snapshot.historical ? String(snapshot.head.prefix(9)) :
+                snapshot.branch.isEmpty ? "Working tree" : snapshot.branch)
+                .lineLimit(1).truncationMode(.middle)
+              Image(systemName: "chevron.down").font(.caption)
+            }
+          }
+          .help("Refresh or inspect a revision")
+          .popover(isPresented: $showRevisions) {
+            revisionControls.frame(width: 560).buttonStyle(.bordered)
+          }
+          Text(scoped.count == 1 ? "1 node" : "\(scoped.count) nodes").foregroundStyle(Color.quiet).help(tree.revision)
           if snapshot.historical {
             Label("Read only", systemImage: "lock")
           } else {
@@ -244,30 +265,35 @@ struct ProjectView: View {
         }.padding(12).disabled(browser.loading)
         Divider()
         HStack(spacing: 0) {
-          VStack(spacing: 8) {
-            TextField("Find a node", text: $search).textFieldStyle(.roundedBorder).padding(
-              [.top, .horizontal], 10)
-            Picker("Show", selection: $filter) {
-              Text("All").tag("All")
-              Text("No intent \(scoped.lazy.filter(\.undocumented).count)").tag("Intent")
-              Text("Unfilled \(scoped.lazy.filter(\.missing).count)").tag("Missing")
-            }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 10)
-            List(selection: $browser.selected) {
-              label(root)
-              if search.isEmpty && filter == "All" {
-                OutlineGroup(root.children ?? [], children: \.children) { item in label(item) }
-              } else {
-                ForEach(
-                  scoped.filter { item in
-                    item.id != root.id
-                      && (search.isEmpty || item.name.localizedCaseInsensitiveContains(search))
-                      && (filter == "All"
-                        || (filter == "Intent" ? item.undocumented : item.missing))
-                  }
-                ) { item in label(item) }
-              }
-            }.id(root.id).scrollContentBackground(.hidden)
-          }.frame(width: 320)
+          if mapVisible {
+            ProjectGalaxy(root: root, tree: tree, selection: $browser.selected)
+              .id(root.id).frame(maxWidth: .infinity)
+          } else {
+            VStack(spacing: 8) {
+              TextField("Find a node", text: $search).textFieldStyle(.roundedBorder).padding(
+                [.top, .horizontal], 10)
+              Picker("Show", selection: $filter) {
+                Text("All").tag("All")
+                Text("No intent \(scoped.lazy.filter(\.undocumented).count)").tag("Intent")
+                Text("Unfilled \(scoped.lazy.filter(\.missing).count)").tag("Missing")
+              }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 10)
+              List(selection: $browser.selected) {
+                label(root)
+                if search.isEmpty && filter == "All" {
+                  OutlineGroup(root.children ?? [], children: \.children) { item in label(item) }
+                } else {
+                  ForEach(
+                    scoped.filter { item in
+                      item.id != root.id
+                        && (search.isEmpty || item.name.localizedCaseInsensitiveContains(search))
+                        && (filter == "All"
+                          || (filter == "Intent" ? item.undocumented : item.missing))
+                    }
+                  ) { item in label(item) }
+                }
+              }.id(root.id).scrollContentBackground(.hidden)
+            }.frame(width: 320)
+          }
           Divider()
           if let id = browser.selected, let slot = tree.nodes[id] {
             ProjectDetail(
@@ -275,6 +301,8 @@ struct ProjectView: View {
               focusRoot: root.id,
               focusOn: focusOn
             )
+            .frame(maxWidth: mapVisible ? 400 : .infinity)
+            .background(mapVisible ? Color(0x0a1320) : .clear)
             .id([
               id, slot.revision, snapshot.head, snapshot.base, slot.implementation ?? "",
               snapshot.historical.description,
@@ -283,13 +311,15 @@ struct ProjectView: View {
             Spacer()
           }
         }.disabled(browser.loading)
-        Divider()
-        Text(
-          snapshot.historical
-            ? "Viewing committed source and metadata"
-            : "Focus filters this view. Saves update .skyra/project.json for the whole workspace."
-        )
-        .font(.caption).foregroundStyle(Color.quiet).padding(10)
+        if !mapVisible {
+          Divider()
+          Text(
+            snapshot.historical
+              ? "Viewing committed source and metadata"
+              : "Focus filters this view. Saves update .skyra/project.json for the whole workspace."
+          )
+          .font(.caption).foregroundStyle(Color.quiet).padding(10)
+        }
       } else {
         Spacer()
       }

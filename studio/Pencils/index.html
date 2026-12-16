@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:">
+<style>
+body { margin:0; overflow:hidden; background:#fbf9f2; user-select:none; -webkit-user-select:none }
+canvas {position:absolute; inset:0; touch-action:none}
+#grain {pointer-events:none; position:absolute; inset:0; opacity:.27; mix-blend-mode:overlay}
+textarea {position:absolute; bottom:48px; left:27%; width:48%; height:42px; opacity:0; pointer-events:none}
+</style>
+<canvas id="paper" aria-label="Infinite sketchbook"></canvas>
+<div id="grain"></div>
+<textarea aria-label="Message or slash command" spellcheck="false" autofocus></textarea>
+<script src="marked.umd.js"></script>
+<script src="markdown.js"></script>
+<script src="letters.js"></script>
+<script src="sessions.js"></script>
+<script src="composer.js"></script>
+<script src="pencil.js"></script>

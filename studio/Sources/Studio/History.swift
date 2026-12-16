@@ -55,6 +55,7 @@ struct SavedThink: Identifiable {
 
 struct HistoryPicker: View {
   @ObservedObject var s: Session
+  var book: PencilBook? = nil
   @Environment(\.dismiss) var dismiss
   @State private var items: [SavedThink] = []
   var body: some View {
@@ -66,7 +67,7 @@ struct HistoryPicker: View {
       List(items) { item in
         Button {
           dismiss()
-          s.restore(item)
+          if let book { book.open(item) } else { s.restore(item) }
         } label: {
           VStack(alignment: .leading, spacing: 5) {
             HStack {

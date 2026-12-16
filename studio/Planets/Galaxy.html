@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'">
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#050a12;color:#e8f3ff;font:13px -apple-system,sans-serif;user-select:none;color-scheme:dark}
+canvas,#labels{position:absolute;inset:0;cursor:grab;touch-action:none}
+canvas:active{cursor:grabbing}
+#labels{pointer-events:none}
+button,select{font:inherit;border:0;background:transparent;color:#bcd0e6;cursor:pointer;padding:7px}
+button:hover,select:hover{color:white;text-shadow:0 0 12px #a8dfff}
+button:disabled{opacity:.32;cursor:default}
+[hidden]{display:none!important}
+header,footer,.row{display:flex;align-items:center;gap:8px}
+header,footer{position:absolute;left:0;right:0;padding:9px 14px;background:linear-gradient(#060b14c0,transparent)}
+footer{bottom:0;background:linear-gradient(transparent,#060b14df);font-size:12px}
+#title{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#overlay,#open{color:#99dbff}
+#overlay.on,#event,.selected{color:#ffcf8b}
+.node{position:absolute;transform:translate(-50%,0);pointer-events:auto;text-align:center;max-width:25%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-weight:500;text-shadow:0 1px 4px black,0 0 9px #020814}
+.node small{display:block;font:10px Menlo,monospace;margin-top:4px;color:#afcde6}
+#playback{position:absolute;bottom:47px;left:5%;width:90%;padding:10px 14px;background:#091423ed;border:1px solid #93cfff26;border-radius:12px}
+#event{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+#seek{min-width:50px;flex:1;accent-color:#ffd198;height:3px}
+#count,small{font:10px Menlo,monospace;color:#9cb4cf}
+#hint{flex:1;color:#95acc4}
+#page{white-space:nowrap}
+@media(max-width:680px){#hint{visibility:hidden;width:0;white-space:nowrap}button{padding:5px}.node{font-size:11px}.node small{font-size:9px}header,footer,.row{gap:3px}}
+</style>
+<canvas id="sky"></canvas><div id="labels"></div>
+<header><button id="back">← Galaxy</button><span id="title"></span><button id="open"></button><button id="overlay" aria-pressed="false">✦　Dynamic overlay</button></header>
+<section id="playback" hidden>
+<div class="row"><small>SIMULATION</small><span id="event"></span><small id="count"></small></div>
+<div class="row"><button id="prev" aria-label="Previous event">|◀</button><button id="play">Play</button><button id="next" aria-label="Next event">▶|</button><input id="seek" type="range" min="0" step=".01" aria-label="Event"><select id="speed" aria-label="Speed"><option value=".5">½×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select><label><input id="follow" type="checkbox"> Follow</label></div>
+</section>
+<footer><span id="hint">Drag to orbit　·　Scroll to zoom</span><span id="page"><button id="left">‹</button><span id="pages"></span><button id="right">›</button></span><button id="minus" aria-label="Zoom out">−</button><button id="reset">Reset view</button><button id="plus" aria-label="Zoom in">＋</button><button id="motion">Pause</button></footer>
+<script src="galaxy.js"></script>

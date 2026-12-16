@@ -139,7 +139,7 @@ final class Channel {
     editorGoal = nil
     results = []
   }
-  // The local app lives at <repository>/build/Skyra Studio.app.
+  // The local app lives at <repository>/build/Skyra Planets.app.
   static var defaultWorkspace: URL {
     let build = Bundle.main.bundleURL.deletingLastPathComponent()
     let root = build.deletingLastPathComponent()

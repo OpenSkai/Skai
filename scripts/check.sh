@@ -8,4 +8,4 @@ bash -n build-runtime
 bash -n studio/build.sh
 (cd system && test -z "$(gofmt -l .)" && go vet ./... && go test -race -count=1 ./...)
 ./studio/build.sh
-codesign --verify --deep --strict "build/Skyra Studio.app"
+codesign --verify --deep --strict "build/Skyra Planets.app"
