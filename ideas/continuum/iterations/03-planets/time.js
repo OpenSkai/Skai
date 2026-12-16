@@ -11,9 +11,9 @@ const sampleNodes=[
 const calls=[[0,1,'call'],[0,2,'call'],[1,3,'spawn'],[1,4,'spawn'],[2,5,'call'],[2,6,'call']]
 let view=0,sel=0,demo=0,tree=0,nodes,routes
 const num=i=>String(i+1).padStart(2,'0'),pick=i=>{sel=i;if(!exploded&&target>1.1)focus=i;draw()},buttons=(names,v,action)=>names.map((n,i)=>`<button class="${i===v?'active':''}" onclick="${action==="view"?"setTab":"setTree"}(${i})">${n}</button>`).join('')
-import reader from './read.json'
-import lister from './list.json'
-let galaxy=false,program,entry
+import reader from '../../../../system/examples/read.json'
+import lister from '../../../../system/examples/list.json'
+let galaxy=true,depth=0,spin=0,program,entry
 const profile=(name,source,description,p)=>({name,source,description,p})
 function sketch(name,desc,records,edges,start=0){
 let Nodes={},Routes=[],Intents={}
@@ -47,12 +47,15 @@ routes=(program.Routes||[]).map(r=>[ids.indexOf(r.From),ids.indexOf(r.To),r.Spaw
 }
 function draw(){
 load()
+build()
 $('sample').value=galaxy?'g':String(demo)
-$('hint').textContent='Scroll over a node to focus　·　Drag to orbit'
-$('rev').textContent=systems[demo].source+'　/　'+program.Revision
-$('name').textContent=systems[demo].name
+$('back').hidden=galaxy;$('tabs').hidden=galaxy
+$('hint').textContent=galaxy?'Click a star to select　·　Scroll in to open':'Scroll over a node to focus　·　Scroll out for the galaxy'
+$('rev').textContent=galaxy?'Workspace　/　'+systems.length+' programs':systems[demo].source+'　/　'+program.Revision
+$('name').textContent=galaxy?'Program galaxy':systems[demo].name
 $('tabs').innerHTML=buttons(['Program','Impact','Coverage','Reviews'],view,'view')
-$('limits').innerHTML='<label>Program limits</label>'+Object.entries(program.Limits).map(([k,v])=>'<span>'+k+' <b>'+v.toLocaleString('en-US')+'</b></span>').join('')
+let totals=[['Programs',systems.length],['Nodes',systems.reduce((n,s)=>n+Object.keys(s.p.Nodes).length,0)],['Routes',systems.reduce((n,s)=>n+(s.p.Routes||[]).length,0)]]
+$('limits').innerHTML=galaxy?'<label>Workspace</label>'+totals.map(([k,v])=>'<span>'+k+' <b>'+v+'</b></span>').join(''):'<label>Program limits</label>'+Object.entries(program.Limits).map(([k,v])=>'<span>'+k+' <b>'+v.toLocaleString('en-US')+'</b></span>').join('')
 refresh();if(view>=2)sheet()
 inspect();controls()
 }
@@ -66,6 +69,9 @@ return '<button class="line '+(sel===i?'selected':'')+'" onclick="pick('+i+')"><
 function host(i){return Object.entries(program.Endpoints||{}).filter(([k,e])=>e.Host&&e.Receivers.includes(ids[i])).map(([k])=>k).join(', ')}
 const pair=(k,v)=>'<div class=pair>'+k+'<code>'+v+'</code></div>'
 function inspect(){
+if(galaxy){let s=systems[demo],p=s.p
+$('info').innerHTML='<label>Program　/　'+p.Revision+'</label><h2>'+s.name+'</h2><p>'+s.description+'</p><hr>'+pair('Source',s.source)+pair('Nodes',Object.keys(p.Nodes).length)+pair('Routes',(p.Routes||[]).length)+pair('Entry',p.Nodes[p.Entry]?.Name||'—')+'<button class=link onclick="enter('+demo+')">Open program　→</button><hr><label>Programs</label>'+systems.map((x,k)=>'<button class=index onclick="pickStar('+k+')"><span style="color:'+(k===demo?'#ffdbab':'')+'">'+x.name+'</span><small>'+Object.keys(x.p.Nodes).length+(Object.keys(x.p.Nodes).length===1?' node · ':' nodes · ')+x.source+'</small></button>').join('')
+return}
 let [n,img,t,parent,cap]=nodes[sel],record=records[sel],connected=routes.filter(([a,b])=>a===sel||b===sel)
 $('info').innerHTML='<label>'+[!sel?'Root':'',entry===sel?'Entry':'',ids[sel]].filter(Boolean).join(' / ')+'</label><h2>'+n+'</h2><p>'+(t||record.Name)+'</p>'+(!t?'<small>No intent declared</small>':'')+'<hr>'+pair('Parent',parent<0?'—':nodes[parent][0])+pair('Image',img)+pair('Directory',record.Directory)+pair('Revision',record.Revision)+(record.Implementation?pair('Implementation',record.Implementation):'')+'<hr><label>Capabilities</label><p>'+(cap||'None declared')+'</p>'+(demo===1?pair('Commands',commands[sel].join(', ')):'')+(record.Bindings||[]).map(b=>pair('FD '+b.FD+' · '+b.Path,b.Rights.join(', '))).join('')+(host(sel)?pair('Host receiver',host(sel)):'')+'<hr><label>Invocation routes</label>'+ (connected.map(([a,b,k,r])=>'<button class=link onclick="pick('+(a===sel?b:a)+')">'+(a===sel?'→ ':'← ')+nodes[a===sel?b:a][0]+'<small>'+k+' · '+r.Mode+' · '+(r.AnyInput?'any input':JSON.stringify(r.Input))+'</small></button>').join('')||'<p>None</p>')+(view===1?pair('Downstream',reach(sel).length-1):'')
 }
@@ -98,16 +104,30 @@ function glow(parent,size,color,intensity){
 let c=document.createElement('canvas');c.width=c.height=128;let ctx=c.getContext('2d'),g=ctx.createRadialGradient(64,64,0,64,64,64)
 ;[1,.44,.12,0].forEach((a,i)=>g.addColorStop([0,.12,.42,1][i],'rgba(255,255,255,'+a+')'));ctx.fillStyle=g;ctx.fillRect(0,0,128,128)
 let spr=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(c),color,opacity:intensity,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));spr.scale.setScalar(size);parent.add(spr);return spr}
-const silver=new T.MeshPhongMaterial({color:0x536679,specular:0xffffff,shininess:25,flatShading:true,side:T.DoubleSide})
-function machine(p,r){
-let geo=new T.IcosahedronGeometry(r,1),pos=geo.attributes.position,vs=[]
-for(let i=0;i<pos.count;i+=3){
-let tri=[0,1,2].map(j=>new V().fromBufferAttribute(pos,i+j)),mid=tri.reduce((a,b)=>a.add(b),new V()).multiplyScalar(1/3)
-for(let v of tri)vs.push(...v.lerp(mid,.075).toArray())}
-let plates=new T.BufferGeometry();plates.setAttribute('position',new T.Float32BufferAttribute(vs,3));plates.computeVertexNormals()
-add(p,plates,silver);add(p,new T.SphereGeometry(r*.92,40,32),new T.MeshBasicMaterial({color:0xa9ebff}))
+// Nodes are planets. A node's image picks the palette, so frames running the
+// same executable look alike. Moons are rocky.
+const palettes=[[0x1d4e74,0x5fa8d3,0xcfeaf5],[0x6e4227,0xd29a5c,0xf3dcb4],[0x3b3170,0x8f7fd6,0xe2dbff],[0x1f5a45,0x6cc49a,0xd6f2e3],[0x6a2b3a,0xd27f92,0xf9d9e0],[0x5a5528,0xc9bd6b,0xf3edc7]]
+const tone=image=>palettes[[...image].reduce((h,c)=>(h*31+c.charCodeAt(0))>>>0,7)%palettes.length]
+const surfaces={}
+function surface(image,rocky){
+let key=image+rocky;if(surfaces[key])return surfaces[key]
+let c=document.createElement('canvas');c.width=256;c.height=128
+let g=c.getContext('2d'),img=g.createImageData(256,128),[dark,mid,light]=tone(image).map(x=>new T.Color(x)),seed=[...key].reduce((h,ch)=>h+ch.charCodeAt(0),0)%97,col=new T.Color()
+for(let y=0;y<128;y++)for(let x=0;x<256;x++){
+let u=x/256*tau,v=y/128,t=rocky?.5+.22*Math.sin(u*3+seed)*Math.sin(v*9+seed)+.14*Math.sin(u*11+v*23+seed)+.08*Math.sin(u*29-v*41)
+:.5+.3*Math.sin(v*22+seed+1.6*Math.sin(u*2+v*7+seed)+.5*Math.sin(u*5-v*3))+.13*Math.sin(v*61+Math.sin(u*3)+seed)
+t=Math.max(0,Math.min(1,t));col.copy(t<.5?dark:mid).lerp(t<.5?mid:light,t<.5?t*2:t*2-1)
+if(rocky)col.lerp(new T.Color(0x8d939b),.55)
+let o=4*(y*256+x);img.data[o]=col.r*255;img.data[o+1]=col.g*255;img.data[o+2]=col.b*255;img.data[o+3]=255}
+g.putImageData(img,0,0)
+if(rocky){let q=seed+1,r=()=>(q=q*16807%2147483647)/2147483647
+for(let i=0;i<22;i++){let x=r()*256,y=20+r()*88,d=2+r()**2*9,f=g.createRadialGradient(x,y,0,x,y,d);f.addColorStop(0,'#0000004d');f.addColorStop(.75,'#00000026');f.addColorStop(.9,'#ffffff30');f.addColorStop(1,'#ffffff00');g.fillStyle=f;g.fillRect(x-d,y-d,2*d,2*d)}}
+let tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;return surfaces[key]=tex}
+const halo=color=>new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:{c:{value:new T.Color(color)}},vertexShader:'varying vec3 n;void main(){n=normalMatrix*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'uniform vec3 c;varying vec3 n;void main(){float f=1.-abs(normalize(n).z);gl_FragColor=vec4(c,pow(f,2.5)*.8);}'})
+function planet(p,r,image,rocky){
+add(p,new T.SphereGeometry(r,48,32),new T.MeshPhongMaterial({map:surface(image,rocky),shininess:rocky?2:14,specular:0x1b2a38}))
+add(p,new T.SphereGeometry(r*1.1,48,32),halo(tone(image)[2]))
 }
-machine(core,.62)
 const rim=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,vertexShader:'varying vec3 n;void main(){n=normalMatrix*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:'varying vec3 n;void main(){float f=1.-abs(normalize(n).z);gl_FragColor=vec4(.30,.69,1.,.025+pow(f,3.)*.9);}'})
 add(shell,new T.SphereGeometry(1.17,96,64),rim)
 for(let j=-7;j<=7;j++){let y=j*.15;orbit(shell,Math.sqrt(1.17**2-y*y),.17).position.y=y}
@@ -118,8 +138,30 @@ for(let j=0;j<4;j++)orbit(hoops,1.59,.96,0xffd199,j*PI/2,j*PI/2+.69)
 glow(shell,6,0x2878e9,.42)
 const backdrop=new T.Group();world.add(backdrop)
 for(let r of [2.66,3.98,4.12,4.8])orbit(backdrop,r,.19)
-const coords=[[0,0,0],[-2.6,0,-.35],[2.6,0,-.35],[-3.45,.47,-2],[-3.38,-.35,2.1],[3.45,.47,-2],[3.38,-.35,2.1]]
-const bodies=coords.map((p,i)=>{let m=new T.Group();world.add(m);m.position.set(...p);if(i){machine(m,i<=2?.235:.168);orbit(m,i<=2?.39:.31,.8);glow(m,1.55,0x53baff,.64)}return m})
+let coords=[],depths=[],bodies=[],belts=[],built
+// The root sits at the center. Its children share one orbit, split between the
+// left and right so the tilted view never puts one in front of the core, and
+// balanced by subtree size. Every deeper node is a moon fanned out beyond its parent.
+function layout(){
+coords=nodes.map(()=>[0,0,0]);depths=nodes.map(()=>0)
+let kids=i=>nodes.map((n,j)=>j).filter(j=>j&&(nodes[j][3]===i||!i&&nodes[j][3]<0)),size=i=>1+kids(i).reduce((n,j)=>n+size(j),0)
+let moons=(i,r,a0,depth)=>kids(i).forEach((j,k,all)=>{
+let a=a0+(all.length>1?(k/(all.length-1)-.5)*2.2/depth:0),c=coords[i]
+coords[j]=[c[0]+r*Math.cos(a),0,c[2]+r*Math.sin(a)];depths[j]=depth+1;moons(j,r*.56,a,depth+1)})
+let sides=[[],[]],weight=[0,0]
+for(let j of kids(0).sort((a,b)=>size(b)-size(a))){let side=weight[0]>weight[1]?1:0;sides[side].push(j);weight[side]+=size(j)}
+sides.forEach((list,side)=>list.forEach((j,m)=>{let a=(side?0:PI)+(m-(list.length-1)/2)*.75
+coords[j]=[2.66*Math.cos(a),0,2.66*Math.sin(a)];depths[j]=1;moons(j,1.49,a,1)}))
+}
+function build(){
+if(built===demo)return;built=demo
+bodies.forEach(o=>world.remove(o));belts.forEach(b=>energy.remove(b.g))
+layout()
+bodies=coords.map((p,i)=>{let m=new T.Group();world.add(m);m.position.set(...p);if(i){planet(m,depths[i]<2?.235:.168,nodes[i][1],depths[i]>1);orbit(m,depths[i]<2?.39:.31,.5);glow(m,1.3,tone(nodes[i][1])[2],.3)}return m})
+core.clear();let root=surface(nodes[0][1],false)
+add(core,new T.SphereGeometry(.6,64,48),new T.MeshPhongMaterial({map:root,emissiveMap:root,emissive:0xffffff,emissiveIntensity:.55,shininess:20}));add(core,new T.SphereGeometry(.66,48,32),halo(tone(nodes[0][1])[2]))
+belts=bodies.map(belt)
+}
 const beacon=glow(world,1.38,0xffa444,1);let ring=orbit(world,.47,.98,0xffd393)
 const axis=curve(world,[new V(0,-2.5,0),new V(0,2.55,0)],0xb7eaff,.5,true)
 const dots=[-2.5,2.55].map(y=>{let s=glow(world,.34,0xffe6ba,1);s.position.y=y;return s})
@@ -134,13 +176,17 @@ $('space').hidden=view>=2;$('stage').hidden=view<2
 if(view!==0)exploded=false;if(view>=2||exploded)playing=false
 if(exploded&&!paused)$('space').animate([{transform:'scale(.78)',opacity:.15},{transform:'scale(1)',opacity:1}],{duration:380,easing:'ease-out'})
 let own=!view&&tree
-$('switch').innerHTML=view===0?buttons(['Routes','Ownership'],tree,'tree'):''
-$('key').innerHTML=view===1?reach(sel).length-1+' downstream nodes':view>=2||!routes.length||exploded?'':own?'Parent → child':'<span style="color:#a9dfff">━━ Call</span>　　 <span style="color:#87efdb">┄┄ Spawn</span>'
-$('goal').innerHTML='<label>Goal　/　'+nodes[sel][0]+'</label><div>'+(nodes[sel][2]||'No intent declared')+'</div>'
-$('explode').hidden=view!==0;$('explode').textContent=exploded?'← Whole program':'Inspect layers　↗'
+$('switch').innerHTML=galaxy?'':view===0?buttons(['Routes','Ownership'],tree,'tree'):''
+$('key').innerHTML=galaxy?'☀ Star　=　program　　● Planet　=　node':view===1?reach(sel).length-1+' downstream nodes':view>=2||!routes.length||exploded?'':own?'Parent → child':'<span style="color:#a9dfff">━━ Call</span>　　 <span style="color:#87efdb">┄┄ Spawn</span>'
+$('goal').innerHTML=galaxy?'<label>Program　/　'+systems[demo].name+'</label><div>'+systems[demo].description+'</div>':'<label>Goal　/　'+nodes[sel][0]+'</label><div>'+(nodes[sel][2]||'No intent declared')+'</div>'
+$('explode').hidden=view!==0||galaxy;$('explode').textContent=exploded?'← Whole program':'Inspect layers　↗'
 $('motion').textContent=paused?'Resume':'Pause'
+if(galaxy){
+$('labels').innerHTML='';labels=[]
+suns.forEach((s,k)=>{let el=document.createElement('button');el.className='node star'+(k===demo?' chosen':'');el.innerHTML=systems[k].name+'<small>'+s.count+' node'+(s.count===1?'':'s')+'　·　'+systems[k].p.Revision+'</small>';el.onclick=()=>k===demo?enter(k):pickStar(k);$('labels').append(el);labels.push({obj:s.g,el,off:.3,dx:0})})
+resize();return}
 links.children.forEach(l=>{l.material.dispose();l.geometry.dispose()});links.clear()
-let connected=reach(sel);bodies.forEach((o,i)=>{o.position.set(...coords[i]);if(i>0){let depth=0,j=i;while(j>0){depth++;j=nodes[j]?.[3]??0}o.scale.setScalar(depth>1?.78:1)}});if(demo===1){bodies[3].position.set(...coords[5]);bodies[4].position.set(...coords[6])}
+let connected=reach(sel);bodies.forEach((o,i)=>{o.position.set(...coords[i]);if(i>0){let depth=0,j=i;while(j>0){depth++;j=nodes[j]?.[3]??0}o.scale.setScalar(depth>1?.78:1)}})
 if(own)for(let i=1;i<nodes.length;i++){
 const parent=nodes[i][3];if(parent<=0)continue
 const center=bodies[parent].position,d=bodies[i].position.clone().sub(center),tan=new V(-d.z,0,d.x).normalize().multiplyScalar(.68)
@@ -168,17 +214,32 @@ let smooth=paused?1:1-Math.exp(-dt*8)
 zoom+=(target-zoom)*smooth
 unit=Math.min(w/9.35,h/7.22)*zoom
 Object.assign(camera,{left:-w/2/unit,right:w/2/unit,top:h*.5/unit,bottom:-h*.5/unit});camera.updateProjectionMatrix()
-spiral.visible=!exploded;spiral.position.z=-5
-milky.material.opacity=Math.max(.045,.44-(zoom-.64)*.43)
-
-spiral.rotation.order='XYZ';spiral.rotation.x=.76+tilt;spiral.rotation.y=yaw;milky.rotation.y=clock*.008
+// The open program sits at its star at 1/K scale. Entering magnifies the
+// galaxy by K around that star while the program grows to full size.
+let ease=paused?1:1-Math.exp(-dt*3),goal=galaxy?0:1
+depth+=(goal-depth)*ease;if(Math.abs(goal-depth)<.002)depth=goal
+let k=K**depth;if(!paused)spin+=dt*.008*(1-depth)
+spiral.visible=galaxy||!exploded;spiral.scale.setScalar(k);spiral.position.set(0,0,-5)
+let wide=Math.max(.12,.62-(zoom-.88)*.2),near=Math.max(.045,.44-(zoom-.64)*.43)
+milky.material.opacity=wide*(1-depth)**1.5;haze.material.opacity=near*depth**2
+distant.visible=depth>0&&!exploded;distant.position.z=-5;distant.rotation.order='XYZ';distant.rotation.x=.76+tilt;distant.rotation.y=yaw;haze.rotation.y=spin
+spiral.rotation.order='XYZ';spiral.rotation.x=.76+tilt;spiral.rotation.y=yaw;milky.rotation.y=cosmos.rotation.y=spin
+spiral.updateMatrixWorld(true)
+let home=suns[demo].g.getWorldPosition(new V())
+spiral.position.x-=home.x*depth;spiral.position.y-=home.y*depth;home.multiplyScalar(1-depth)
+suns.forEach((s,j)=>{s.g.scale.setScalar(1/k);s.g.visible=j!==demo||depth<.03;s.planets.forEach((o,q)=>o.rotation.y=clock*.5/(q+1)+q*2.1)})
+for(let [j,s] of suns.entries()){let seq=sequences[j],i=Math.min(Math.floor(cursor),seq.length-1),f=state(i,seq),[n,kind]=seq[i]
+s.planets.forEach((o,q)=>{let x=dynamic&&f[q+1];o.mesh.material.color.setHex(x&&x.alive?hue[x.pid]:o.base);o.mesh.scale.setScalar(x&&x.alive&&n===q+1?1.7:1)})
+s.light.material.color.setHex(!dynamic?0xffc27a:kind==='Complete'?0x7d8aa0:hue[f[n].pid])}
+world.visible=depth>.03;world.scale.setScalar(k/K);world.position.set(home.x,home.y,0)
+$('labels').style.opacity=galaxy?1-T.MathUtils.smoothstep(depth,0,.4):T.MathUtils.smoothstep(depth,.6,1)
 world.rotation.order='XYZ';world.rotation.x=.45+tilt;world.rotation.y=yaw
 core.rotation.set(.45,clock*.19,.25);shell.rotation.y=-clock*.08;hoops.rotation.y=clock*.12
 shell.position.y=exploded?1.64:0;shell.scale.setScalar(exploded?.62:1);hoops.position.y=exploded?-1.53:0
 bodies.forEach((o,i)=>o.rotation.y=clock*.13+i)
 world.updateMatrixWorld(true)
 animateEnergy(dt)
-let center=bodies[focus].getWorldPosition(new V()).multiplyScalar(exploded?0:T.MathUtils.smoothstep(zoom,.98,1.79))
+let center=galaxy?home.multiplyScalar(Math.max(T.MathUtils.smoothstep(zoom,.95,2.4),depth)):depth<.99?home:bodies[focus].getWorldPosition(new V()).multiplyScalar(exploded?0:T.MathUtils.smoothstep(zoom,.98,1.79))
 camera.position.x+=(center.x-camera.position.x)*smooth;camera.position.y+=(center.y-camera.position.y)*smooth
 renderer.render(scene,camera)
 for(let {obj,el,off,dx} of labels){let p=obj.getWorldPosition(new V()).project(camera)
@@ -193,6 +254,11 @@ gl.onlostpointercapture=()=>drag=null
 gl.onpointerup=e=>{if(drag&&Math.hypot(e.clientX-drag[0],e.clientY-drag[1])<5&&!exploded){let r=gl.getBoundingClientRect();for(let {obj,el} of labels){let p=obj.getWorldPosition(new V()).project(camera);if(Math.hypot(e.clientX-r.left-w*(p.x+1)/2,e.clientY-r.top-h*(1-p.y)/2)<unit*(obj===bodies[0]?1.13:galaxy?.55:.38)){el.click();break}}}drag=null}
 function magnify(k){target=Math.min(exploded?1.35:4.3,Math.max(.62,target*k))}
 gl.onwheel=e=>{e.preventDefault()
+if(galaxy){
+if(e.deltaY<0&&target<=1.05){let r=gl.getBoundingClientRect(),min=Infinity,near=demo
+suns.forEach((s,k)=>{let p=s.g.getWorldPosition(new V()).project(camera),dist=Math.hypot(e.clientX-r.left-w*(p.x+1)/2,e.clientY-r.top-h*(1-p.y)/2);if(dist<min){min=dist;near=k}});pickStar(near)}
+magnify(Math.exp(-e.deltaY*.0022));if(target>2)enter(demo);return}
+if(!exploded&&e.deltaY>0&&target<=.63)return leave()
 if(!exploded&&e.deltaY<0&&target<=1.05){
 let r=gl.getBoundingClientRect(),min=Infinity
 for(let i=0;i<nodes.length;i++){
@@ -206,21 +272,39 @@ $('reset').onclick=()=>{resetCamera();follow=false;$('follow').checked=false}
 $('motion').onclick=()=>{paused=!paused;$('motion').textContent=paused?'Resume':'Pause'}
 $('sample').onchange=e=>{demo=e.target.selectedIndex;exploded=false;pick(0)}
 $('explode').onclick=()=>{exploded=!exploded;$('reset').click();target=1;draw()}
-Object.assign(window,{draw,pick})
+Object.assign(window,{draw,pick,enter,pickStar})
+// The selected program is demo in both views. The dynamic overlay and its
+// cursor carry across, clamped to the selected program's run.
+const K=8
+function select(k){if(k!==demo){demo=k;sel=0;now=-1;cursor=Math.min(cursor,sequences[k].length-1)}}
+function pickStar(k){select(k);draw()}
+function enter(k){select(k);galaxy=false;view=tree=0;follow=exploded=false;$('follow').checked=false;focus=0;target=.88;draw()}
+function leave(){galaxy=true;view=0;follow=exploded=false;$('follow').checked=false;focus=0;target=.88;draw()}
+$('back').onclick=leave
 window.setTab=(v)=>{view=v;draw()};window.setTree=(v)=>{tree=v;draw()}
 const spiral=new T.Group();scene.add(spiral)
 let seed=587,R=()=> (seed=seed*16807%2147483647)/2147483647
 const points=[],colors=[]
+// Each arm rises and falls along its length, so a tilted view shows stacked waves.
+const wave=(r,arm)=>.2*Math.sin(r*1.3+arm*2.1)*Math.min(1,r/1.5)
 for(let i=0;i<48000;i++){
 let r=R()**.78*5.6,a=r*.93+(i%3)*tau/3+(R()+R()+R()-1.5)*(.20+.33/(.25+r))+(i%5===0?R()*tau:0)
 let f=(.15+R()**5)*Math.min(1,(5.6-r)/2)
-points.push(r*Math.cos(a),(.08+.18/(r+.3))*(R()+R()-1),r*Math.sin(a))
+points.push(r*Math.cos(a),wave(r,i%3)+(.08+.18/(r+.3))*(R()+R()-1),r*Math.sin(a))
 colors.push(...new T.Color(r<1.08?0xffd09c:R()<.08?0xe69d73:0x6aa8ff).multiplyScalar(f).toArray())
 }
 let dust=new T.BufferGeometry()
 dust.setAttribute('position',new T.Float32BufferAttribute(points,3));dust.setAttribute('color',new T.Float32BufferAttribute(colors,3))
 let milky=new T.Points(dust,new T.PointsMaterial({size:1.25,sizeAttenuation:false,vertexColors:true,opacity:.52,transparent:true,depthWrite:false,blending:T.AdditiveBlending}))
 spiral.add(milky)
+// Inside a program the backdrop is the whole galaxy again, unmagnified.
+const distant=new T.Group(),haze=new T.Points(dust,milky.material.clone());distant.add(haze);scene.add(distant)
+const cosmos=new T.Group();spiral.add(cosmos)
+const suns=systems.map((s,k)=>{
+let g=new T.Group(),ids=[s.p.Root,...Object.keys(s.p.Nodes).filter(id=>id!==s.p.Root)],count=ids.length,r=1.35+k*.8,a=r*.93+(k%3)*tau/3;cosmos.add(g);g.position.set(r*Math.cos(a),wave(r,k%3),r*Math.sin(a))
+let light=glow(g,.7+.06*count,0xffc27a,.95);add(g,new T.SphereGeometry(.06,16,12),new T.MeshBasicMaterial({color:0xfff3dc}))
+let planets=ids.slice(1).map((id,j)=>{let o=new T.Group(),d=.17+.07*j;g.add(o);orbit(g,d,.3);o.base=tone(s.p.Nodes[id].Image)[1];o.mesh=add(o,new T.SphereGeometry(.026,12,10),new T.MeshBasicMaterial({color:o.base}));o.mesh.position.x=d;return o})
+return {g,count,light,planets}})
 // Each beat describes a simulated transition, independent of the camera.
 const sequences=[
 [[0,'Boot'],[1,'Call',0],[3,'Spawn',1],[4,'Spawn',1],[3,'Read'],[4,'Read'],[3,'Exit',1],[4,'Exit',1],[1,'Return',0],[2,'Call',0],[5,'Call',2],[5,'Return',2],[6,'Call',2],[6,'Return',2],[2,'Return',0],[0,'Complete']],
@@ -234,12 +318,12 @@ const energy=new T.Group();world.add(energy)
 function aura(size,col){let s=glow(energy,size,col,1);s.material.depthTest=false;s.renderOrder=20;return s}
 let flare=aura(6,hue[0]),ray=aura(1,0xffcca3)
 const wakes=Array.from({length:4},(_,i)=>{let l=orbit(energy,1,1,i%2?0xff9944:0xffefad);l.rotation.x=.6+i*.04;l.material.blending=T.AdditiveBlending;return l})
-const belts=bodies.map((o,i)=>{
+function belt(){
 let g=new T.Group();energy.add(g)
 let lamp=glow(g,1.7,hue[0],.9);lamp.material.depthTest=false;lamp.renderOrder=9
 let arcs=Array.from({length:6},(_,j)=>orbit(g,.51+j*.048,.9,0xffffff,j*.91,j*.91+1.35+j*.26))
 let dot=add(g,new T.SphereGeometry(.021,12,10),new T.MeshBasicMaterial({color:0xffffff}))
-return {g,lamp,arcs,dot}})
+return {g,lamp,arcs,dot}}
 const stream=Array.from({length:36},(_,j)=>aura(.29*(1-j/43),0xffebba))
 const filaments=Array.from({length:32},(_,j)=>{
 let a=j%4*1.57+.52,twist=Math.sin(j*43)*.17
@@ -252,10 +336,10 @@ plume.setAttribute('position',new T.BufferAttribute(sparks,3))
 const fire=new T.Points(plume,new T.PointsMaterial({size:1.7,sizeAttenuation:false,color:0xffb35a,opacity:.85,transparent:true,blending:T.AdditiveBlending,depthWrite:false}))
 fire.frustumCulled=false;energy.add(fire)
 function sequence(){return sequences[demo]}
-function state(t){
+function state(t,seq=sequence()){
 let frames=[],pid=0,count=0
 for(let j=0;j<=Math.floor(t);j++){
-let [n,k,a]=sequence()[j]
+let [n,k,a]=seq[j]
 if(['Boot','Call','Spawn'].includes(k))frames[n]={pid:k==='Call'?frames[a].pid:pid++,id:++count,root:k!=='Call',alive:true}
 if(['Exit','Return','Complete'].includes(k))frames[n].alive=false
 }
@@ -275,8 +359,10 @@ $('event').style.color=hex[p]
 $('counts').textContent=live.size+' active process'+(live.size===1?'':'es')+'　/　'+active.length+' frame'+(active.length===1?'':'s')
 $('processes').innerHTML=[...new Set(f.filter(Boolean).map(x=>x.pid))].map(id=>'<button onclick="locate('+f.findIndex(x=>x?.pid===id&&x.root)+')" style="color:'+hex[id]+';opacity:'+(live.has(id)?1:.48)+'">◉ P'+(id+1)+(live.has(id)?'':' exited')+'</button>').join('')
 $('description').textContent='P'+(p+1)+' · F'+f[n].id+'　'+(a==null?({Boot:'Entry frame created',Read:'Read through FD 3',List:'List through FD 3',Complete:'Run finished'})[k]:['Call','Spawn'].includes(k)?'From '+nodes[a][0]:'To '+nodes[a][0])
-if(follow&&!exploded){focus=n;target=n?1.92:1.18}
-for(let [j,label] of labels.entries()){
+if(follow&&!exploded&&!galaxy){focus=n;target=n?1.92:1.18}
+if(galaxy)suns.forEach((s,j)=>{let seq=sequences[j],e=Math.min(i,seq.length-1),sub=labels[j]?.el.querySelector('small');if(!sub)return
+sub.textContent=!dynamic?labels[j].base:seq[e][1]==='Complete'?'Complete':'Event '+(e+1)+' / '+seq.length+'　·　'+seq[e][1];sub.style.color=dynamic?hex[state(e,seq)[seq[e][0]].pid]:''})
+else for(let [j,label] of labels.entries()){
 if(exploded)break
 let sub=label.el.querySelector('small'),frame=f[j]
 sub.textContent=dynamic&&frame?'P'+(frame.pid+1)+' · F'+frame.id+' · '+(frame.alive?(j===n?'ACTIVE':'OPEN'):'DONE'):label.base
@@ -344,8 +430,8 @@ $('prev').onclick=()=>setTime(Math.floor(cursor)-1)
 $('next').onclick=()=>setTime(Math.floor(cursor)+1)
 $('rate').onchange=e=>speed=+e.target.value
 $('follow').onchange=e=>{follow=e.target.checked;if(follow)renderBeat();else resetCamera()}
-$('sample').innerHTML=systems.map((x,i)=>'<option value="'+i+'">'+x.name+'</option>').join('')
-$('sample').onchange=e=>{demo=e.target.selectedIndex;follow=false;$('follow').checked=false;exploded=false;view=sel=tree=cursor=0;now=-1;playing=dynamic&&!paused;resetCamera();draw()}
-window.onkeydown=e=>{if(e.key==='Escape'){exploded=false;resetCamera();draw()}if(dynamic&&view<2&&e.target===document.body){if(e.key==='ArrowLeft')$('prev').click();if(e.key==='ArrowRight')$('next').click();if(e.code==='Space'){e.preventDefault();$('toggle').click()}}}
+$('sample').innerHTML='<option value=g>Galaxy · all programs</option>'+systems.map((x,i)=>'<option value="'+i+'">'+x.name+'</option>').join('')
+$('sample').onchange=e=>e.target.value==='g'?leave():enter(+e.target.value)
+window.onkeydown=e=>{if(e.key==='Escape'){if(!galaxy&&!exploded)leave();else{exploded=false;resetCamera();draw()}}if(dynamic&&view<2&&e.target===document.body){if(e.key==='ArrowLeft')$('prev').click();if(e.key==='ArrowRight')$('next').click();if(e.code==='Space'){e.preventDefault();$('toggle').click()}}}
 
 window.onresize=()=>{sky();resize()};sky();draw();requestAnimationFrame(frame)
