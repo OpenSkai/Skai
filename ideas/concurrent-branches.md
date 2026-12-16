@@ -41,6 +41,9 @@ channel.
   every outstanding intent is unresolved. During a live run it is in flight.
   Today [`Drive`](../system/kernel/shell/shell.go) refuses to run while
   anything is outstanding.
+- An unresolved intent blocks only its frame and the ancestors waiting on
+  it. Other branches keep running. Exclusive write regions guarantee they
+  can't touch the files the uncertain operation may have changed.
 
 ## Exclusive write regions
 
