@@ -2,11 +2,11 @@ package provider
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"skyra/system/kernel/run"
+	"strings"
 	"time"
 )
 
@@ -27,12 +27,15 @@ func (c Claude) Exec(ctx context.Context, x run.Execute) (run.Observation, error
 	}
 	s := ClaudeSession{Model: c.Model, Dir: c.Directory}
 	old := x.Conversation.Session
-	delta := x.Value
+	delta := render(x.Value)
 	if old.ID != "" && old.System == x.System && old.Directory == c.Directory && old.Model == c.Model.Model && old.Effort == c.Model.Effort {
 		s.Resume(old.ID, old.System)
 	} else if x.Conversation.Context.Len() > 0 {
-		history, _ := json.Marshal(x.Conversation.Context.All())
-		delta = "Committed conversation\n" + string(history) + "\n" + delta
+		var history strings.Builder
+		for _, ex := range x.Conversation.Context.All() {
+			history.WriteString(render(ex.Delta) + "\n<reply>\n" + quote(ex.Reply) + "\n</reply>\n")
+		}
+		delta = "Committed conversation\n" + history.String() + "Continue from here.\n" + delta
 	}
 	reply, err := s.exchange(ctx, x.System, delta)
 	if err != nil {

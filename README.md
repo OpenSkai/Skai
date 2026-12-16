@@ -1,17 +1,6 @@
 # Skyra
 
-Skyra 2 treats intents as source. Reconstruction reads existing code into
-intents and compiles them back, with a differential check against the
-original. Construction, building from intents first, comes later. Both run
-on one capability kernel.
-
-- [system](system/README.md): the kernel, images and runtime, plus the
-  workers Studio launches
-- [studio](studio/README.md): the macOS desktop
-- [ideas](ideas/README.md): design decisions and open questions, starting
-  with [Studio on the kernel](ideas/studio-on-the-kernel.md)
-
-Skyra 1, the ocap agent runtime, is on `main`.
+read the code
 
 ## Build
 

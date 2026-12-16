@@ -1,6 +1,8 @@
 package process
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -96,4 +98,32 @@ func logOf(exchanges ...Exchange) *Log[Exchange] {
 		l = l.Append(e)
 	}
 	return l
+}
+
+// A delta carries new values and new names; state() lists every name again.
+func TestDeltaShowsChanges(t *testing.T) {
+	src := `def main(v):
+    return "\n".join([remember(v, "user"), evaluate("x = 1"), remember("again", "user"), state()])
+`
+	end := resume(t, src, Frame{Input: "hi"})
+	var d []Delta
+	for _, line := range strings.Split(end.Result.Value, "\n") {
+		var x Delta
+		if err := json.Unmarshal([]byte(line), &x); err != nil {
+			t.Fatalf("%v: %s", err, end.Result.Value)
+		}
+		d = append(d, x)
+	}
+	if len(d[0].Held) != 1 || d[0].Held[0].N != 2 || d[0].Held[0].From != "user" || d[0].Names != nil {
+		t.Errorf("first delta: %+v", d[0])
+	}
+	if d[1].Held != nil || !slices.Equal(d[1].Names, []string{"x"}) {
+		t.Errorf("evaluate delta: %+v", d[1])
+	}
+	if d[2].Names != nil || d[2].Held[0].N != 3 {
+		t.Errorf("second message: %+v", d[2])
+	}
+	if d[3].Held != nil || !slices.Equal(d[3].Names, []string{"x"}) {
+		t.Errorf("state: %+v", d[3])
+	}
 }

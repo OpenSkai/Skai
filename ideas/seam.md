@@ -105,6 +105,22 @@ committed exchanges. Only deltas go to a resumed CLI. The simulated CLI tests
 exercise stdin, arguments and directory. They make no claim about live
 provider availability, cache hits or cost.
 
+**The model sees what it can reference.** Decided 2026-12-16. A delta lists
+each newly held value with its number and its source: intent, a tool call,
+the program, or the sender the image named, such as `user`. The source is
+recorded next to the value, never written into it, so tools, files and
+replay get the bare value. After the values come any new names and the
+program's end; `state()` lists every name again. Facts fixed for the frame,
+its entry descriptors and caps, go once into the image's system prompt
+beside the intent. A descriptor from `open` is already held by the program
+that asked for it. The working directory is left out: file operations
+resolve through descriptors, so it matters only to `cd`, and `tools.pwd()`
+holds it on request. The runtime keeps the whole frame either way. The [Claude provider](../system/host/provider/render.go)
+renders the delta as `<held n from call>` elements whose attributes come from
+the runtime, so content cannot pose as a message. Another provider renders
+its own way. This changed what images send, so the image interface is 2 and
+runs pinned to 1 need their original runtime.
+
 ## Images, tools and migration
 
 **Explicit opt-in.** Existing descriptive nodes stay descriptive. A runnable

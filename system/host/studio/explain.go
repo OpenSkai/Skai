@@ -29,9 +29,8 @@ type handle struct {
 
 // explain finds $n in Think's history. A tool request records the level its
 // result takes. Each model request carries the delta Think sent, which holds
-// every new value exactly as the model saw it. A value no request returned
-// was held by the program in the model reply before that delta, or by the
-// person's message when the previous reply was not a program.
+// every new value exactly as the model saw it, with the source the runtime
+// recorded: a program the model wrote, or a message such as the person's.
 func explain(f *process.Frame, n int) handle {
 	h := handle{Kind: "handle", Level: n}
 	if n == 1 {
@@ -39,6 +38,7 @@ func explain(f *process.Frame, n int) handle {
 		return h
 	}
 	var shown *json.RawMessage
+	var from string
 	var tool *process.Exchange
 	program := ""
 	for _, ex := range f.History.All() {
@@ -50,10 +50,18 @@ func explain(f *process.Frame, n int) handle {
 			continue
 		}
 		if shown == nil {
-			var delta struct{ Held map[int]json.RawMessage }
+			var delta struct {
+				Held []struct {
+					N     int
+					From  string
+					Value json.RawMessage
+				}
+			}
 			if i := strings.IndexByte(q.Value, '{'); i >= 0 && json.Unmarshal([]byte(q.Value[i:]), &delta) == nil {
-				if v, ok := delta.Held[n]; ok {
-					shown, h.Program = &v, program
+				for _, v := range delta.Held {
+					if v.N == n {
+						shown, from, h.Program = &v.Value, v.From, program
+					}
 				}
 			}
 		}
@@ -72,10 +80,10 @@ func explain(f *process.Frame, n int) handle {
 	case shown == nil:
 		h.Error = fmt.Sprintf("Think has not shown $%d to the model.", n)
 		return h
-	case h.Program != "":
+	case from == "program":
 		h.Origin = "program"
 	default:
-		h.Origin = "message"
+		h.Origin, h.Program = "message", ""
 	}
 	if shown != nil && tool == nil {
 		var s string

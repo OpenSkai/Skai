@@ -83,7 +83,7 @@ func (r *Refusal) Error() string { return r.Code + ": " + r.Why }
 
 type Interface interface {
 	Declare(string)
-	Remember(string) string
+	Remember(value, from string) string
 	Fresh()
 	State() string
 	Evaluate(string) (string, error)
@@ -93,12 +93,13 @@ var _ Interface = (*Session)(nil)
 
 type Session struct {
 	generation                   int
-	view                         handles.Descriptors
 	conduit                      *Conduit
 	program, Turn, sent, Dropped int
 	globals                      sta.StringDict
 	literals                     map[site]string
 	held                         []any
+	sources                      []Source
+	shown                        shown
 	mismatch                     bool
 	thread                       *sta.Thread
 	end                          *Outcome
@@ -147,8 +148,8 @@ func runImage(source, initialDir string, c *Conduit, steps int) (End, error) {
 	f := c.Frame()
 	t := &sta.Thread{Name: "image", Print: func(*sta.Thread, string) {}}
 	t.SetMaxExecutionSteps(uint64(steps))
-	// Rebuild the descriptor view at entry, then reveal each derived fd
-	// only when the corresponding open returns in the transcript.
+	// The entry descriptors are the frame's, less those derived by an open
+	// in the transcript. The program that opened one holds its number.
 	d := maps.Clone(f.Descriptors)
 	for _, ex := range c.history {
 		if ex.Request.Op == "open" && ex.Outcome.Error == "" {
@@ -156,10 +157,21 @@ func runImage(source, initialDir string, c *Conduit, steps int) (End, error) {
 			delete(d, id)
 		}
 	}
-	s := &Session{view: d, conduit: c, thread: t, cwd: initialDir}
+	s := &Session{conduit: c, thread: t, cwd: initialDir}
 	c.Count(t.ExecutionSteps)
 	s.Fresh()
-	env := sta.StringDict{"intent": sta.String(f.Intent), "json": starjson.Module}
+	// The intent, entry descriptors and caps are fixed for the frame, so the
+	// image states them once in its system prompt rather than in each delta.
+	fds := sta.NewDict(len(d))
+	for _, fd := range slices.Sorted(maps.Keys(d)) {
+		rights := make([]sta.Value, len(d[fd].Rights))
+		for i, r := range d[fd].Rights {
+			rights[i] = sta.String(r)
+		}
+		fds.SetKey(sta.MakeInt(fd), starlarkstruct.FromStringDict(sta.String("descriptor"), sta.StringDict{"path": sta.String(d[fd].Path), "rights": sta.NewList(rights)}))
+	}
+	caps := starlarkstruct.FromStringDict(sta.String("caps"), sta.StringDict{"model": sta.MakeInt(f.Caps.Model), "exec": sta.MakeInt(f.Caps.Exec)})
+	env := sta.StringDict{"intent": sta.String(f.Intent), "descriptors": fds, "caps": caps, "json": starjson.Module}
 	for _, name := range strings.Fields("declare remember fresh state evaluate exec open call start spawn send receive join exit cd notify") {
 		env[name] = sta.NewBuiltin(name, s.builtin)
 	}
@@ -202,28 +214,66 @@ func (s *Session) Fresh() {
 		s.literals = map[site]string{}
 	}
 	s.held = []any{s.frame().Intent}
+	s.sources = []Source{{From: "intent"}}
+	s.shown = shown{}
 }
-func (s *Session) Remember(v string) string {
+
+// Delta is what the model sees after each step: the values the frame newly
+// holds, each with its source, and only the state that changed since the
+// last delta; state() lists every name again. Facts fixed for the frame,
+// its descriptors and caps, go in the image's system prompt instead. The
+// working directory matters only to cd, and tools.pwd() holds it. A provider
+// renders the delta for its model; the value itself is never prefixed.
+type Delta struct {
+	Held  []Held   `json:",omitempty"`
+	Names []string `json:",omitempty"`
+	End   *Outcome `json:",omitempty"`
+}
+type Held struct {
+	N int
+	Source
+	Value any
+}
+
+// Source says how the frame came to hold a value: From is intent, tool,
+// program, a coordination op, or what the image named a message's sender.
+// Call is the tool request or coordination target.
+type Source struct {
+	From string
+	Call string `json:",omitempty"`
+}
+
+// shown is the state the last delta carried.
+type shown struct{ names map[string]bool }
+
+// Remember holds a message the image received. Only the pinned image calls
+// it, so from names the sender, such as "user" for the person.
+func (s *Session) Remember(v, from string) string {
 	s.Turn++
 	s.sent = 0
 	s.Dropped = 0
-	s.held = append(s.held, v)
+	s.hold(v, Source{From: from})
 	return s.delta(len(s.held)-1, nil)
 }
-func (s *Session) State() string { return s.delta(len(s.held), nil) }
+func (s *Session) State() string {
+	s.shown = shown{}
+	return s.delta(len(s.held), nil)
+}
 func (s *Session) delta(from int, end *Outcome) string {
-	values := map[int]any{}
+	d := Delta{End: end}
 	for i := from; i < len(s.held); i++ {
-		values[i+1] = s.held[i]
+		d.Held = append(d.Held, Held{i + 1, s.sources[i], s.held[i]})
 	}
-	data, _ := json.Marshal(struct {
-		Held      map[int]any
-		Directory string
-		Names     []string
-		Bindings  handles.Descriptors
-		Caps      node.Caps
-		End       *Outcome
-	}{values, s.cwd, s.globals.Keys(), s.view, s.frame().Caps, end})
+	if s.shown.names == nil {
+		s.shown.names = map[string]bool{}
+	}
+	for _, name := range s.globals.Keys() {
+		if !s.shown.names[name] {
+			d.Names = append(d.Names, name)
+			s.shown.names[name] = true
+		}
+	}
+	data, _ := json.Marshal(d)
 	return string(data)
 }
 func (s *Session) Evaluate(src string) (string, error) {
@@ -256,16 +306,19 @@ func (s *Session) builtin(t *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []st
 			return sta.None, nil
 		}
 		return sta.String(s.State()), nil
-	case "declare", "remember", "evaluate":
+	case "remember":
+		var from string
+		if err = unpack("text", &val, "sender", &from); err != nil {
+			return nil, err
+		}
+		return sta.String(s.Remember(val, from)), nil
+	case "declare", "evaluate":
 		if err = unpack("text", &val); err != nil {
 			return nil, err
 		}
 		if name == "declare" {
 			s.Declare(val)
 			return sta.None, nil
-		}
-		if name == "remember" {
-			return sta.String(s.Remember(val)), nil
 		}
 		v, e := s.Evaluate(val)
 		return sta.String(v), e
@@ -351,9 +404,6 @@ func (s *Session) open(q Request) (sta.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	if b, ok := s.frame().Descriptors[n]; ok {
-		s.view[n] = b
-	}
 	return sta.MakeInt(n), nil
 }
 
@@ -394,10 +444,18 @@ func scalar(v sta.Value) (string, error) {
 	}
 	return text(h.value()), nil
 }
-func (s *Session) hold(v any) *Handle { s.held = append(s.held, v); return heldHandle(len(s.held), v) }
+func (s *Session) hold(v any, from Source) *Handle {
+	s.held = append(s.held, v)
+	s.sources = append(s.sources, from)
+	return heldHandle(len(s.held), v)
+}
+
+// authored is a value the program made or copied itself.
+var authored = Source{From: "program"}
+
 func (s *Session) operand(name string, v sta.Value) (*Handle, error) {
 	if str, ok := sta.AsString(v); ok && slices.Contains(s.frame().Grants, "create") {
-		return s.hold(str), nil
+		return s.hold(str, authored), nil
 	}
 	return handleArg(name, 0, v)
 }
@@ -454,7 +512,7 @@ func (s *Session) local(_ *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []sta.
 		}
 		return h.Slice(start, start+min(count, h.Len()-start), 1), nil
 	case "hold":
-		return s.hold(h.value()), nil
+		return s.hold(h.value(), authored), nil
 	case "done", "give_up":
 		s.end = &Outcome{Value: text(h.value())}
 		if name == "give_up" {
@@ -479,7 +537,7 @@ func (s *Session) tool(_ *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []sta.T
 		if err := sta.UnpackArgs(q.Op, args, kw); err != nil {
 			return nil, err
 		}
-		return s.hold(s.cwd), nil
+		return s.hold(s.cwd, Source{"tool", "pwd"}), nil
 	}
 	var v, p sta.Value
 	if err := sta.UnpackArgs(q.Op, args, kw, "fd", &q.FD, "path?", &p, "value?", &v); err != nil {
@@ -502,7 +560,11 @@ func (s *Session) tool(_ *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []sta.T
 	if e != nil {
 		return nil, e
 	}
-	return s.hold(map[string]any{"stdout": o.Value, "error": o.Error, "origin": s.cwd}), nil
+	call := fmt.Sprintf("%s(%d", q.Op, q.FD)
+	if q.Path != "" {
+		call += fmt.Sprintf(", %q", q.Path)
+	}
+	return s.hold(map[string]any{"stdout": o.Value, "error": o.Error, "origin": s.cwd}, Source{"tool", call + ")"}), nil
 }
 
 // Evaluated programs may request coordination, but cannot pass a raw
@@ -539,5 +601,5 @@ func (s *Session) coordinate(_ *sta.Thread, b *sta.Builtin, args sta.Tuple, kw [
 	if out.Error != "" {
 		return nil, errors.New(out.Error)
 	}
-	return s.hold(out.Value), nil
+	return s.hold(out.Value, Source{q.Op, q.Target}), nil
 }

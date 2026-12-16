@@ -9,7 +9,9 @@ import (
 	"skyra/system/kernel/handles"
 )
 
-const Interface = 1
+// Interface 2 changed the model delta: each held value names its source and
+// state appears only when it changes. Runs pinned to 1 need their original runtime.
+const Interface = 2
 
 func Digest(v any) string {
 	if p, ok := v.(Program); ok {

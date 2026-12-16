@@ -286,7 +286,7 @@ func TestDelayedResponseAndSynchronousGrant(t *testing.T) {
 
 func TestNoticeReplayAndLimit(t *testing.T) {
 	p := program(`def main(v):
-    remember("turn")
+    remember("turn", "user")
     label = "dynamic"
     if notify("note", label).ok:
         fail("dynamic status accepted")
