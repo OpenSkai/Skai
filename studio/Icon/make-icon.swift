@@ -13,7 +13,7 @@ func rgb(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> CGColor {
     CGColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: a)
 }
 
-// The TUI's palette (tui/wallpaper.go).
+// The night palette.
 let sky = (8.0, 10.0, 14.0)
 let satellite = (132.0, 188.0, 196.0)
 let corePeak = (104.0, 160.0, 168.0)

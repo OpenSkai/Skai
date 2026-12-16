@@ -12,10 +12,7 @@ nohup.out
 # Local builds
 /.skyra/
 /build/
-controller/bin/
 node_modules/
-website/assets/replay.wasm
-website/assets/wasm_exec.js
 
 # Generated reports and experimental output
 /ideas/checks/skyra-check-*.json

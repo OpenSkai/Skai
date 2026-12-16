@@ -41,10 +41,9 @@ a document re-read every turn. A workflow that ran once, and succeeded, should
 run again warm: without re-deriving it, and without paying the model to
 rediscover it.
 
-- **In the design:** memoized procedures keyed by input contract
-  ([`proposals/durable-storage.md`](proposals/durable-storage.md)); a resolve
+- **In the design:** memoized procedures keyed by input contract; a resolve
   record's completion hash names a whole finished sub-computation and is the
-  natural memo key ([thought 13](proposals/thoughts/13-dependencies.md)).
+  natural memo key.
 - **Built:** not yet. Deliberately deferred past the December evaluation.
 
 ### II. Every action is a typed claim; deviation is a fault
@@ -142,6 +141,4 @@ it since:
 | **I.** Compiled, remembered cognition | **designed**, deferred until the authority model is evaluated |
 
 The next revision of this document should come from the code pushing back,
-not from a nicer ontology. See [`README.md`](../README.md) for what runs today,
-and [`proposals/research-question.md`](proposals/research-question.md) for how it will
-be measured.
+not from a nicer ontology. See the [README](../README.md) for what runs today.

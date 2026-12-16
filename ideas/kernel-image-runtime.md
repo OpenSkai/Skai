@@ -2,6 +2,9 @@
 
 Proposed architecture after runtime 110 · Revised 2026-12-15
 
+Links into `controller/` point at the prototype, deleted in `a217d5f`.
+Read them with `git show c10f617:<path>`.
+
 The program defines how nodes coordinate. The image directs a single turn.
 The kernel decides which transitions are allowed. Its shell carries out
 those decisions through the journal, runtime and host.
