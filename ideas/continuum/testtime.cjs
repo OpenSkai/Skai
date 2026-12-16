@@ -1,0 +1,20 @@
+const {chromium}=require('playwright-core');(async()=>{let b=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader']});try{let p=await b.newPage({viewport:{width:1440,height:960}});p.setDefaultTimeout(3800);p.on('pageerror',e=>console.log(e.message));await p.goto('file://'+process.cwd()+'/Continuum.html')
+let shot=async n=>{await p.waitForTimeout(750);await p.screenshot({path:n+'.png'})}
+await p.click('#overlay');await p.waitForTimeout(330)
+await p.evaluate(()=>jump(.28));await shot('Boot')
+await p.evaluate(()=>jump(3.43));await shot('Replay')
+console.log(await p.innerText('#counts'))
+await p.click('#prev');console.log(await p.innerText('#counts'))
+await p.click('#next');await p.check('#follow')
+await p.click('#toggle');await p.waitForTimeout(500);await p.click('#toggle')
+for(let i=0;i<5;i++){
+await p.selectOption('#sample',String(i));let s=await p.evaluate(()=>{let states=[];for(let j=+document.querySelector('#seek').max;j>=0;j--){jump(j);states.push(document.querySelector('#counts').innerText)}return states})
+console.log(i,s.length,s[0],s.at(-1))
+}
+await p.selectOption('#sample','0')
+await p.click('#overlay');await p.mouse.move(240,340);await p.mouse.wheel(0,-490);await p.waitForTimeout(700)
+await p.click('#overlay');await p.evaluate(()=>jump(3.43));await shot('Zoom')
+await p.click('#reset');await p.click('#overlay')
+for(let i of [1,2,3,0])await p.locator('#tabs button').nth(i).click()
+await p.click('#explode');await p.keyboard.press('Escape')
+}finally{await b.close()}})()

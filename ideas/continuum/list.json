@@ -1,0 +1,16 @@
+{
+  "Revision": "demo-2",
+  "Root": "lister",
+  "Entry": "lister",
+  "Nodes": {
+    "lister": {
+      "Name": "Read text files beneath the workspace",
+      "Revision": "1",
+      "Directory": ".",
+      "Image": "system/act",
+      "Capabilities": ["list", "read"],
+      "Bindings": [{"FD": 3, "Path": ".", "Rights": ["list", "read"]}]
+    }
+  },
+  "Limits": {"Processes": 1, "Frames": 1, "Messages": 1, "Steps": 10000, "Bytes": 65536}
+}
