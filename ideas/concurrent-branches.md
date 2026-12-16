@@ -1,6 +1,6 @@
 # Concurrent branches
 
-Decision · 2026-12-15 · Builds on [directory descriptors](directory-descriptors.md)
+Decision · 2026-12-15 · Builds on [directory descriptors](directory-descriptors.md) and [linear-cost runs](linear-cost-runs.md)
 
 Branches of a cactus stack and spawned processes run at the same time. The
 time goes to external work, such as model calls, builds and tests, so
