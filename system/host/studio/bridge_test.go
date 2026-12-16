@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,18 +56,27 @@ func lines(v ...any) *bytes.Buffer {
 	return &b
 }
 
+// events returns the lines after status lines, which steps returns.
 func events(t *testing.T, out *bytes.Buffer) []map[string]any {
+	es, _ := split(t, out)
+	return es
+}
+
+func split(t *testing.T, out *bytes.Buffer) (all, steps []map[string]any) {
 	t.Helper()
-	var all []map[string]any
 	dec := json.NewDecoder(out)
 	for dec.More() {
 		var e map[string]any
 		if err := dec.Decode(&e); err != nil {
 			t.Fatal(err)
 		}
+		if e["type"] == "status" {
+			steps = append(steps, e)
+			continue
+		}
 		all = append(all, e)
 	}
-	return all
+	return all, steps
 }
 
 func kinds(es []map[string]any) string {
@@ -134,6 +144,76 @@ func TestThinkReadsWorkspaceAndResumes(t *testing.T) {
 	b = Bridge{Base: base, Provider: m}
 	if err := b.Serve(context.Background(), lines(open), &out); err == nil || !strings.Contains(err.Error(), "grants changed") {
 		t.Fatal(err)
+	}
+}
+
+func TestThinkStepsAndHandles(t *testing.T) {
+	ws, base := dirs(t)
+	m := &model{replies: []string{
+		`{"program":"r = tools.cat(3, held(2))\nfirst = find(r.stdout, \"quarterly\")"}`,
+		`{"message":"It says $3."}`,
+	}}
+	b := Bridge{Base: base, Provider: m}
+	var out bytes.Buffer
+	proto := float64(protocol.Version)
+	in := lines(thinkLine(ws, "open", "report.txt"),
+		map[string]any{"protocol": proto, "op": "handle", "level": 3},
+		map[string]any{"protocol": proto, "op": "handle", "level": 2},
+		map[string]any{"protocol": proto, "op": "handle", "level": 1},
+		map[string]any{"protocol": proto, "op": "handle", "level": 9},
+		map[string]any{"protocol": proto, "op": "context"})
+	if err := b.Serve(context.Background(), in, &out); err == nil || !strings.Contains(err.Error(), "EOF") {
+		t.Fatal(err)
+	}
+	es, steps := split(t, &out)
+	var trail []string
+	for _, s := range steps {
+		trail = append(trail, s["kind"].(string)+" "+s["text"].(string))
+	}
+	if strings.Join(trail, ",") != `model asking Claude,model wrote a program,cat tools.cat(3, "report.txt"),model asking Claude,model replied` || steps[2]["ref"] != "$3" {
+		t.Fatal(trail)
+	}
+	if kinds(es) != "reply,handle,handle,handle,handle,window" {
+		t.Fatal(kinds(es))
+	}
+	cat, message, intent, unknown, win := es[1], es[2], es[3], es[4], es[5]
+	if cat["origin"] != "tool" || cat["text"] != "quarterly numbers\n" || cat["request"] != `tools.cat(3, "report.txt")` ||
+		!strings.Contains(fmt.Sprint(cat["notices"]), "Read report.txt at transaction") || !strings.Contains(fmt.Sprint(cat["notices"]), "Unchanged since.") {
+		t.Fatal(cat)
+	}
+	if message["origin"] != "message" || message["text"] != "report.txt" || intent["origin"] != "intent" || unknown["error"] == nil || unknown["state"] == "" {
+		t.Fatal(message, intent, unknown)
+	}
+	// The scripted provider starts no Claude session, so there is no window.
+	if win["error"] == nil {
+		t.Fatal(win)
+	}
+
+	// A file that changed after the read says so.
+	os.WriteFile(filepath.Join(ws, "report.txt"), []byte("revised\n"), 0600)
+	open := thinkLine(ws, "open", "")
+	open["resume"] = true
+	out.Reset()
+	b = Bridge{Base: base, Provider: m}
+	b.Serve(context.Background(), lines(open, map[string]any{"protocol": proto, "op": "handle", "level": 3}), &out)
+	es = events(t, &out)
+	if h := es[len(es)-1]; !strings.Contains(fmt.Sprint(h["notices"]), "The file has changed since.") {
+		t.Fatal(h)
+	}
+}
+
+func TestDerivedHandleNamesItsProgram(t *testing.T) {
+	ws, base := dirs(t)
+	program := `r = tools.cat(3, held(2))\nhold(r.stdout)`
+	m := &model{replies: []string{`{"program":"` + program + `"}`, `{"message":"See $4."}`}}
+	b := Bridge{Base: base, Provider: m}
+	var out bytes.Buffer
+	in := lines(thinkLine(ws, "open", "report.txt"), map[string]any{"protocol": protocol.Version, "op": "handle", "level": 4})
+	b.Serve(context.Background(), in, &out)
+	es := events(t, &out)
+	h := es[len(es)-1]
+	if h["origin"] != "program" || h["program"] != "r = tools.cat(3, held(2))\nhold(r.stdout)" || h["text"] != "quarterly numbers\n" {
+		t.Fatal(h)
 	}
 }
 

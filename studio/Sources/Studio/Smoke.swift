@@ -35,6 +35,17 @@ import SwiftUI
   }
   do {
     try await snapshot("Think")
+    let links = handles("See $3 and ($12), not a$4, $$5, $6x or US$7.").runs.compactMap(\.link?.host)
+    guard links == ["3", "12"] else {
+      print("Handle links failed", links)
+      exit(1)
+    }
+    session.drawer = Event(
+      kind: "handle", text: "quarterly numbers\n", origin: "tool", level: 3,
+      request: #"tools.cat(3, "report.txt")"#, notices: ["Read report.txt at transaction 4. The file has changed since."])
+    try await snapshot("Handle")
+    session.drawer = nil
+    print("Passed handle links and drawer")
     session.draft = "firstsecond"
     try await Task.sleep(for: .milliseconds(150))
     guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 900 }),

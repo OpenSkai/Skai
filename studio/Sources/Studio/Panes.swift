@@ -136,7 +136,12 @@ extension Workspace {
               VStack(alignment: .leading, spacing: 7) {
                 Text(event.kind == "user" ? "You" : event.kind == "error" ? "Session" : "Think")
                   .font(.headline).foregroundStyle(event.kind == "error" ? Color.orange : accent)
-                Text(event.text).font(.system(size: 15)).lineSpacing(4)
+                Text(event.kind == "reply" ? handles(event.text) : AttributedString(event.text))
+                  .font(.system(size: 15)).lineSpacing(4)
+                  .environment(\.openURL, OpenURLAction { url in
+                    if url.scheme == "skyra-handle", let n = Int(url.host() ?? "") { s.inspect(n) }
+                    return .handled
+                  })
               }
             }
             if !event.trace.isEmpty {

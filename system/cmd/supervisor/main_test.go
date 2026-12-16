@@ -77,9 +77,17 @@ notify("note", "verified")`
 	}
 	receive := func(kind, version string) {
 		t.Helper()
-		var e info
-		if err := decoder.Decode(&e); err != nil {
-			t.Fatal(err)
+		type line struct {
+			info
+			Type string
+		}
+		// Step status lines stream between events.
+		var e line
+		for e.Type = "status"; e.Type == "status" && e.Kind != kind; {
+			e = line{}
+			if err := decoder.Decode(&e); err != nil {
+				t.Fatal(err)
+			}
 		}
 		if e.Kind != kind || e.Version != version || kind == "reply" && !strings.HasPrefix(e.Text, "ok") {
 			t.Fatal(e)

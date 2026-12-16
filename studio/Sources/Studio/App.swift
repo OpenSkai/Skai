@@ -60,6 +60,7 @@ struct Workspace: View {
         }
       }
       .background(Color.night)
+      if s.mode == .think { drawer }
     }
     .background(Color.night).ignoresSafeArea()
     .preferredColorScheme(.dark).buttonStyle(.plain)
@@ -249,6 +250,11 @@ struct Workspace: View {
         }.disabled(busy).keyboardShortcut("o").padding(.trailing, 12)
       }
       if s.mode == .think {
+        Button {
+          s.showContext()
+        } label: {
+          Label("Context", systemImage: "text.alignleft").foregroundStyle(Color.quiet)
+        }.help("Show the model's context window").disabled(busy || !s.conversing).padding(.trailing, 12)
         if let runtime = s.runtime {
           RuntimeMenu(session: s, runtime: runtime).disabled(busy)
         }

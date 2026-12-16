@@ -26,8 +26,10 @@ type Shell struct {
 	Journal journal.Journal
 	Runtime Runtime
 	Host    Endpoint
-	State   run.Run
-	stopped error
+	// Committed, if set, sees each state after its transition is durable.
+	Committed func(run.Run)
+	State     run.Run
+	stopped   error
 }
 
 var ErrUnresolved = errors.New("outstanding intent requires reconciliation")
@@ -75,6 +77,9 @@ func (s *Shell) apply(event run.Event) ([]run.Effect, error) {
 		return nil, err
 	}
 	s.State = next
+	if s.Committed != nil {
+		s.Committed(next)
+	}
 	return dispatch, nil
 }
 

@@ -18,7 +18,12 @@ grant a folder you are comfortable sharing with your model.
 
 - **Think** (⌘1) is a conversation with Claude through the signed-in Claude
   CLI. Each turn the model writes a program or a reply. Programs run on the
-  kernel against the workspace, bound read-only as fd 3.
+  kernel against the workspace, bound read-only as fd 3. Each model call
+  and tool request streams into the status line as it commits. A `$n` in
+  a reply opens that handle in a drawer: its value, the request or program
+  that made it, and whether a file it read has changed. **Context** shows
+  the model's window exactly as the Claude CLI last sent it, read from the
+  CLI's own transcript, including the text the CLI adds.
 - **Plan** (⌘2) scans the workspace into a tree of slots with intents and
   implementations, saved in `.skyra/project.json`. For a Go function with a
   saved intent, **Reconstruct…** generates a candidate, then verifies,

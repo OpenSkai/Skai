@@ -75,7 +75,7 @@ purpose).
 | Think: `conversion.propose`, `conversion.pending`; Plan: `decide`, `reverify`; batch proposals and draft challenges | cut | intent edits go through Plan's `intent` and `save` |
 | Think: `judge` (isolated evidence judge) | cut | if wanted, a kernel node with its own image, not a tool |
 | Think: `help` topics and the `capabilities` catalog | cut | kernel `tools.help()` lists bound operations |
-| Held-value inspector (`context` on replies), `exec` events, `tree_commit`, `review_update` | cut | the desktop shows replies and status only |
+| Held-value inspector (`context` on replies), `exec` events, `tree_commit`, `review_update` | cut, inspector rebuilt | `$n` handles in replies open a drawer answered from the frame's history (`host/studio/explain.go`); steps stream as status |
 | Bounded model context (`Selection`: hide large values, page on demand) | cut | open gap, see below |
 | Native Go per-turn switch | cut | `native_go` was only for Think's verify/build, which are gone |
 | Tree runner and planner (`skyra-boot`, YAML trees, `spec.md` planning) | cut | a tree is a `node.Program`; `cmd/system` runs one |

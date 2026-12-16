@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"skyra/system/host/boot"
@@ -30,6 +31,7 @@ type Request struct {
 	Op, Session, Text string
 	Resume, Recover   bool
 	Transaction       int
+	Level             int
 	Choice            run.Decision
 }
 
@@ -62,6 +64,17 @@ type Bridge struct {
 	worker     *boot.Worker
 	recovering bool
 	started    bool
+	mu         sync.Mutex
+	// seen is how much of Think's history went out as steps.
+	seen, asked int
+}
+
+// send writes one line. Deliveries and steps arrive from the shell's
+// goroutines during a drive.
+func (b *Bridge) send(v any) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.out.Encode(v)
 }
 
 // EditorTerminal tells the desktop an editor channel is finished, so it
@@ -83,7 +96,41 @@ func (b *Bridge) Deliver(_ context.Context, d run.Deliver) error {
 	if b.recovering || d.Status.Kind == "" {
 		return nil
 	}
-	return b.out.Encode(status{"status", d.Status, time.Now().UTC().Format(time.RFC3339Nano)})
+	return b.send(status{"status", d.Status, time.Now().UTC().Format(time.RFC3339Nano)})
+}
+
+// step streams each exchange Think's frame commits during a turn, and
+// each model call as it starts, as status lines.
+func (b *Bridge) step(r run.Run) {
+	f := r.Frames[1]
+	if b.recovering || f == nil {
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for i, ex := range f.History.Since(b.seen) {
+		q, line := ex.Request, process.Status{Seq: b.seen + i + 1, Kind: ex.Request.Op}
+		switch {
+		case q.Op == "model":
+			var reply struct{ Program string }
+			line.Text = "replied"
+			if json.Unmarshal([]byte(ex.Outcome.Value), &reply) == nil && reply.Program != "" {
+				line.Text = "wrote a program"
+			}
+		case q.Level > 0:
+			line.Text, line.Ref = call(q), fmt.Sprintf("$%d", q.Level)
+			if ex.Outcome.Error != "" {
+				line.Text += " · " + ex.Outcome.Error
+			}
+		default:
+			continue
+		}
+		_ = b.send(status{"status", line, now})
+	}
+	b.seen = f.HistoryLen
+	if f.Wait.Op == "model" && b.asked != f.HistoryLen+1 {
+		b.asked = f.HistoryLen + 1
+		_ = b.send(status{"status", process.Status{Seq: b.asked, Kind: "model", Text: "asking Claude"}, now})
+	}
 }
 
 func (b *Bridge) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
@@ -137,10 +184,20 @@ func (b *Bridge) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 		if err = dec.Decode(&next); err != nil {
 			return err
 		}
-		if b.def.Mode == "think" && (next.Protocol != protocol.Version || next.Op != "turn") {
+		if b.def.Mode == "think" && next.Protocol != protocol.Version {
 			return errors.New("invalid turn")
 		}
-		if err = b.turn(ctx, next.Text); err != nil {
+		switch {
+		case b.def.Mode != "think" || next.Op == "turn":
+			err = b.turn(ctx, next.Text)
+		case next.Op == "handle":
+			err = b.handle(next.Level)
+		case next.Op == "context":
+			err = b.window()
+		default:
+			err = errors.New("invalid turn")
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -209,6 +266,7 @@ func (b *Bridge) open(p node.Program, a capabilities.Authority) error {
 		return err
 	}
 	b.worker = w
+	w.Committed = b.step
 	// A supervised conversation locks its journal only while it drives.
 	return w.Release()
 }
@@ -252,6 +310,7 @@ func (b *Bridge) turn(ctx context.Context, text string) error {
 		return errors.New("empty input")
 	}
 	from := b.worker.State.Frames[1].HistoryLen
+	b.seen = from
 	if err := b.worker.Hold(func() error { return b.worker.Send(ctx, Endpoint, text) }); err != nil {
 		return err
 	}
@@ -374,4 +433,43 @@ func (b *Bridge) recover(ctx context.Context, dec *json.Decoder) error {
 			return err
 		}
 	}
+}
+
+// handle answers what Think's frame holds as $n. Lookups never drive the
+// run, and a failed one is reported in its answer, not as a session error.
+func (b *Bridge) handle(n int) error {
+	s := b.worker.State
+	f := s.Frames[1]
+	h := handle{Kind: "handle", Level: n, Error: "unknown handle"}
+	if n >= 1 {
+		h = explain(f, n)
+	}
+	if h.Origin == "tool" {
+		root, err := os.OpenRoot(b.workspace)
+		if err == nil {
+			defer root.Close()
+			for _, ex := range f.History.All() {
+				if ex.Request.Level == n {
+					h.fresh(f, root, ex.Request.Op == "cat" && ex.Outcome.Error == "", ex.Outcome.Value)
+					break
+				}
+			}
+		}
+	}
+	h.State = s.Digest
+	return b.send(h)
+}
+
+// window answers with the model's context as the Claude CLI last sent it.
+func (b *Bridge) window() error {
+	s := b.worker.State
+	w := window{Kind: "window", State: s.Digest}
+	if id := s.Conversations[1].Session.ID; id == "" {
+		w.Error = "Think has not started a Claude session yet."
+	} else if t, err := provider.Transcript(id); err != nil {
+		w.Error = err.Error()
+	} else {
+		w.Window = t
+	}
+	return b.send(w)
 }

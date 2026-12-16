@@ -309,6 +309,11 @@ func serve(ctx context.Context, in io.Reader, out io.Writer, bin string) error {
 			if err := s.active.exchange(raw, "reply", s.out); err != nil {
 				return err
 			}
+		case "handle", "context":
+			finish := map[string]string{"handle": "handle", "context": "window"}[c.Op]
+			if err := s.active.exchange(raw, finish, s.out); err != nil {
+				return err
+			}
 		case "switch", "rollback":
 			if err := s.replace(c); err != nil {
 				return err

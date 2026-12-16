@@ -31,12 +31,23 @@ struct Event: Codable, Identifiable {
   var output: String?
   var cwd: String?
   var origin: String?
+  // A handle lookup, or the model's context window.
+  var level: Int?
+  var request, program, error: String?
+  var notices, system: [String]?
+  var messages: [WindowMessage]?
   var id = UUID()
   enum CodingKeys: String, CodingKey {
     case version, build, previous, transaction, terminal
     case protocolVersion = "protocol"
     case kind, text, exit, output, cwd, origin, type, turn, seq, ts, ref, dropped
+    case level, request, program, error, notices, system, messages
   }
+}
+
+struct WindowMessage: Codable, Hashable {
+  var role: String
+  var text: [String]
 }
 
 struct Recipe: Identifiable {
@@ -182,6 +193,21 @@ final class Channel {
   @Published private(set) var switching = false
   @Published var switchError: String?
   var busy: Bool { running != nil || switching }
+  // The drawer shows a handle or the context window. Queries go to the
+  // open conversation between turns.
+  @Published var drawer: Event?
+  var conversing: Bool { channels[.think] != nil }
+  func inspect(_ level: Int) { query(["op": "handle", "level": level]) }
+  func showContext() { query(["op": "context"]) }
+  private func query(_ command: [String: Any]) {
+    guard !busy, let channel = channels[.think] else { return }
+    var command = command
+    command["protocol"] = ThinkRuntime.wireVersion
+    do { try channel.send(command) } catch {
+      disconnect(.think)
+      append(Event(kind: "error", text: error.localizedDescription))
+    }
+  }
 
   func switchRuntime(to file: URL?) {
     guard !busy, let channel = channels[.think], saved != nil, runtime != nil else { return }
@@ -228,6 +254,7 @@ final class Channel {
     running = nil
     chat = []
     results = []
+    drawer = nil
     draft = ""
   }
   func append(_ incoming: Event) {
@@ -359,6 +386,10 @@ final class Channel {
               self.switchError = event.text
               return
             }
+          }
+          if event.kind == "handle" || event.kind == "window" {
+            withAnimation(.easeInOut(duration: 0.22)) { self.drawer = event }
+            return
           }
           if event.kind == "closed" {
             if self.running == owner { self.append(Event(kind: "error", text: event.text)) }
