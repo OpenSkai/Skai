@@ -7,6 +7,21 @@ of it: it displays and edits the same program, approval and journal the
 [system CLI](../system/cmd/system/main.go) uses, and holds no authority of
 its own.
 
+## Status
+
+**Implemented** as of 2026-12-15 in `34a997b` (descriptors and logical `open`)
+and `da082ce` (Studio projection). The open questions are settled under
+[Decided](#decided).
+
+- Not yet built: exclusive write regions and stale context, which are in
+  [concurrent branches](concurrent-branches.md).
+- Known issue: a kernel image's `state()` reports the frame's current
+  descriptors. If that output reaches a request and `open` later changes
+  the descriptors, a rebuild fails with a replay mismatch where the live
+  path doesn't. See [linear-cost runs](linear-cost-runs.md#status).
+- `act`'s legacy selection path (`selection_legacy.go`) was kept. It still
+  runs whenever `LocalInspection` is false. Decide whether to delete it.
+
 ## Why
 
 The Studio cutover went around the [descriptor model](kernel-image-runtime.md#authority-and-frame-descriptors).

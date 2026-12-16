@@ -8,6 +8,22 @@ model calls, builds, tests and evidence writes. Today each pipeline is one
 ([Studio tools](../system/runtime/executables/studio/runtime.go)). The
 kernel sees "this tool may run," and nothing inside it.
 
+## Status
+
+**Not started** as of 2026-12-15. Each composite is still one `Execute`. The
+decision logic it will call now lives in `system/`. It is pinned by
+`TestPrototypeVectors`: 22 cases and 93 steps recorded from the prototype,
+with 0 mismatches. The 5,470-case reconstruction baseline also passes.
+Phase 6 must leave both unchanged.
+
+Known issue: the reconstruction stager
+(`system/runtime/reconstruction/native/studio.go`) still copies the
+prototype module into system builds. The prototype's files are therefore
+in the evidence fingerprint, and a prototype change would invalidate
+evidence for system code. Stop staging it for the system module, and add
+a test that a prototype change leaves a system candidate's fingerprint
+unchanged.
+
 ## Why
 
 - **A crash can't be resumed.** One unresolved intent covers the whole

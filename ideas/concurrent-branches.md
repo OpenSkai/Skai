@@ -6,6 +6,12 @@ Branches of a cactus stack and spawned processes run at the same time. The
 time goes to external work, such as model calls, builds and tests, so
 concurrency means several effects in flight at once.
 
+## Status
+
+**Not started** as of 2026-12-15. Routes still use the fixed `Wait` flag, and
+the shell still executes one effect at a time. `Drive` refuses to run while
+anything is outstanding.
+
 ## The agent chooses, the program allows
 
 The image chooses how to invoke a node. In Starlark, `call(node, input)`

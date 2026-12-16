@@ -10,6 +10,12 @@ they are safe to repeat, or the world shows whether they happened.
 A **witness** is an executable's proof of its own effect. Given what the
 effect should have left behind, it reports whether the effect happened.
 
+## Status
+
+**Not started** as of 2026-12-15. This covers recovery and the frame-state
+section. `Step` still special-cases `cd` and `model` by name. Nothing calls
+`Shell.Reconcile`.
+
 ## Where it lives
 
 Recovery is part of an executable's definition in the runtime catalog

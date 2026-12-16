@@ -6,6 +6,31 @@ and [composite tools as programs](composite-tools-as-programs.md)
 A run's cost should grow with the work done, not with the square of it.
 Today two costs are quadratic, and they stack.
 
+## Status
+
+**Implemented** as of 2026-12-15 in `c282b97`. Checkpoints (section 3) are
+not built.
+
+All five tests pass: `TestCacheEquivalence`, `TestLinearLiveCost`,
+`TestLinearStepCost`, `TestRecoveryRebuildsOnce` and `TestTamperDetection`.
+
+| Requests in a frame | Starlark steps, live | Starlark steps, rebuilding each time |
+| --- | --- | --- |
+| 10 | 176 | 1,406 |
+| 100 | 1,436 | 76,196 |
+| 1,000 | 14,036 | 7,061,096 |
+
+A step costs about 14 µs and copies one frame at 10, 100 and 1,000
+exchanges. The journal format is version 4.
+
+- Histories are immutable logs carried beside the state, never digested or
+  serialized, and rebuilt from journal events on replay.
+- Known issue: `state()` reports the frame's current descriptors, not the
+  ones at its history position. After an `open`, a rebuild can mismatch
+  the live path, which breaks cache equivalence. The fix is to make
+  `state()` a function of the history position, and to add the case to
+  `TestCacheEquivalence`.
+
 ## Why
 
 **Every suspension replays the whole frame.** The Studio evaluator lives
