@@ -19,6 +19,10 @@ means an unrelated program change needs fresh approval. A host may reuse the
 same approval for identical inputs. There is no one-use token store. Recovery
 requires the same authority. A changed workspace limit stops the worker.
 
+Confirmed 2026-12-15: a program is defined in full and approved before it
+runs, so the approval covers the digest of the whole program. Any change
+to the program needs fresh approval.
+
 **Invocation and tool access are separate.** The first matching route selects
 call or spawn, exact input or explicit AnyInput, and waiting behavior. A route
 can authorize a more privileged child. The child takes its own approved
