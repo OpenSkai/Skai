@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 230" stroke="#343331" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none">
+<defs>
+<filter id="grain"><feTurbulence baseFrequency=".12" numOctaves="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="2.4"/></filter>
+<pattern id="shade" width="4" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><path d="M0 0v8" opacity=".55"/></pattern>
+</defs>
+<g filter="url(#grain)">
+<path d="M216 115L268 20L268 210Z" stroke-width="2"/>
+<path d="M268 18Q395 10 546 20T824 17L803 115L822 211Q700 220 537 211T267 209Z" fill="#fffefa"/>
+<path d="M275 20l-2 185M286 22Q400 14 528 22M608 210Q714 216 815 208" opacity=".5"/>
+<g transform="translate(638 32) scale(-1.1 1.1)">
+<g transform="rotate(-5 470 69)">
+<path d="M387 67q-24-48 0-39l33 35M392 80l-26 9 40-1 14-9" fill="url(#shade)"/>
+<path d="M380 68Q410 67 451 56L478 55Q489 69 500 51L542 54Q562 73 541 91Q490 104 380 77Z" fill="#fff"/>
+<path d="M382 73Q484 89 546 74L540 90Q468 100 382 77Z" fill="url(#shade)"/>
+<path d="M530 54v37m6-36v34m6-30v27M439 61l2 22"/>
+<circle cx="482" cy="48" r="7" fill="#444"/><path d="M476 47q-17 7-29-1t-18 0M477 51l-4 10 16 1-4-10" fill="#333"/>
+<path d="M468 31l15 59 34-61-5 61-42-59M499 95l15 23 15-26"/>
+<circle cx="514" cy="118" r="10" fill="#333"/><circle cx="514" cy="118" r="4" fill="#fff"/>
+<path d="M439 22Q493 14 550 20Q560 23 543 29L449 34Z M450 91L543 83Q564 87 540 94L460 103Z" fill="#fafafa"/>
+<path d="M447 27l99-4M458 97l85-8" stroke-width="4"/>
+<path d="M550 72h18M560 72q-11-96 0-3 12 99 0 3" stroke-width="3"/>
+<ellipse cx="560" cy="72" rx="8" ry="53" opacity=".32"/>
+</g></g>
+</g>
+<defs>
+  <filter id="bristles" x="-5%" y="-15%" width="110%" height="130%">
+    <feTurbulence type="fractalNoise" baseFrequency=".48 .34" numOctaves="3" seed="7" result="noise"/>
+    <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.6" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+  <g id="lettering">
+<g transform="translate(319.26 34) scale(2.050 2.542) skewX(-5)">
+    <path transform="translate(0.0 -0.39) rotate(2.2)" d="M0 1Q1 8 4 16L10 4Q11 10 14 16L20 0"/>
+    <path transform="translate(24.8 0.18) rotate(1.3)" d="M1 12C5 12 13 7 8 6C4 5 0 11 2 14Q4 18 11 13"/>
+    <path transform="translate(40.6 0.37) rotate(-1.7)" d="M3 0L1 5"/>
+    <path transform="translate(48.4 -0.18) rotate(-0.5)" d="M1 6L5 16L11 6"/>
+    <path transform="translate(64.2 0.15) rotate(-0.3)" d="M1 12C5 12 13 7 8 6C4 5 0 11 2 14Q4 18 11 13"/>
+    <path transform="translate(86.0 -0.21) rotate(-1.4)" d="M9 6C4 4 -3 15 4 16C10 17 14 5 7 6"/>
+    <path transform="translate(101.8 -0.49) rotate(-0.2)" d="M2 6Q-1 24 10 8M10 6L11 16"/>
+    <path transform="translate(117.6 0.20) rotate(1.9)" d="M5 1L4 16M0 8L10 6"/>
+    <path transform="translate(131.4 -0.10) rotate(-1.1)" d="M10 7C6 3 -2 14 3 15Q6 16 10 9M10 6Q12 28 1 20"/>
+    <path transform="translate(147.2 -0.40) rotate(-0.5)" d="M1 6L2 16Q3 6 10 6"/>
+    <path transform="translate(161.0 -0.41) rotate(1.0)" d="M9 6C4 4 -3 15 4 16C10 17 14 5 7 6"/>
+    <path transform="translate(176.8 -0.54) rotate(0.8)" d="M1 6L4 16L9 8L12 16L17 6"/>
+    <path transform="translate(197.6 0.31) rotate(-2.0)" d="M1 6L1 16C4 6 10 0 11 16"/>
+</g>
+<g transform="translate(359.85 92) scale(2.050 2.542) skewX(-5)">
+    <path transform="translate(0.0 -0.34) rotate(2.2)" d="M5 1L4 16M0 8L10 6"/>
+    <path transform="translate(13.8 -0.48) rotate(-0.3)" d="M2 0L1 16C3 9 10 0 11 16"/>
+    <path transform="translate(29.6 -0.17) rotate(0.4)" d="M1 12C5 12 13 7 8 6C4 5 0 11 2 14Q4 18 11 13"/>
+    <path transform="translate(51.4 0.54) rotate(-0.8)" d="M10 8C6 1 -3 16 4 16Q7 16 11 13"/>
+    <path transform="translate(66.2 -0.00) rotate(-0.8)" d="M2 0L1 16C3 9 10 0 11 16"/>
+    <path transform="translate(82.0 -0.24) rotate(3.0)" d="M11 8C7 2 -3 15 3 16Q6 17 11 7Q10 12 12 16"/>
+    <path transform="translate(98.8 0.26) rotate(-1.5)" d="M5 1L4 16M0 8L10 6"/>
+    <path transform="translate(118.6 -0.10) rotate(-2.2)" d="M2 0L1 16C4 6 12 3 11 9Q10 15 1 16"/>
+    <path transform="translate(134.4 -0.20) rotate(1.9)" d="M9 6C4 4 -3 15 4 16C10 17 14 5 7 6"/>
+    <path transform="translate(150.2 -0.22) rotate(-1.7)" d="M1 6L11 16M11 6L1 16"/>
+    <path transform="translate(166.0 0.10) rotate(-0.6)" d="M2 15L2 16"/>
+</g>
+<g transform="translate(305.00 154) scale(1.427 1.769) skewX(-5)">
+    <path transform="translate(0.0 0.41) rotate(-2.0)" d="M1 2L11 1M6 1L5 16M0 16L10 15"/>
+    <path transform="translate(14.8 -0.16) rotate(1.2)" d="M5 1L4 16M0 8L10 6"/>
+    <path transform="translate(28.6 0.51) rotate(-1.5)" d="M3 0L1 5"/>
+    <path transform="translate(36.4 0.29) rotate(-1.9)" d="M10 7C7 4 -3 9 5 11C16 13 7 17 1 15"/>
+    <path transform="translate(57.2 0.45) rotate(0.2)" d="M5 1L4 16M0 8L10 6"/>
+    <path transform="translate(71.0 -0.10) rotate(0.7)" d="M2 6L2 16M2 1L2.3 1.3"/>
+    <path transform="translate(78.8 -0.08) rotate(-2.9)" d="M1 6L1 16Q9 -2 9 16Q16 -2 17 16"/>
+    <path transform="translate(100.6 -0.18) rotate(-0.2)" d="M1 12C5 12 13 7 8 6C4 5 0 11 2 14Q4 18 11 13"/>
+    <path transform="translate(122.4 0.51) rotate(0.8)" d="M5 1L4 16M0 8L10 6"/>
+    <path transform="translate(136.2 -0.00) rotate(-1.8)" d="M9 6C4 4 -3 15 4 16C10 17 14 5 7 6"/>
+    <path transform="translate(158.0 0.07) rotate(-2.4)" d="M5 1L4 16M0 8L10 6"/>
+    <path transform="translate(171.8 -0.49) rotate(1.4)" d="M2 0L1 16C3 9 10 0 11 16"/>
+    <path transform="translate(187.6 -0.37) rotate(-1.8)" d="M2 6L2 16M2 1L2.3 1.3"/>
+    <path transform="translate(195.4 -0.45) rotate(2.5)" d="M1 6L1 16C4 6 10 0 11 16"/>
+    <path transform="translate(211.2 0.54) rotate(-0.3)" d="M2 0L1 16M12 6L2 11L13 16"/>
+    <path transform="translate(234.0 -0.05) rotate(1.1)" d="M2 0L1 16C4 6 12 3 11 9Q10 15 1 16"/>
+    <path transform="translate(249.8 0.54) rotate(1.1)" d="M2 6L2 16M2 1L2.3 1.3"/>
+    <path transform="translate(257.6 0.00) rotate(-1.0)" d="M10 7C6 3 -2 14 3 15Q6 16 10 9M10 6Q12 28 1 20"/>
+    <path transform="translate(273.4 0.15) rotate(0.1)" d="M10 7C6 3 -2 14 3 15Q6 16 10 9M10 6Q12 28 1 20"/>
+    <path transform="translate(289.2 0.16) rotate(0.6)" d="M1 12C5 12 13 7 8 6C4 5 0 11 2 14Q4 18 11 13"/>
+    <path transform="translate(305.0 0.53) rotate(-1.5)" d="M1 6L2 16Q3 6 10 6"/>
+    <path transform="translate(318.8 0.31) rotate(0.8)" d="M2 15L2 16"/>
+</g>
+  </g>
+</defs>
+<g stroke="#191918" filter="url(#bristles)">
+  <use href="#lettering" stroke-width="3.3" opacity=".21" stroke-linecap="butt"/>
+  <use href="#lettering" stroke-width="2.5" opacity=".68" stroke-linecap="square"/>
+  <use href="#lettering" stroke-width="1.94" opacity=".87"/>
+  <use href="#lettering" stroke-width=".48" transform="translate(-1.65 .2)" stroke-dasharray="7 1 4 3" opacity=".65"/>
+  <use href="#lettering" stroke-width=".35" transform="translate(1.8 -.5)" stroke-dasharray="8 2 3" opacity=".53"/>
+</g>
+</svg>

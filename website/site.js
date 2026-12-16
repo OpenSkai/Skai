@@ -65,21 +65,18 @@ clear.onclick = () => {
 const billboard = document.querySelector('.billboard')
 const note = billboard.querySelector('.note')
 const city = document.querySelector('.city')
-const timers = document.querySelectorAll('[role="timer"]')
-function showTime(value) {
-  for (const timer of timers) timer.textContent = value
-}
+const timer = billboard.querySelector('[role=timer]')
 const launch = Date.parse('2027-01-15T00:00:00-05:00')
 function tick() {
   const seconds = Math.ceil((launch - Date.now()) / 1000)
   if (seconds <= 0) {
-    showTime('OpenSkai')
-    document.querySelector('.launch-date').hidden = true; billboard.querySelector('.note').style.display = 'none'
+    timer.textContent = 'OpenSkai'
+    note.style.display = 'none'
     return
   }
   const values = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24,
     Math.floor(seconds / 60) % 60, seconds % 60]
-  showTime(values.map((value, i) => String(value).padStart(2,'0') + 'dhms'[i]).join(' '))
+  timer.textContent = values.map((value, i) => String(value).padStart(2,'0') + 'dhms'[i]).join(' ')
   setTimeout(tick, 1000)
 }
 tick()
@@ -87,16 +84,11 @@ tick()
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const flight = document.querySelector('.flight')
 const down = document.querySelector('.down')
-const clouds = document.querySelectorAll('.sky i')
+const clouds = document.querySelectorAll('.backdrop .sky i')
 const clamp = n => Math.max(0, Math.min(1, n))
 
 const why = document.querySelector('.why')
 const plane = document.querySelector('.plane')
-const letters = [...why.querySelectorAll('path')]
-for (const letter of letters) {
-  letter.setAttribute('pathLength', 1)
-  letter.style.strokeDasharray = '1'
-}
 
 function positionSky() {
   // The two sections flow vertically. Only the scenery stays behind them.
@@ -106,30 +98,19 @@ function positionSky() {
   // Pointer offsets are relative to the translated canvas.
   canvas.style.transform = 'translateY(' + (-scrollY) + 'px)'
   const motion = reduced.matches ? 0 : progress
-  const approach = clamp((progress - .14) / .86)
+  const approach = clamp((progress - .29) / .71)
   const arrival = reduced.matches ? 1 : 1 - (1 - approach) ** 1.6
   const x = innerWidth - (innerWidth + plane.offsetWidth) * arrival / 2
   plane.style.transform = 'translateX(' + x + 'px) rotate(' + (9 * (1-arrival)) + 'deg)'
 
-  const written = reduced.matches ? 1 : clamp((progress - .11) / .55)
-  letters.forEach((letter,i) => {
-    const amount = clamp(written * letters.length - i)
-    letter.style.visibility = amount ? 'visible' : 'hidden'
-    letter.style.strokeDashoffset = 1 - amount
-  })
   drawCity(reduced.matches ? Number(progress > .8) : clamp((progress - .61) / .39))
 
   down.inert = progress > .1
   down.style.opacity = clamp(1 - progress * 10)
   city.style.transform = 'translateY(' + (reduced.matches ? 0 : (1-progress)*80) + 'vh)'
 
-  const pass = clamp(progress / .36)
-  const width = flight.offsetWidth
-  const start = Math.max(14, innerWidth * .33 - width / 2)
-  const left = reduced.matches ? start : start + (innerWidth - start) * pass
-  flight.style.transform = 'translate(' + left + 'px,' + (-motion * 52) + 'vh)'
-  flight.inert = pass === 1
-  flight.style.opacity = reduced.matches && progress > .1 ? 0 : .85
+  const pass = clamp(motion / .56)
+  flight.style.transform = 'translateX(' + innerWidth * pass + 'px)'
 
   const sign = reduced.matches ? Number(progress > .8) : clamp((progress - .87) / .11)
   billboard.style.clipPath = sign === 1 ? 'none' : 'inset(' + (1-sign)*100 + '% 0 0)'
