@@ -1,19 +1,5 @@
 import SwiftUI
 
-struct IntentProposal: Codable, Hashable {
-  var ref: String?
-  let treeID, treeRevision, branch, head, node, name, revision, goal, previous: String
-  func edit(_ text: String) -> IntentEdit {
-    IntentEdit(
-      treeID: treeID, branch: branch, head: head, node: node, revision: revision, goal: text,
-      proposed: text == goal)
-  }
-  func matches(_ snapshot: ProjectSnapshot) -> Bool {
-    !snapshot.historical && treeID == snapshot.project.id && branch == snapshot.branch
-      && (!branch.isEmpty || head == snapshot.head)
-      && snapshot.project.nodes[node]?.revision == revision
-  }
-}
 struct IntentEdit: Encodable {
   let treeID, branch, head, node, revision, goal: String
   let proposed: Bool
@@ -37,11 +23,6 @@ struct ProjectCode: Codable {
   var label: String { path + (symbol.map { " · " + $0 } ?? "") }
 }
 struct ProjectTree: Codable {
-  struct Accepted: Codable {
-    let proposal: TreeCommit
-    let acceptedAt: String?
-  }
-  var commits: [String: Accepted]?
   var version: Int
   var id, root, revision: String
   var nodes: [String: ProjectSlot]
@@ -242,19 +223,6 @@ struct ProjectView: View {
             Color.quiet)
           Spacer()
           Text("Tree " + tree.revision.prefix(9)).font(.caption.monospaced()).help(tree.revision)
-          let proposals = session.proposals.values.filter { $0.treeID == tree.id }.sorted {
-            $0.name < $1.name
-          }
-          if !proposals.isEmpty && !snapshot.historical {
-            Menu("Proposals (\(proposals.count))") {
-              ForEach(proposals, id: \.node) { proposal in
-                Button(proposal.name + (proposal.matches(snapshot) ? "" : " · changed")) {
-                  focusOn(".")
-                  browser.selected = proposal.node
-                }
-              }
-            }.fixedSize()
-          }
           Text("\(scoped.count) nodes").foregroundStyle(Color.quiet)
           if snapshot.historical {
             Label("Read only", systemImage: "lock")
@@ -330,14 +298,6 @@ struct ProjectView: View {
     )
     .task {
       if browser.snapshot == nil { await browser.load() }
-      if let id = session.reviewNode {
-        session.reviewNode = nil
-        if browser.snapshot?.project.nodes[id] != nil {
-          browser.selected = id
-        } else {
-          browser.error = "This proposal belongs to a different or missing node."
-        }
-      }
     }
     .onChange(of: browser.directories[focus]?.id) { _, _ in
       if browser.directories[focus] == nil { focusOn(".") } else if focus != "." { focusOn(focus) }
@@ -355,11 +315,6 @@ struct ProjectView: View {
         } label: {
           Image(systemName: "scope")
         }.buttonStyle(.borderless).help("Focus on this directory")
-      }
-      if let snapshot = browser.snapshot, !snapshot.historical,
-        let proposal = session.proposals[row.id], proposal.treeID == snapshot.project.id
-      {
-        Image(systemName: "text.bubble").foregroundStyle(Color.ice).help("Proposed intent")
       }
       if row.undocumented {
         Image(systemName: "text.badge.minus").foregroundStyle(Color.quiet).help("No intent")
@@ -388,13 +343,6 @@ struct ProjectDetail: View {
   @State private var relinking = false
   @State private var query = ""
   @State private var adding = false
-  var acceptedDecisions: [TreeCommit] {
-    let entries = tree.commits ?? [:]
-    return entries.values.filter { entry in
-      entry.proposal.changes.contains { $0.node == id }
-        && entry.proposal.decisions?.contains { $0.node == nil || $0.node == id } == true
-    }.sorted { ($0.acceptedAt ?? "") > ($1.acceptedAt ?? "") }.map { $0.proposal }
-  }
   var tree: ProjectTree { snapshot.project }
   var code: ProjectCode? { slot.implementation.flatMap { tree.implementations[$0] } }
   var intent: String { slot.intent.flatMap { tree.intents[$0] } ?? "" }
@@ -444,32 +392,16 @@ struct ProjectDetail: View {
         Divider()
         HStack {
           Text("Intent").font(.headline)
-          if !snapshot.historical && !snapshot.base.isEmpty {
-            Button("Ask Think") {
-              session.nextFocus = "."
-              if !session.draft.isEmpty { session.draft += "\n" }
-              session.draft +=
-                "Review the intent for " + slot.name + " (node " + id + "). Use tools.tree("
-                + String(reflecting: slot.name)
-                + ") to find the exact node and propose an intent if needed."
-              session.mode = .think
-            }.disabled(session.busy || !session.grants.isSuperset(of: ["ls", "cat"]))
-          }
           if let provenance = slot.intentSource {
             Text(
               provenance == "comment"
-                ? "Go documentation" : provenance == "think" ? "Think · approved" : "Human"
+                ? "Go documentation" : "Human"
             ).foregroundStyle(
               Color.quiet)
           }
           Spacer()
           if !snapshot.historical {
             Button("Save intent") { save() }.disabled(goal == intent)
-          }
-        }
-        ForEach(acceptedDecisions) { proposal in
-          DisclosureGroup("Decision · " + proposal.message) {
-            DecisionNotes(session: session, proposal: proposal, node: id)
           }
         }
         if let hash = slot.intent { info("SHA-256", hash) }
@@ -486,10 +418,6 @@ struct ProjectDetail: View {
             }
             .padding(10).frame(height: 80).background(
               Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-        }
-        if !snapshot.historical, let proposal = session.proposals[id], proposal.treeID == tree.id {
-          IntentReview(proposal: proposal, snapshot: snapshot, session: session, browser: browser)
-            .id(proposal)
         }
         Divider()
         HStack {
@@ -636,55 +564,5 @@ struct ProjectDetail: View {
     let change = ProjectChange(
       snapshot: snapshot, node: id, goal: child.isEmpty ? goal : "", child: child)
     Task { await browser.load("save", change: change) }
-  }
-}
-
-struct IntentReview: View {
-  let proposal: IntentProposal
-  let snapshot: ProjectSnapshot
-  @ObservedObject var session: Session
-  @ObservedObject var browser: ProjectBrowser
-  @State private var draft = ""
-  var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Label("Think’s proposed intent", systemImage: "text.bubble").font(.headline).foregroundStyle(
-        Color.ice)
-      Text(
-        "Based on node " + proposal.revision.prefix(9) + " · tree "
-          + proposal.treeRevision.prefix(9)
-      )
-      .font(.caption.monospaced()).foregroundStyle(Color.quiet)
-      if proposal.matches(snapshot) {
-        TextEditor(text: $draft).scrollContentBackground(.hidden).padding(8).frame(height: 88)
-          .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-      } else {
-        Text("The node or branch changed. Ask Think for a fresh review.").foregroundStyle(.orange)
-        if !proposal.previous.isEmpty {
-          Text("Previous intent").font(.caption)
-          Text(verbatim: proposal.previous)
-        }
-        Text(verbatim: proposal.goal).textSelection(.enabled)
-      }
-      HStack {
-        Button("Dismiss") { session.dismiss(proposal) }
-        Spacer()
-        if proposal.matches(snapshot) {
-          Button(draft == proposal.goal ? "Accept intent" : "Save edited intent") {
-            let edit = proposal.edit(draft)
-            Task {
-              await browser.load("intent", edit: edit)
-              if browser.error.isEmpty,
-                browser.snapshot?.project.nodes[proposal.node]?.revision != proposal.revision
-              {
-                session.dismiss(proposal)
-              }
-            }
-          }.buttonStyle(.borderedProminent).disabled(
-            draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-              || draft == proposal.previous)
-        }
-      }
-    }.padding(12).background(Color.ice.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-      .onAppear { draft = proposal.goal }
   }
 }

@@ -4,18 +4,12 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app ]; then export DE
 cd "$(dirname "$0")"
 base="$PWD/../build"
 app="$base/Skyra Studio.app/Contents"
-mkdir -p "$app/MacOS/Legacy" "$app/Resources"
+mkdir -p "$app/MacOS" "$app/Resources"
 (cd ../system && go build -o "$app/MacOS/skyra-project" ./cmd/project)
-(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/Legacy/skyra-supervisor" ./experiment/91-runtime-supervisor)
-(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/Legacy/skyra-node" ./experiment/studio)
-(cd ../controller/apprentice/typesys-prototype && go build -o "$app/MacOS/skyra-capabilities" ./experiment/capabilities/cmd/skyra-capabilities)
-"$app/MacOS/skyra-capabilities" > "$app/Resources/capabilities.json"
-cp "$app/MacOS/skyra-capabilities" "$app/MacOS/Legacy/skyra-capabilities"
 (cd ../system && go build -o "$app/MacOS/skyra-supervisor" ./cmd/supervisor)
 (cd ../system && go build -o "$app/MacOS/skyra-node" ./cmd/studio)
 swift build -c release
 cp .build/release/Studio "$app/MacOS/Studio"
-cp ../controller/apprentice/typesys-prototype/experiment/80-plan-from-spec/planner.yaml "$app/Resources/"
 cp -R Sample "$app/Resources/"
 swift Icon/make-icon.swift "$base/Studio.iconset"
 iconutil -c icns "$base/Studio.iconset" -o "$app/Resources/Studio.icns"

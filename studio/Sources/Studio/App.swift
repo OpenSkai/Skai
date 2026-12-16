@@ -38,8 +38,6 @@ struct Workspace: View {
   @State var resetting = false
   @State var history = false
   @State var confirmNativeGo = false
-  @StateObject var actorLoader = BootLoader(planning: false)
-  @State var targeting: Mode?
   @State var folder: URL?
   @State var grants = Set<String>()
   @State var humanGrants = Set<String>()
@@ -47,53 +45,25 @@ struct Workspace: View {
   @State var composerMonitor: Any?
   var body: some View {
     HStack(spacing: 0) {
-      if s.mode != .plan && (s.mode != .think || !s.showingDetails) {
+      if s.mode != .plan {
         sidebar.frame(width: 300).transition(.move(edge: .leading))
       }
       VStack(spacing: 0) {
         header
         switch s.mode {
         case .think:
-          GeometryReader { geometry in
-            HStack(spacing: 0) {
-              conversation.frame(
-                width: s.showingDetails
-                  ? max(360, geometry.size.width * 0.40) : geometry.size.width)
-              if let proposal = s.reviewing {
-                Divider()
-                TreeCommitReview(session: s, proposal: proposal).id(proposal.id)
-              } else if s.inspection.showing {
-                Divider()
-                inspector.transition(.move(edge: .trailing).combined(with: .opacity))
-              }
-            }
-          }
+          conversation
         case .plan:
           ProjectView(folder: s.folder, focus: $planFocus, session: s).id(s.folder)
         case .act:
-          Picker("Act", selection: $s.editing) {
-            Text("Tree").tag(false)
-            Text("Starlark editor").tag(true)
-          }.labelsHidden().pickerStyle(.segmented).frame(width: 250).padding(.top, 14).disabled(
-            busy)
-          if s.editing {
-            editor
-          } else {
-            BootPanel(loader: actorLoader, humanGrants: s.humanGrants) { _ in }.disabled(s.busy)
-          }
+          editor
         }
       }
       .background(Color.night)
     }
     .background(Color.night).ignoresSafeArea()
     .preferredColorScheme(.dark).buttonStyle(.plain)
-    .task { if CommandLine.arguments.contains("--smoke") { await smoke(s, loader: actorLoader) } }
-    .onChange(of: s.folder, initial: true) { _, folder in refresh(folder) }
-    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification))
-    { _ in refresh(s.folder) }
-    .onDisappear {
-      actorLoader.stop()
-    }
+    .task { if CommandLine.arguments.contains("--smoke") { await smoke(s) } }
     .onChange(of: s.folder) { _, _ in planFocus = "." }
     .alert(
       "Runtime switch failed",
@@ -133,7 +103,6 @@ struct Workspace: View {
         }.padding(12).foregroundStyle(Color.ice).background(
           Color.ice.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
       }.keyboardShortcut("4").padding(.bottom, 12)
-      references
       Text("WORKSPACE").tracking(1.8).font(.system(size: 10, weight: .bold)).foregroundStyle(
         Color.quiet)
       Button {
@@ -199,7 +168,7 @@ struct Workspace: View {
       Divider()
       Text("Capabilities").font(.headline)
       Text(
-        "Human grants apply to your editor and trees you run. Think can propose changes and only run checked read tools."
+        "Human grants apply to your editor and Plan. Think only reads."
       ).foregroundStyle(.secondary)
       Grid(horizontalSpacing: 32, verticalSpacing: 5) {
         GridRow {
@@ -224,7 +193,7 @@ struct Workspace: View {
                 })
             ).labelsHidden()
             if Session.writers.contains(name) {
-              Text("—").foregroundStyle(.secondary).help("Think can only propose this tool")
+              Text("—").foregroundStyle(.secondary).help("Think cannot write")
             } else {
               Toggle(
                 "Think " + name,
@@ -260,45 +229,19 @@ struct Workspace: View {
     HStack(spacing: 4) {
       ForEach(Mode.allCases, id: \.self) { mode in
         Button {
-          if mode == .act && s.running != .act { s.editing = false }
           s.mode = mode
         } label: {
-          Label(
-            mode.rawValue,
-            systemImage: s.running == mode || (mode == .act && actorLoader.running)
-              ? "hourglass" : mode.icon
-          )
+          Label(mode.rawValue, systemImage: s.running == mode ? "hourglass" : mode.icon)
           .font(.system(size: 14, weight: .medium)).padding(.horizontal, 15).padding(
             .vertical, 10
           )
-          .foregroundStyle(mode == s.mode || targeting == mode ? Color.ice : Color.quiet)
-          .background(
-            Color.ice.opacity(targeting == mode ? 0.25 : mode == s.mode ? 0.11 : 0), in: Capsule()
-          )
+          .foregroundStyle(mode == s.mode ? Color.ice : Color.quiet)
+          .background(Color.ice.opacity(mode == s.mode ? 0.11 : 0), in: Capsule())
         }.keyboardShortcut(mode == .think ? "1" : mode == .plan ? "2" : "3")
-          .help(
-            mode == .plan
-              ? "Inspect the workspace"
-              : mode == .act ? "Drop a YAML tree here" : "Open conversation"
-          )
-          .dropDestination(for: URL.self) { urls, _ in
-            pass(urls, to: mode)
-          } isTargeted: { over in
-            targeting = over && mode == .act ? mode : nil
-          }
+          .help(mode == .plan ? "Inspect the workspace" : mode == .act ? "Run a program" : "Open conversation")
       }
       Spacer()
       if s.mode == .plan {
-        Button {
-          s.nextFocus = planFocus
-          s.mode = .think
-        } label: {
-          Label("Use in Think", systemImage: "scope").foregroundStyle(Color.ice)
-        }
-        .disabled(busy || !s.grants.isSuperset(of: ["ls", "cat"]))
-        .help(
-          "Use this directory for Think’s project queries on your next message. Requires ls and cat."
-        ).padding(.trailing, 12)
         Button {
           editSettings()
         } label: {
@@ -309,21 +252,6 @@ struct Workspace: View {
         if let runtime = s.runtime {
           RuntimeMenu(session: s, runtime: runtime).disabled(busy)
         }
-        Button {
-          withAnimation(.easeInOut(duration: 0.22)) {
-            if s.reviewing != nil {
-              s.reviewing = nil
-              if !s.inspection.showing { s.inspection.focus(s.inspection.current, follow: true) }
-            } else if s.inspection.showing {
-              s.inspection.close()
-            } else {
-              s.inspection.focus(s.inspection.current, follow: true)
-            }
-          }
-        } label: {
-          Label("Context", systemImage: "sidebar.right").foregroundStyle(
-            s.inspection.showing ? Color.ice : Color.quiet)
-        }.help("Inspect variables and held values").padding(.trailing, 8)
       }
       if let item = s.saved, s.mode == .think {
         Button {
@@ -350,4 +278,5 @@ struct Workspace: View {
       .keyboardShortcut("n").disabled(busy)
     }.padding(.horizontal, 30).frame(height: 80).overlay(alignment: .bottom) { Divider() }
   }
+  var busy: Bool { s.busy }
 }

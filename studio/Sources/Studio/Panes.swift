@@ -13,10 +13,6 @@ extension Workspace {
           Spacer().frame(height: 6)
           ForEach(
             [
-              (
-                "point.3.connected.trianglepath.dotted",
-                "Explore this workspace and draft a tree for my task"
-              ),
               ("text.alignleft", "Summarize the key files"),
               ("point.3.connected.trianglepath.dotted", "How do these files fit together?"),
             ], id: \.1
@@ -38,27 +34,8 @@ extension Workspace {
         Spacer()
       } else {
         log(s.chat)
-        PendingApprovals(session: s)
       }
       VStack(spacing: 12) {
-        if !s.busy, let id = s.outstandingAcceptance {
-          HStack {
-            Label("Accepted changes waiting for Think", systemImage: "checkmark.circle")
-            Spacer()
-            Button("Continue Think") { s.accepted(id) }.buttonStyle(.bordered)
-          }.font(.callout).foregroundStyle(Color.ice)
-        }
-        if let path = s.nextFocus {
-          HStack {
-            Label("Project focus  " + path, systemImage: "scope").lineLimit(1).truncationMode(.head)
-            Spacer()
-            Button {
-              s.nextFocus = nil
-            } label: {
-              Image(systemName: "xmark.circle.fill")
-            }.help("Remove pending focus")
-          }.font(.callout).foregroundStyle(Color.ice)
-        }
         // Measure the draft at the current pane width, including a trailing blank line.
         Text(s.draft + "\u{200B}")
           .lineLimit(2...6).fixedSize(horizontal: false, vertical: true)
@@ -82,7 +59,7 @@ extension Workspace {
                 let editor = event.window?.firstResponder as? NSTextView,
                 !editor.hasMarkedText()
               else { return event }
-              if !actorLoader.running && s.canRun && !CommandLine.arguments.contains("--smoke") {
+              if s.canRun && !CommandLine.arguments.contains("--smoke") {
                 s.run()
               }
               return nil
@@ -96,21 +73,6 @@ extension Workspace {
           if s.running == .think {
             ProgressView().controlSize(.small)
             liveStatus
-          } else {
-            Button {
-              if s.nativeGo { s.nativeGo = false } else { confirmNativeGo = true }
-            } label: {
-              Label(s.nativeGo ? "Native Go on" : "Native Go off",
-                systemImage: s.nativeGo ? "checkmark.circle.fill" : "hammer")
-                .foregroundStyle(s.nativeGo ? Color.ice : Color.quiet)
-            }.buttonStyle(.bordered).disabled(s.busy)
-              .help("Let Think verify reconstruction handles and build matched runtimes")
-              .alert("Allow native Go tests and builds?", isPresented: $confirmNativeGo) {
-                Button("Cancel", role: .cancel) {}
-                Button("Enable Native Go") { s.nativeGo = true }
-              } message: {
-                Text("Think can run this workspace’s Go tests with generated candidates using your account’s permissions. Test output goes to Claude. Builds are saved under build/runtimes. Enable only for trusted workspaces. Access resets when you reopen the conversation.")
-              }
           }
           Spacer()
           Button {
@@ -122,7 +84,7 @@ extension Workspace {
             .foregroundStyle(Color.night).frame(width: 34, height: 34)
             .background(Color.ice.opacity(s.canRun || s.running == .think ? 1 : 0.5), in: Circle())
           }.keyboardShortcut(.return, modifiers: .command).disabled(
-            (!s.canRun || actorLoader.running) && s.running != .think
+            !s.canRun && s.running != .think
           )
           .help(s.running == .think ? "Stop" : "Send (⌘↩)")
         }.font(.system(size: 12)).foregroundStyle(Color.quiet)
@@ -144,10 +106,6 @@ extension Workspace {
           let accent = event.kind == "user" ? Color.lavender : Color.ice
           VStack(alignment: .leading, spacing: 8) {
             switch event.kind {
-            case "tree_commit":
-              if let proposal = event.proposal {
-                ApprovalRow(session: s, proposal: proposal)
-              }
             case "exec", "end":
               DisclosureGroup {
                 if let cwd = event.cwd {
@@ -178,23 +136,7 @@ extension Workspace {
               VStack(alignment: .leading, spacing: 7) {
                 Text(event.kind == "user" ? "You" : event.kind == "error" ? "Session" : "Think")
                   .font(.headline).foregroundStyle(event.kind == "error" ? Color.orange : accent)
-                if event.citations.isEmpty {
-                  Text(event.text).font(.system(size: 15)).lineSpacing(4)
-                } else {
-                  ReplyText(event: event) { value, pin, follow in
-                    focus(value, pin: pin, follow: follow)
-                  }.fixedSize(horizontal: false, vertical: true)
-                }
-                if let artifact = event.artifact { valueRow(artifact) }
-                if let context = event.contextRef {
-                  Button {
-                    focus(context)
-                  } label: {
-                    Label("$context = " + (context.ref ?? ""), systemImage: "square.stack.3d.up")
-                      .font(.system(size: 12, design: .monospaced)).foregroundStyle(Color.quiet)
-                      .padding(.vertical, 4)
-                  }.help(context.tip).contextMenu { pinActions(context) }
-                }
+                Text(event.text).font(.system(size: 15)).lineSpacing(4)
               }
             }
             if !event.trace.isEmpty {
@@ -220,7 +162,7 @@ extension Workspace {
           )
           .textSelection(.enabled).id(event.id)
         }
-      }.padding(.horizontal, s.showingDetails ? 20 : 36)
+      }.padding(.horizontal, 36)
     }
   }
 
@@ -288,7 +230,7 @@ extension Workspace {
             .foregroundStyle(Color.night).font(.system(size: 13, weight: .semibold))
             .padding(.vertical, 7).padding(.horizontal, 14).background(Color.ice, in: Capsule())
           }.keyboardShortcut(.return, modifiers: .command).disabled(
-            (!s.canRun || actorLoader.running) && s.running != .act)
+            !s.canRun && s.running != .act)
         }.padding(.horizontal, 16).padding(.vertical, 10)
         Divider()
         TextEditor(text: $s.source).font(.system(size: 14, design: .monospaced))

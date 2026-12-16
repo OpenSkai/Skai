@@ -20,32 +20,26 @@ struct SavedThink: Identifiable {
   let node: Header.Node
   let human: [String]
   let date: Date
-  var legacy = false
   static var root: URL {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("Skyra Studio/System")
-  }
-  static var legacyRoot: URL {
-    root.deletingLastPathComponent().appendingPathComponent("Think")
   }
   static let lastKey = "lastThinkConversation"
   static func last(in workspace: URL) -> SavedThink? {
     if let id = UserDefaults.standard.string(forKey: lastKey) {
       guard UUID(uuidString: id) != nil else { return nil }
-      return read(root.appendingPathComponent(id)) ?? read(legacyRoot.appendingPathComponent(id))
+      return read(root.appendingPathComponent(id))
     }
     // First launch after upgrading an existing installation.
     return all().first { $0.node.directory == workspace.path }
   }
   static func all() -> [SavedThink] {
-    let entries = [root, legacyRoot].flatMap {
-      (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? []
-    }
+    let entries =
+      (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
     return entries.compactMap(read).sorted { $0.date > $1.date }
   }
   static func read(_ dir: URL) -> SavedThink? {
-    let legacy = dir.deletingLastPathComponent().lastPathComponent == "Think"
-    let file = dir.appendingPathComponent(legacy ? "history.json" : "run.jsonl")
+    let file = dir.appendingPathComponent("run.jsonl")
     let metadata = dir.appendingPathComponent("history.json")
     guard UUID(uuidString: dir.lastPathComponent) != nil,
       let data = try? Data(contentsOf: metadata, options: .mappedIfSafe),
@@ -55,7 +49,7 @@ struct SavedThink: Identifiable {
     else { return nil }
     return SavedThink(
       id: dir.lastPathComponent, node: header.node,
-      human: header.human ?? header.node.executables, date: date, legacy: legacy)
+      human: header.human ?? header.node.executables, date: date)
   }
 }
 
@@ -76,7 +70,6 @@ struct HistoryPicker: View {
         } label: {
           VStack(alignment: .leading, spacing: 5) {
             HStack {
-              if item.legacy { Text("Runtime 110").font(.caption) }
               Text(item.node.goal).lineLimit(1).font(.headline)
               Spacer()
               Text(item.date.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(
