@@ -127,6 +127,30 @@ the Human's.
 Only the frame and the ancestors waiting on it are blocked, as decided in
 [concurrent branches](concurrent-branches.md). Other branches continue.
 
+## Frame state from the definition
+
+Today `Step` recognizes two operations by name. A successful `cd` sets the
+frame's directory, and a `model` call records the exchange and session
+([run](../system/kernel/run/run.go)). Each new operation that changes
+frame state would add another branch to the core.
+
+Instead, each executable's definition declares how its outcome changes the
+frame, from a closed set the core implements:
+
+| Frame change | Effect on the frame | Used by |
+| --- | --- | --- |
+| `None` | Delivers the outcome only | Most executables |
+| `SetsDirectory` | Sets the working directory to the path in the intent, never one supplied by the response | `cd` |
+| `AdvancesConversation` | Records the exchange and the session. A failure clears the session. | `model` |
+
+The definition is data, so the kernel never imports the runtime. The
+catalog's frame changes are pinned with the program and covered by its
+digest. A new kind of frame change is a kernel change. A new executable
+that uses an existing kind is a runtime change.
+
+The core looks up the executable in the pinned catalog and applies the
+declared change. No operation name appears in `Step`.
+
 ## Open
 
 1. Whether to run witnesses after normal completion too, as evidence that
@@ -146,3 +170,6 @@ Only the frame and the ancestors waiting on it are blocked, as decided in
   running witnesses again.
 - An unresolved write in one branch blocks only that frame and its waiting
   ancestors.
+- `Step` contains no operation names. `cd` and `model` behave as before
+  through their declared frame changes. An executable with no declared
+  change can't alter the frame's directory or conversation.
