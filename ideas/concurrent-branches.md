@@ -29,8 +29,12 @@ channel.
 - Commits stay serialized. A commit is one journal append.
 - The core accepts responses in completion order. The journal records that
   order, so replay is deterministic.
-- `Limits.Concurrent` in the program caps in-flight effects. The host can
-  lower it, for example for provider rate limits.
+- The program caps in-flight effects per kind, such as `model` and `exec`.
+  Each cap defaults to 5. File operations are uncapped. The host can lower
+  a cap, for example for provider rate limits, but never raise it.
+- The caps that apply to a frame are part of the context it is given, so
+  the agent can plan within them. An effect over a cap stays queued in the
+  core until a slot frees.
 - Cancellation reaches the workers. A cancelled effect without a durable
   outcome is unresolved on restart and needs reconciliation, as before.
 - The shell tells *in flight* apart from *unresolved*. After recovery,
