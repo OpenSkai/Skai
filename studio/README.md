@@ -21,9 +21,11 @@ grant a folder you are comfortable sharing with your model.
   kernel against the workspace, bound read-only as fd 3.
 - **Plan** (⌘2) scans the workspace into a tree of slots with intents and
   implementations, saved in `.skyra/project.json`. For a Go function with a
-  saved intent, **Reconstruct…** runs the loop: challenge, reconstruct,
-  verify, build and apply. Each button press is one kernel run through
-  [cmd/project](../system/cmd/project/main.go).
+  saved intent, **Reconstruct…** generates a candidate, then verifies,
+  builds or applies it. Each button press is one kernel run through
+  [cmd/project](../system/cmd/project/main.go). Challenge generation has no
+  button yet: run `go run ./cmd/project challenge DIR` from `system/` with
+  the request on stdin.
 - **Act** (⌘3) is a Starlark editor with the Human's rights.
   **Human · Create** keeps variables across programs and allows literal
   strings. **Act · Derive** runs one program fresh. The workspace is fd 3:

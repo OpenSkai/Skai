@@ -7,7 +7,6 @@ limits. It is a fresh start: nothing from the prototype is ported here, and
 [Studio](../studio/README.md) uses this module for new conversations, the
 editor and Plan actions. Its [desktop bridge](host/studio/bridge.go) turns
 the desktop's toggles into an approval and drives one kernel run.
-The bundled legacy worker handles earlier conversations.
 Use a separate journal for every system run.
 
 ## Try a read-only run
@@ -119,7 +118,7 @@ for name in tools.ls(3).stdout.lines():
 ### Studio and Plan
 
 Studio is a projection of this model. The [bridge](host/studio/bridge.go)
-writes a program and an approval in the same formats as `-manifest` and
+writes a program and an approval in the same formats as `-program` and
 `-authority` to its host state directory and loads them through
 [boot.Approved](host/boot/boot.go). The desktop's Human and Think columns
 toggle commands, and each maps onto one descriptor right when the approval

@@ -253,7 +253,7 @@ struct ReconstructionView: View {
         Spacer()
         if let report {
           if report.verified.isEmpty {
-            Button("Try again") { run("reconstruct", "Reconstructing with Act…") }
+            Button("Try again") { run("reconstruct", "Reconstructing…") }
             Button("Verify") { run("verify", "Compiling, testing and comparing behavior…") }
               .buttonStyle(.borderedProminent)
           } else {
@@ -271,7 +271,7 @@ struct ReconstructionView: View {
             }
           }
         } else {
-          Button("Generate with Act") { run("reconstruct", "Reconstructing with Act…") }
+          Button("Generate candidate") { run("reconstruct", "Reconstructing…") }
             .buttonStyle(.borderedProminent)
         }
       }.disabled(!running.isEmpty)

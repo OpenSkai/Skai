@@ -2,6 +2,6 @@
 
 ## Responsibility
 
-Define the conversational turn loop, context policy and when to return a reply or propose work for review.
+Define the conversational turn loop and context policy: each turn the model writes a program to run or a reply.
 
 [System layout](../../README.md)
