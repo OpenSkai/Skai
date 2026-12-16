@@ -38,14 +38,14 @@ Nothing starts labeled. Even the user's words are made by an arrow:
 Date: 2026-11-30
 Status: proposed, not implemented. This is the current direction.
 
-Builds on [create-spec](create-spec.md) and
+Builds on create-spec (`git show c10f617:ideas/create-spec.md`) and
 [dependencies as needs](dependencies-as-needs.md). Engine references are to
 [76](https://github.com/skyraOS/skyra/blob/4e60092717a1a61285ea4c836085188187a7b821/controller/apprentice/typesys-prototype/experiment/76-downloads-split/README.md).
 
 ## The phases
 
 1. **Spec.** Free back-and-forth with the user that ends in a spec.
-   [create-spec](create-spec.md) is the proposed design for this.
+   create-spec (`git show c10f617:ideas/create-spec.md`) is the proposed design for this.
 2. **Tree.** Build the tree from the spec: a hierarchy of nodes. This is the
    tree's starting structure before anything runs.
 3. **Execute.** The phase experiments 65 to 76 have been working on, except
@@ -63,13 +63,13 @@ while act frames work through it. This splits them apart.
 | Tree | `plan` | a tree |
 | Execute | `executor` | a result |
 
-- `think` is the agent described in [think](../docs/proposals/think.md): the
+- `think` is the agent described in think (`git show c10f617:docs/proposals/think.md`): the
   read-only conversation with the user that produces a spec.
 - `plan` is the agent. What it produces is called a tree, not a plan.
   Whether the tree is code or data is decided later.
 - `executor` is not a third agent. It's the execution engine, the same one
   `think` and `plan` run on. Execution isn't called `act`: `act` is the name
-  for leaf nodes. [think](../docs/proposals/think.md) uses `act` for all of
+  for leaf nodes. think (`git show c10f617:docs/proposals/think.md`) uses `act` for all of
   execution, which predates this.
 
 ## Nodes

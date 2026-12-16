@@ -10,12 +10,9 @@
 - [Three phases](three-phases.md) — How do endorsement and data provenance travel through a plan?
 - [Dependencies as needs](dependencies-as-needs.md) — Can a plan describe what each step needs without fixing its execution order?
 
-## Earlier proposals
+## Background
 
-These notes describe earlier versions of Skyra. Some examples use retired tools.
+- [Grips and invariants](grips-and-invariants.md) — Why Skyra exists.
+- [Linear-cost runs](linear-cost-runs.md), [concurrent branches](concurrent-branches.md), [composite tools as programs](composite-tools-as-programs.md), [witnesses](witnesses.md), [directory descriptors](directory-descriptors.md) and the [decision log](seam.md) record how the kernel got its current shape.
 
-- **Planning and delegation.** [Create a specification](create-spec.md), [delegate a goal](delegate-procedure-spec.md), [coordinate local signals](goal-stack-and-local-signals.md) and [pursue a goal over time](pursue.md).
-- **Tool interfaces.** [Tool improvements](agent-tool-improvements.md), [one dispatch tool](one-tool.md) and [novelty by type](novelty-by-type.md).
-- **Lifecycle and history.** [Boot and setup](boot-as-genesis-then-setup.md) and [storage compression](forgetting.md).
-
-The [earlier ideas directory](https://github.com/skyraOS/skyra/tree/3889f9ec6305c90dd2346bfc1e2e03b05f84a1c5/ideas) preserves the original desktop attachments, design studies, check reports and writing drafts.
+Skyra 1's proposals are in git history before `a217d5f`.
