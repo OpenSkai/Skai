@@ -42,6 +42,14 @@ type Operation struct {
 // NativeGo authorizes compilation and test execution in a private copy.
 const NativeGo = "native_go"
 
+// Only a built-in can turn a publication grant into an exact output fd.
+// These grants never confer a general workspace write right.
+const (
+	PublishEvidence  = "publish_evidence"
+	PublishChallenge = "publish_challenge"
+	PublishRuntime   = "publish_runtime"
+)
+
 var operations = map[string]Operation{
 	// Text and metadata operations on a bounded snapshot.
 	"read": {Rights: []string{Read}}, "cat": {Rights: []string{Read}},
@@ -71,12 +79,12 @@ var operations = map[string]Operation{
 	"conversion.dependencies":      scan,
 	"conversion.tests":             scan,
 	"conversion.history":           scan,
-	"conversion.reconstruct":       generate,
-	"conversion.challenge":         generate,
+	"conversion.reconstruct":       recordCandidate,
+	"conversion.challenge":         challenge,
 	"conversion.draft_reconstruct": generate,
-	"conversion.draft_challenge":   generate,
-	"conversion.verify":            native,
-	"conversion.build":             native,
+	"conversion.draft_challenge":   challenge,
+	"conversion.verify":            verify,
+	"conversion.build":             build,
 	"conversion.draft_verify":      native,
 	"judge":                        {Capabilities: []string{"model"}},
 	// Plan writes a proposed tree as a new file in the workspace root.
@@ -89,17 +97,21 @@ var operations = map[string]Operation{
 	"plan.intent":      manifest,
 	"plan.decide":      {Rights: []string{Read, List, Write, Edit, Mkdir}, Capabilities: []string{NativeGo}},
 	"plan.reverify":    native,
-	"plan.reconstruct": native,
-	"plan.verify":      native,
-	"plan.build":       native,
-	"plan.apply":       {Rights: []string{Read, List, Edit}, Capabilities: []string{NativeGo}},
+	"plan.reconstruct": recordCandidate,
+	"plan.verify":      verify,
+	"plan.build":       build,
+	"plan.apply":       {Rights: []string{Read, List, Edit}, Capabilities: []string{NativeGo, PublishEvidence}},
 }
 
 var (
-	scan     = Operation{Rights: []string{Read, List}}
-	generate = Operation{Rights: []string{Read, List}, Capabilities: []string{"model"}}
-	native   = Operation{Rights: []string{Read, List}, Capabilities: []string{NativeGo}}
-	manifest = Operation{Rights: []string{Read, List, Write, Edit, Mkdir}}
+	recordCandidate = Operation{Rights: []string{Read, List}, Capabilities: []string{"model", PublishEvidence}}
+	challenge       = Operation{Rights: []string{Read, List}, Capabilities: []string{"model", PublishChallenge}}
+	verify          = Operation{Rights: []string{Read, List}, Capabilities: []string{NativeGo, PublishEvidence}}
+	build           = Operation{Rights: []string{Read, List}, Capabilities: []string{NativeGo, PublishEvidence, PublishRuntime}}
+	scan            = Operation{Rights: []string{Read, List}}
+	generate        = Operation{Rights: []string{Read, List}, Capabilities: []string{"model"}}
+	native          = Operation{Rights: []string{Read, List}, Capabilities: []string{NativeGo}}
+	manifest        = Operation{Rights: []string{Read, List, Write, Edit, Mkdir}}
 )
 
 // Primitives are granted by name and touch no descriptor. capabilities
@@ -132,6 +144,7 @@ type Approval struct {
 	Grants                         []string
 }
 type Authority struct {
+	Caps      *node.Caps `json:",omitempty"`
 	Human     Approval
 	Workspace string
 	Allowed   []string
@@ -145,6 +158,18 @@ func Check(p node.Program, a Authority, input string) error {
 	h := a.Human
 	if p.Revision == "" || a.Workspace == "" || a.Workspace != h.Workspace || h.Program != node.Digest(p) || h.EntryInput != input {
 		return errors.New("approval mismatch")
+	}
+	for _, c := range []*node.Caps{a.Caps, p.Caps} {
+		if c != nil && (c.Model < 0 || c.Exec < 0) {
+			return errors.New("negative cap")
+		}
+	}
+	for _, route := range p.Routes {
+		switch route.Mode {
+		case "sync", "async", "both":
+		default:
+			return errors.New("invalid invocation mode")
+		}
 	}
 	l := p.Limits
 	if l.Frames <= 0 || l.Processes <= 0 || l.Messages <= 0 || l.Steps <= 0 || l.Bytes <= 0 {

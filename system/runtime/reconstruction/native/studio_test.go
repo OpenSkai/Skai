@@ -56,3 +56,30 @@ func TestStudioStaging(t *testing.T) {
 		t.Fatal("stale evidence")
 	}
 }
+
+func TestIndependentSystemFingerprint(t *testing.T) {
+	dir := t.TempDir()
+	for _, sub := range []string{"system", prototypePath} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put := func(p, data string) {
+		if err := os.WriteFile(filepath.Join(dir, p), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("system/go.mod", "module skyra/system\n\ngo 1.25.0\n")
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	for _, v := range []string{"one", "two"} {
+		put(prototypePath+"/lib.go", v)
+		var b bytes.Buffer
+		if err := stageCompanion(root, "system", t.TempDir(), json.NewEncoder(&b)); err != nil || b.Len() != 0 {
+			t.Fatal(b.String(), err)
+		}
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"skyra/system/runtime/steps"
 	"slices"
 	"strconv"
 	"strings"
@@ -128,7 +129,37 @@ func stageModule(r *os.Root, t target, q Request, dir string, edits map[string]*
 	return rel, fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
+type verifyKey struct{}
+
 func runGo(ctx context.Context, dir string, args ...string) (string, error) {
+	name := args[0]
+	if name == "test" {
+		name = "test"
+		if slices.Contains(args, "-c") {
+			name = "compile"
+		} else if slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "-run=") }) {
+			name = "behavior"
+		}
+	}
+	input := []any{ctx.Value(verifyKey{}), strings.ReplaceAll(strings.Join(args, "\x00"), dir, "$STAGE")}
+	execute := steps.Do
+	if name == "test" || name == "behavior" {
+		execute = steps.Independent
+	}
+	if name == "behavior" {
+		data, err := os.ReadFile(filepath.Join(dir, args[len(args)-1], "skyra_reconstruction_test.go"))
+		if err != nil {
+			return "", err
+		}
+		input = append(input, digest(data))
+	}
+	text, err := execute(ctx, name, "exec", "", input, func() (string, error) {
+		out, err := invokeGo(ctx, dir, args...)
+		return strings.ReplaceAll(out, dir, "$STAGE"), err
+	})
+	return strings.ReplaceAll(text, "$STAGE", dir), err
+}
+func invokeGo(ctx context.Context, dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "go", args...)
@@ -227,6 +258,7 @@ func TestSkyraReconstruction(t *testing.T) {
 `
 
 func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string, packages map[string][]Check) {
+	ctx = context.WithValue(ctx, verifyKey{}, hash)
 	pkg := "./" + filepath.Dir(rel)
 	check := func(name string, args ...string) bool {
 		out, err := runGo(ctx, dir, args...)
@@ -374,6 +406,7 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string, pa
 }
 
 func build(ctx context.Context, r *os.Root, dir, rel, hash string, p *Report) error {
+	ctx = context.WithValue(ctx, verifyKey{}, hash)
 	work, target, prefix := studioBuildTarget(dir)
 	list, err := runGo(ctx, work, "list", "-deps", "-f", "{{range .GoFiles}}{{$.Dir}}/{{.}}{{println}}{{end}}", target)
 	if err != nil {
@@ -384,33 +417,39 @@ func build(ctx context.Context, r *os.Root, dir, rel, hash string, p *Report) er
 	}
 	version := prefix + hash[:10]
 	output := filepath.Join(dir, "skyra-node")
-	log, err := runGo(ctx, work, "build", "-ldflags", "-X main.runtimeVersion="+version, "-o", output, target)
-	if err != nil {
-		return fmt.Errorf("runtime build failed: %s %w", log, err)
-	}
-	data, err := os.ReadFile(output)
-	if err != nil {
-		return err
-	}
 	dest := filepath.Join("build", "runtimes", version)
-	if err = r.MkdirAll(dest, 0755); err != nil {
-		return err
-	}
 	path := filepath.Join(dest, "skyra-node")
-	tmp := filepath.Join(dest, ".node-"+digest(data)[:16])
-	file, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0755)
+	err = steps.Publish(ctx, "build", "exec", path, []string{hash, target, version}, func() error {
+		log, err := invokeGo(ctx, work, "build", "-ldflags", "-X main.runtimeVersion="+version, "-o", output, target)
+		if err != nil {
+			return fmt.Errorf("runtime build failed: %s %w", log, err)
+		}
+		data, err := os.ReadFile(output)
+		if err != nil {
+			return err
+		}
+		if err = r.MkdirAll(dest, 0755); err != nil {
+			return err
+		}
+		tmp := filepath.Join(dest, ".node-"+digest(data)[:16])
+		file, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0755)
+		if err != nil {
+			return err
+		}
+		defer r.Remove(tmp)
+		_, err = file.Write(data)
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return err
+		}
+		if err = r.Rename(tmp, path); err != nil {
+			return err
+		}
+		return nil
+	})
 	if err != nil {
-		return err
-	}
-	defer r.Remove(tmp)
-	_, err = file.Write(data)
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	if err = r.Rename(tmp, path); err != nil {
 		return err
 	}
 	p.Binary = filepath.Join(r.Name(), path)
@@ -420,6 +459,15 @@ func build(ctx context.Context, r *os.Root, dir, rel, hash string, p *Report) er
 
 func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report, error) {
 	p := Report{Checks: []Check{}}
+	if op == "apply" {
+		if saved := steps.Applied(ctx); saved != "" {
+			if err := json.Unmarshal([]byte(saved), &p); err != nil {
+				return p, err
+			}
+			q.Candidate = p.Candidate
+			return p, record(ctx, r, op, q, p)
+		}
+	}
 	s, err := project.Scan(r)
 	if err != nil {
 		return p, err
@@ -446,7 +494,7 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 	p.Candidate = q.Candidate
 	p.CandidateSHA = digest([]byte(p.Candidate))
 	if op == "reconstruct" {
-		return p, record(r, op, q, p)
+		return p, record(ctx, r, op, q, p)
 	}
 	t.challenge, err = ReadChallenge(r, &s, q.Node)
 	if err != nil {
@@ -468,7 +516,7 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 	if op == "verify" {
 		p.Samples = SamplePlan()
 		p.verify(ctx, t, dir, rel, hash, nil)
-		return p, record(r, op, q, p)
+		return p, record(ctx, r, op, q, p)
 	}
 	if q.Verified == "" {
 		return p, errors.New("build and apply require a match with varied original outputs")
@@ -502,15 +550,22 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 		defer shell.Close()
 		before := string(t.data)
 		after := string(t.data[:t.start]) + q.Candidate + string(t.data[t.end:])
-		result := shell.Exec(act.Exec{Directory: r.Name(), Argv: []string{"edit", t.path, before, after}})
-		if result.Exit != 0 {
-			return p, errors.New(result.Stderr)
+		saved, e := json.Marshal(p)
+		if e != nil {
+			return p, e
 		}
+		_, err = steps.Do(ctx, "apply", "", t.path, steps.Edit{Before: before, After: after, Report: string(saved)}, func() (string, error) {
+			result := shell.Exec(act.Exec{Directory: r.Name(), Argv: []string{"edit", t.path, before, after}})
+			if result.Exit != 0 {
+				return "", errors.New(result.Stderr)
+			}
+			return string(saved), nil
+		})
 	default:
 		err = errors.New("unknown reconstruction operation")
 	}
 	if err == nil {
-		if e := record(r, op, q, p); e != nil {
+		if e := record(ctx, r, op, q, p); e != nil {
 			return p, fmt.Errorf("%s completed but evidence could not be saved: %w", op, e)
 		}
 	}

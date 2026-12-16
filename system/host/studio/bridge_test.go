@@ -78,6 +78,13 @@ echo '{"session_id":"offline","result":"{\"message\":\"hello\"}"}'
 	if _, err = serve(); !errors.Is(err, shell.ErrUnresolved) {
 		t.Fatal(err)
 	}
+	req.Recover = true
+	fakeCLI(t, `cat >/dev/null
+echo '{"session_id":"offline","result":"{\"message\":\"recovered\"}"}'
+`)
+	if text, err := serve(); !errors.Is(err, io.EOF) || !strings.Contains(text, "recovered") || !strings.Contains(text, `"kind":"ready"`) {
+		t.Fatal(text, err)
+	}
 }
 
 func TestEditorWrites(t *testing.T) {
@@ -298,5 +305,66 @@ if [ -f used ]; then cat next; else touch used; cat first; fi
 	}
 	if !strings.Contains(out.String(), "read it") {
 		t.Fatal(out.String())
+	}
+}
+
+func TestEditorRecoveryCard(t *testing.T) {
+	for _, choice := range []run.Decision{run.Keep, run.Abandon} {
+		t.Run(string(choice), func(t *testing.T) { testEditorDecision(t, choice) })
+	}
+}
+
+func testEditorDecision(t *testing.T, choice run.Decision) {
+	base, dir := filepath.Join(t.TempDir(), "System"), t.TempDir()
+	req := Request{Session: "a1505bf7-2cbc-42b4-bd3e-953c97760962", Definition: Definition{Mode: "human", Human: []string{"write"}, Node: act.Entry{Goal: "save", Directory: dir, Executables: []string{"write"}}}, Text: `tools.write("note","once")`}
+	b := Bridge{Base: base}
+	if err := b.Serve(context.Background(), strings.NewReader(encode(req)), io.Discard); !errors.Is(err, io.EOF) {
+		t.Fatal(err)
+	}
+	name := filepath.Join(b.dir, "run.jsonl")
+	raw, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.SplitAfter(raw, []byte("\n"))
+	if err = os.WriteFile(name, bytes.Join(lines[:4], nil), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "note")
+	if err = os.WriteFile(file, []byte("outside"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	req.Resume = true
+	req.Recover = true
+	waiting := Bridge{Base: base}
+	if err := waiting.Serve(context.Background(), strings.NewReader(encode(req)), io.Discard); !errors.Is(err, io.EOF) || waiting.EditorTerminal() {
+		t.Fatal("interrupted decision must remain recoverable", err)
+	}
+	input := encode(req) + "\n" + encode(Request{Op: "resolve", Protocol: 2, Transaction: 4, Choice: choice})
+	var out bytes.Buffer
+	restored := Bridge{Base: base}
+	err = restored.Serve(context.Background(), strings.NewReader(input), &out)
+	if choice == run.Abandon {
+		if err == nil || !strings.Contains(err.Error(), "frame abandoned") || !restored.EditorTerminal() {
+			t.Fatal("abandonment should clear the recovery marker", err)
+		}
+	} else if !errors.Is(err, io.EOF) {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"kind":"recovery"`) || !strings.Contains(out.String(), knode.Hash("outside")) {
+		t.Fatal(err, out.String())
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "outside" {
+		t.Fatal(err, string(data))
+	}
+}
+
+func TestEditorTerminalFailure(t *testing.T) {
+	dir := t.TempDir()
+	req := Request{Session: "a1505bf7-2cbc-42b4-bd3e-953c97760962", Definition: Definition{Mode: "human", Human: []string{"write"}, Node: act.Entry{Goal: "save", Directory: dir, Executables: []string{"write"}}}, Text: "invalid("}
+	b := Bridge{Base: filepath.Join(t.TempDir(), "System")}
+	err := b.Serve(context.Background(), strings.NewReader(encode(req)), io.Discard)
+	if err == nil || errors.Is(err, io.EOF) || !b.machine.State.Complete || !b.EditorTerminal() {
+		t.Fatal(err, b.machine.State.Result)
 	}
 }

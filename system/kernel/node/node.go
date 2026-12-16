@@ -5,12 +5,19 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"skyra/system/kernel/catalog"
 	"skyra/system/kernel/handles"
 )
 
 const Interface = 1
 
 func Digest(v any) string {
+	if p, ok := v.(Program); ok {
+		v = struct {
+			Program Program
+			Catalog string
+		}{p, catalog.Digest}
+	}
 	b, err := json.Marshal(v)
 	if err != nil {
 		panic(err)
@@ -34,8 +41,9 @@ type Node struct {
 	Bindings                                                         []handles.Binding
 }
 type Invocation struct {
-	From, To    string
-	Spawn, Wait bool
+	From, To string
+	Spawn    bool
+	Mode     string `json:",omitempty"` // sync, async or both
 	// By default only the exact input is allowed.
 	Input    string
 	AnyInput bool
@@ -45,7 +53,23 @@ type Endpoint struct {
 	Host               bool
 }
 type Limits struct{ Processes, Frames, Messages, Steps, Bytes int }
+type Caps struct{ Model, Exec int }
+
+func (c Caps) Effective(host Caps) Caps {
+	limit := func(n, h int) int {
+		if n == 0 {
+			n = 5
+		}
+		if h > 0 && h < n {
+			return h
+		}
+		return n
+	}
+	return Caps{limit(c.Model, host.Model), limit(c.Exec, host.Exec)}
+}
+
 type Program struct {
+	Caps                  *Caps `json:",omitempty"`
 	Revision, Root, Entry string
 	Nodes                 map[string]Node
 	Images                map[string]Image

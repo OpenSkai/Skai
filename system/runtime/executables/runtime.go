@@ -104,7 +104,12 @@ func (w *Runtime) Exec(ctx context.Context, x run.Execute) (run.Observation, err
 	case "mkdir":
 		err = unix.Mkdirat(fd, name, 0755)
 	case "write":
-		err = create(fd, name, x.Value, 0644)
+		// Publish a fully synced file without replacing an existing path.
+		tmp := ".skyra-" + rand.Text()
+		if err = create(fd, tmp, x.Value, 0644); err == nil {
+			defer unix.Unlinkat(fd, tmp, 0)
+			err = unix.Linkat(fd, tmp, fd, name, 0)
+		}
 	case "ls":
 		f, e := open(fd, name, unix.O_DIRECTORY)
 		if e != nil {
@@ -152,6 +157,7 @@ func (w *Runtime) Exec(ctx context.Context, x run.Execute) (run.Observation, err
 			}
 			err = replace(fd, name, x.Value, mode)
 		default:
+			o.FullFile = x.Operation == "read" || x.Operation == "cat"
 			o.Outcome.Value, err = project(x.Operation, data, x.Value)
 			return o, err
 		}

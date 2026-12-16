@@ -42,29 +42,45 @@ type Conversation struct {
 	Hash    string
 }
 type Execute struct {
+	Pipeline                                  *process.Pipeline `json:",omitempty"`
+	Probe                                     bool              `json:",omitempty"`
+	Expected                                  *Expectation      `json:",omitempty"`
 	Operation, Directory, Path, Value, System string
 	FD                                        int
 	Conversation                              Conversation
 }
 type Deliver struct {
-	Status process.Status
-	Reply  string
+	Transaction int    `json:",omitempty"`
+	RunID       string `json:",omitempty"`
+	Status      process.Status
+	Reply       string
 }
 type Work struct {
-	Frame   int
-	Execute *Execute
-	Deliver *Deliver
+	Parked           bool     `json:",omitempty"`
+	ConcurrentWrites []string `json:",omitempty"`
+	Frame            int
+	Execute          *Execute
+	Deliver          *Deliver
 }
 type Observation struct {
-	Outcome process.Outcome
-	Session Session
+	FullFile bool             `json:",omitempty"`
+	Parallel []process.Stage  `json:",omitempty"`
+	Failed   bool             `json:",omitempty"`
+	Next     *process.Stage   `json:",omitempty"`
+	Receipt  *process.Receipt `json:",omitempty"`
+	Proof    *Expectation     `json:",omitempty"`
+	Outcome  process.Outcome
+	Session  Session
 }
 type Response struct {
+	Source      Resolution `json:",omitempty"`
+	Decision    Decision   `json:",omitempty"`
 	Key         Key
 	Observation *Observation
 	Failure     string
 }
 type Start struct {
+	Probes    bool `json:",omitempty"`
 	ID, Input string
 	Authority capabilities.Authority
 }
@@ -73,6 +89,7 @@ type Message struct {
 	Sender          int
 }
 type Event struct {
+	Park     int `json:",omitempty"`
 	Start    *Start
 	Message  *Message
 	Response *Response
@@ -80,12 +97,13 @@ type Event struct {
 	Cancel   bool
 }
 
+// Format 5 pins the executable catalog and carries stage and witness records.
 // Format 4 chains StateDigest: each is H(previous digest, event, state
 // change), and run state holds history lengths and running hashes rather
 // than the exchanges. Format 3 recorded file operations as a descriptor, a
 // relative path and the resolved workspace path. Replay rejects earlier
 // records as mismatches.
-const Format = 4
+const Format = 5
 
 type Record struct {
 	Format      int
@@ -106,6 +124,9 @@ type Proposal struct {
 	Next   *Run
 }
 type Run struct {
+	Known           []FileSnapshot `json:"-"`
+	Probes          bool
+	Prepared        map[int]Expectation
 	ID, Program     string
 	Authority       capabilities.Authority
 	Sequence, Steps int
@@ -130,6 +151,7 @@ type Run struct {
 // processes they point to. Those are copied on first write.
 func (r Run) next() Run {
 	n := r
+	n.Prepared = maps.Clone(r.Prepared)
 	n.Processes = maps.Clone(r.Processes)
 	n.Frames = maps.Clone(r.Frames)
 	n.Runnable = slices.Clone(r.Runnable)
@@ -151,6 +173,8 @@ func (r *Run) frame(id int) *process.Frame {
 	c.Grants = slices.Clone(f.Grants)
 	c.Descriptors = maps.Clone(f.Descriptors)
 	c.Children = slices.Clone(f.Children)
+
+	c.Notices = slices.Clone(f.Notices)
 	c.Results = maps.Clone(f.Results)
 	r.Frames[id] = &c
 	r.frames[id] = true
@@ -183,6 +207,8 @@ func (r *Run) change() any {
 		procs[id] = r.Processes[id]
 	}
 	return struct {
+		Probes          bool
+		Prepared        map[int]Expectation
 		ID, Program     string
 		Authority       capabilities.Authority
 		Sequence, Steps int
@@ -195,7 +221,7 @@ func (r *Run) change() any {
 		Result          process.Outcome
 		Frames          map[int]*process.Frame
 		Processes       map[int]*process.Process
-	}{r.ID, r.Program, r.Authority, r.Sequence, r.Steps, r.Runnable, r.Receivers, r.Messages, r.Outstanding, r.Conversations, r.Complete, r.Result, frames, procs}
+	}{r.Probes, r.Prepared, r.ID, r.Program, r.Authority, r.Sequence, r.Steps, r.Runnable, r.Receivers, r.Messages, r.Outstanding, r.Conversations, r.Complete, r.Result, frames, procs}
 }
 
 func clone[T any](v T) T {
@@ -236,7 +262,7 @@ func (m Machine) Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 		return fail(errors.New("program changed"))
 	}
 	kinds := 0
-	for _, ok := range []bool{e.Cancel, e.Tick, e.Start != nil, e.Response != nil, e.Message != nil} {
+	for _, ok := range []bool{e.Park != 0, e.Cancel, e.Tick, e.Start != nil, e.Response != nil, e.Message != nil} {
 		if ok {
 			kinds++
 		}
@@ -265,6 +291,15 @@ func (m Machine) Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 		var x *Execute
 		if w.Execute != nil {
 			c := *w.Execute
+			if c.Pipeline != nil {
+				flow := *c.Pipeline
+				flow.Done = slices.Clone(flow.Done)
+				c.Pipeline = &flow
+			}
+			if c.Expected != nil {
+				ex := *c.Expected
+				c.Expected = &ex
+			}
 			x = &c
 		}
 		var d *Deliver
@@ -294,10 +329,18 @@ func (m Machine) Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 		if err := capabilities.Check(p, s.Authority, s.Input); err != nil {
 			return fail(err)
 		}
-		n = Run{ID: s.ID, Authority: s.Authority, Program: node.Digest(p), Frames: map[int]*process.Frame{}, Processes: map[int]*process.Process{}, Outstanding: map[int]Work{}, Conversations: map[int]Conversation{}, frames: map[int]bool{}, processes: map[int]bool{}}
+		n = Run{Probes: s.Probes, ID: s.ID, Authority: s.Authority, Program: node.Digest(p), Frames: map[int]*process.Frame{}, Processes: map[int]*process.Process{}, Outstanding: map[int]Work{}, Conversations: map[int]Conversation{}, frames: map[int]bool{}, processes: map[int]bool{}}
 		if _, err := n.enter(p, nil, p.Entry, s.Input, true); err != nil {
 			return fail(err)
 		}
+	case e.Park != 0:
+		w, ok := n.Outstanding[e.Park]
+		if !ok || w.Parked || w.Execute == nil {
+			return fail(ErrResponse)
+		}
+		w.Parked = true
+		n.Outstanding[e.Park] = w
+		n.wakeQueued(w.Execute.Definition().Kind)
 	case e.Cancel:
 		if len(n.Outstanding) != 0 {
 			return fail(errors.New("reconcile outstanding work before cancellation"))
@@ -326,6 +369,11 @@ func (m Machine) Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 		}
 		if work != nil {
 			phase = Pending
+			n.prepare(work)
+			if work.Deliver != nil {
+				work.Deliver.RunID = n.ID
+				work.Deliver.Transaction = tx
+			}
 			n.Outstanding[tx] = *work
 		}
 	case e.Response != nil:
@@ -336,29 +384,16 @@ func (m Machine) Step(p node.Program, r Run, e Event) (Run, []Effect, error) {
 			return fail(ErrResponse)
 		}
 		o := a.Observation
+		if o.Receipt != nil && (!valid(o.Receipt.Outcome.Value, p.Limits.Bytes) || !valid(o.Receipt.Outcome.Error, p.Limits.Bytes)) {
+			*o = Observation{Outcome: process.Outcome{Error: "stage receipt exceeds byte limit"}}
+		}
 		if !valid(o.Outcome.Value, p.Limits.Bytes) || !valid(o.Outcome.Error, p.Limits.Bytes) {
 			o.Outcome = process.Outcome{Error: "observation exceeds byte limit"}
 		}
-		if w.Execute != nil && w.Execute.Operation == "cd" && o.Outcome.Error == "" {
-			// A runtime response cannot supply a different working directory.
-			rdir := w.Execute.Path
-			n.frame(w.Frame).Directory = rdir
-			o.Outcome.Value = rdir
-		}
-		if w.Execute != nil && w.Execute.Operation == "model" {
-			c := n.Conversations[w.Frame]
-			c.Session = Session{}
-			if o.Outcome.Error == "" {
-				c.Session = o.Session
-				ex := Exchange{w.Execute.Value, o.Outcome.Value}
-				c.Context = c.Context.Append(ex)
-				c.Length++
-				c.Hash = process.Chain(c.Hash, ex)
-			}
-			n.Conversations[w.Frame] = c
-		}
 		delete(n.Outstanding, tx)
-		n.resume(n.frame(w.Frame), o.Outcome)
+		if err := n.resolve(p, w, tx, a); err != nil {
+			return fail(err)
+		}
 		phase = Result
 	}
 	n.Sequence++

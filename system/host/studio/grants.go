@@ -64,6 +64,16 @@ func mutates(names []string) bool {
 // approved for Think; the per-turn switch can only narrow it.
 var studioCapabilities = []string{"reply", "notify", "model", "help", "capabilities", "create", capabilities.NativeGo}
 
+// Think's built-in reviews require both tree readers. Model outputs
+// can only be published by the corresponding review program. The Native
+// Go switch is also checked at dispatch for runtime builds.
+func reviewGrants(commands []string) []string {
+	if !slices.Contains(commands, "ls") || !slices.Contains(commands, "cat") {
+		return nil
+	}
+	return []string{capabilities.PublishEvidence, capabilities.PublishChallenge, capabilities.PublishRuntime}
+}
+
 // approve turns the Human column into an approval for exactly this program
 // and first input. The grants come from the Human's toggles, never from the
 // operations the program happens to need, so the kernel's entry check can
@@ -76,6 +86,9 @@ func approve(p node.Program, workspace, input string, human []string, extra ...s
 		return capabilities.Authority{}, err
 	}
 	grants := append(append(Rights(names), studioCapabilities...), extra...)
+	if p.Entry == "think" {
+		grants = append(grants, reviewGrants(names)...)
+	}
 	slices.Sort(grants)
 	grants = slices.Compact(grants)
 	return capabilities.Authority{Workspace: workspace, Allowed: grants, Human: capabilities.Approval{Workspace: workspace, Program: node.Digest(p), EntryInput: input, Grants: grants}}, nil

@@ -31,6 +31,6 @@ func main() {
 		err = b.Serve(ctx, os.Stdin, os.Stdout)
 	}
 	if err != nil && !errors.Is(err, io.EOF) && ctx.Err() == nil {
-		json.NewEncoder(os.Stdout).Encode(map[string]string{"kind": "error", "text": err.Error()})
+		json.NewEncoder(os.Stdout).Encode(map[string]any{"kind": "error", "text": err.Error(), "terminal": b.EditorTerminal()})
 	}
 }

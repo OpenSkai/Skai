@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"skyra/system/kernel/run"
+	"skyra/system/runtime/steps"
 	"slices"
 	"strings"
 
@@ -26,6 +27,9 @@ type ProjectService struct {
 }
 
 func (s ProjectService) Exec(ctx context.Context, x run.Execute) (run.Observation, error) {
+	return steps.Run(ctx, x, s.exec)
+}
+func (s ProjectService) exec(ctx context.Context, x run.Execute) (run.Observation, error) {
 	var o run.Observation
 	if x.Operation != "plan."+s.Operation || x.Path != "." || x.FD != 3 {
 		return o, errors.New("project operation mismatch")

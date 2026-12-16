@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"skyra/system/runtime/steps"
 	"slices"
 	"time"
 
@@ -38,6 +39,9 @@ type Runtime struct {
 }
 
 func (r *Runtime) Exec(ctx context.Context, x run.Execute) (run.Observation, error) {
+	return steps.Run(ctx, x, r.exec)
+}
+func (r *Runtime) exec(ctx context.Context, x run.Execute) (run.Observation, error) {
 	var o run.Observation
 	switch x.Operation {
 	case "model":
@@ -77,6 +81,7 @@ func (r *Runtime) Exec(ctx context.Context, x run.Execute) (run.Observation, err
 	if p := conversion.Published(c.Exec, result); p != nil && r.Pending != nil {
 		r.Pending[p.ID] = p
 	}
+	o.Failed = result.Exit != 0
 	data, err := json.Marshal(result)
 	o.Outcome.Value = string(data)
 	return o, err

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"skyra/system"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -25,6 +26,9 @@ import (
 )
 
 func execute(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
+	if len(args) > 0 && args[0] == "resume" {
+		return resume(ctx, args, out)
+	}
 	if len(args) < 2 || len(args) > 3 {
 		return errors.New("expected ACTION DIRECTORY [REVISION]")
 	}
@@ -80,9 +84,9 @@ func execute(ctx context.Context, args []string, in io.Reader, out io.Writer) er
 	// in the kernel's table. The button press approves exactly this action.
 	name := "plan." + op
 	need, _ := capabilities.Lookup(name)
-	image := node.Pin(fmt.Sprintf("def main(input):\n    return exec(%q,3,input)\n", name))
+	image := planImage(op)
 	n := node.Node{Revision: "1", Image: "plan", Directory: ".", Intent: "revision", Capabilities: append(slices.Clone(need.Rights), need.Capabilities...), Bindings: []handles.Binding{{FD: 3, Path: ".", Rights: need.Rights}}}
-	p := node.Program{Revision: "plan-2", Root: "plan", Entry: "plan", Nodes: map[string]node.Node{"plan": n}, Intents: map[string]string{"revision": svc.Revision}, Images: map[string]node.Image{"plan": image}, Limits: node.Limits{Processes: 1, Frames: 1, Messages: 1, Steps: 1000, Bytes: maxBytes}}
+	p := node.Program{Revision: "plan-3/" + pins.Review, Root: "plan", Entry: "plan", Nodes: map[string]node.Node{"plan": n}, Intents: map[string]string{"revision": svc.Revision}, Images: map[string]node.Image{"plan": image}, Limits: node.Limits{Processes: 1, Frames: 4096, Messages: 1, Steps: 1000, Bytes: maxBytes}}
 	a := capabilities.Authority{Workspace: dir, Allowed: n.Capabilities, Human: capabilities.Approval{Workspace: dir, EntryInput: input, Grants: n.Capabilities, Program: node.Digest(p)}}
 	// Write the program and approval to host state and start from what the
 	// system loader reads back.

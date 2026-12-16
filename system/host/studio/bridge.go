@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"skyra/system"
 	"slices"
 	"strings"
 	"time"
@@ -30,21 +31,32 @@ import (
 type Request struct {
 	Definition
 	Session, Text, Focus, Wake, Op string
-	NativeGo, Resume               bool
+	NativeGo, Resume, Recover      bool
+	Transaction                    int
+	Choice                         run.Decision
 	Protocol                       int
 }
 
 type Bridge struct {
-	Version, Base string
-	Lease         *os.File
-	out           *json.Encoder
-	dir           string
-	def           Definition
-	workspace     string
-	machine       shell.Shell
-	runtime       tools.Runtime
-	pending       reviews
-	delivered     []string
+	Version, Base     string
+	Lease             *os.File
+	recovering        bool
+	editorBeforeStart bool
+	approval          string
+	out               *json.Encoder
+	dir               string
+	def               Definition
+	workspace         string
+	machine           shell.Shell
+	runtime           tools.Runtime
+	pending           reviews
+	delivered         []string
+}
+
+// EditorTerminal is only used on an error response. A failed restore or
+// interrupted journal write must keep the editor's recovery marker.
+func (b *Bridge) EditorTerminal() bool {
+	return b.editorBeforeStart || ((b.def.Mode == "act" || b.def.Mode == "human") && b.machine.State.Complete)
 }
 
 func (d Definition) program() (node.Program, error) {
@@ -78,6 +90,7 @@ func (d Definition) program() (node.Program, error) {
 	if d.Mode == "think" {
 		source = thinkSource
 		caps = append(caps, "model", "help", "capabilities", capabilities.NativeGo)
+		caps = append(caps, reviewGrants(names)...)
 	}
 	if d.Mode != "act" {
 		caps = append(caps, "create")
@@ -86,7 +99,7 @@ func (d Definition) program() (node.Program, error) {
 	if len(rights) > 0 {
 		n.Bindings = []handles.Binding{{FD: 3, Path: ".", Rights: rights}}
 	}
-	return node.Program{Revision: "studio-2", Root: d.Mode, Entry: d.Mode, Nodes: map[string]node.Node{d.Mode: n}, Images: map[string]node.Image{d.Mode: node.Pin(source)}, Intents: map[string]string{"entry": encode(d)}, Endpoints: map[string]node.Endpoint{"turn": {Host: true, Receivers: []string{d.Mode}}}, Limits: node.Limits{Frames: 1, Processes: 1, Messages: 1, Steps: 100000, Bytes: 64 << 20}}, nil
+	return node.Program{Revision: "studio-3/" + pins.Review, Root: d.Mode, Entry: d.Mode, Nodes: map[string]node.Node{d.Mode: n}, Images: map[string]node.Image{d.Mode: node.Pin(source)}, Intents: map[string]string{"entry": encode(d)}, Endpoints: map[string]node.Endpoint{"turn": {Host: true, Receivers: []string{d.Mode}}}, Limits: node.Limits{Frames: 4096, Processes: 1, Messages: 1, Steps: 100000, Bytes: 64 << 20}}, nil
 }
 
 type status struct {
@@ -95,8 +108,11 @@ type status struct {
 	TS string `json:"ts"`
 }
 
+// During recovery the committed history is rendered once, including status
+// and reply deliveries. Never send a repeated delivery down the live path.
+func (b *Bridge) Deduplicates() bool { return b.recovering }
 func (b *Bridge) Deliver(_ context.Context, d run.Deliver) error {
-	if d.Status.Kind != "" {
+	if !b.recovering && d.Status.Kind != "" {
 		return b.out.Encode(status{"status", d.Status, time.Now().UTC().Format(time.RFC3339Nano)})
 	}
 	// A reply enters the host outbox. Publish only at the committed checkpoint.
@@ -110,6 +126,7 @@ func (b *Bridge) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	if err := dec.Decode(&init); err != nil {
 		return err
 	}
+	b.editorBeforeStart = !init.Resume && (init.Mode == "act" || init.Mode == "human")
 	if init.Human == nil {
 		return errors.New("missing Human grant list")
 	}
@@ -123,9 +140,17 @@ func (b *Bridge) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 		}
 		defer lock.Close()
 		b.dir = filepath.Join(b.Base, init.Session)
+	} else if init.Session != "" && mutates(init.Node.Executables) {
+		parent := filepath.Join(filepath.Dir(b.Base), "Editors")
+		lease, err := protocol.Acquire(parent, init.Session, nil)
+		if err != nil {
+			return err
+		}
+		defer lease.Close()
+		b.dir = filepath.Join(parent, init.Session)
 	} else {
 		if init.Resume {
-			return errors.New("editor has no saved conversation")
+			return errors.New("missing durable editor session")
 		}
 		parent := ""
 		durable := mutates(init.Node.Executables)
@@ -183,9 +208,14 @@ func (b *Bridge) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 	if init.Resume {
 		// The saved approval must still match the Human column. A change
 		// needs a new conversation and fresh approval.
-		if _, err = reapprove(b.dir, p, b.def.Human); err != nil {
+		saved, err := reapprove(b.dir, p, b.def.Human)
+		if err != nil {
 			return err
 		}
+		if saved.Workspace != b.workspace {
+			return errors.New("approved workspace changed")
+		}
+		b.approval = node.Digest(saved)
 	}
 	human, err := Commands(b.def.Human)
 	if err != nil {
@@ -202,11 +232,11 @@ func (b *Bridge) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 		}
 	}()
 	if init.Resume {
-		if err = b.restore(init.Session); err != nil {
+		if err = b.restore(ctx, init, dec); err != nil {
 			return err
 		}
 	} else {
-		if init.Mode == "think" {
+		if init.Mode == "think" || mutates(init.Node.Executables) {
 			f, err := os.OpenFile(header, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 			if err != nil {
 				return err
@@ -248,17 +278,41 @@ func (b *Bridge) withJournal(fn func() error) error {
 	b.machine.Journal = f
 	return fn()
 }
-func (b *Bridge) restore(id string) error {
+func (b *Bridge) restore(ctx context.Context, init Request, dec *json.Decoder) error {
+	id := init.Session
 	if err := b.withJournal(b.machine.Recover); err != nil {
 		return err
 	}
 	s := b.machine.State
+	if node.Digest(s.Authority) != b.approval {
+		return errors.New("journal authority differs from saved approval")
+	}
 	if s.ID != id || s.Frames[1] == nil {
 		return errors.New("missing conversation start")
 	}
 
 	f := s.Frames[1]
 	history := f.History.All()
+	if init.Recover && !s.Complete && (len(s.Outstanding) > 0 || f.Wait.Op != "receive") {
+		if err := b.resume(ctx, dec, f.Input, history); err != nil {
+			return err
+		}
+		s = b.machine.State
+		f = s.Frames[1]
+		history = f.History.All()
+	}
+	if init.Mode != "think" && init.Recover && (s.Complete || f.Wait.Op == "receive") {
+		if s.Result.Error != "" {
+			return errors.New(s.Result.Error)
+		}
+		from := 0
+		for i, ex := range history {
+			if ex.Request.Op == "receive" {
+				from = i + 1
+			}
+		}
+		return b.render("", history[from:], false)
+	}
 	if len(s.Outstanding) > 0 || f.Wait.Op != "receive" {
 		// Even when reconciliation is required, keep earlier replies visible.
 		last := 0
@@ -338,6 +392,7 @@ func (b *Bridge) turn(ctx context.Context, r Request) error {
 		from = b.machine.State.Frames[1].HistoryLen
 		e.Message = &run.Message{Endpoint: "turn", Value: input}
 	}
+	b.editorBeforeStart = false
 	if err := b.withJournal(func() error { return b.machine.Drive(ctx, &e) }); err != nil {
 		return err
 	}

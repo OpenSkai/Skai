@@ -31,7 +31,8 @@ func stageCompanion(r *os.Root, base, dir string, enc *json.Encoder) error {
 		return nil
 	}
 	if !bytes.Contains(mod, []byte(studioReplace+"\n")) {
-		return errors.New("unsupported Studio module layout")
+		// A standalone system module has no companion inputs.
+		return nil
 	}
 	peer := "system"
 	if base == "system" {

@@ -176,7 +176,7 @@ func (w *worker) exchange(raw json.RawMessage, finish string, out *json.Encoder)
 		if e.Kind == "error" {
 			return errors.New(e.Text)
 		}
-		done := e.Kind == finish
+		done := e.Kind == finish || (finish == "ready" && e.Kind == "recovery" && out != nil)
 		if done {
 			if len(e.State) != 64 {
 				return errors.New("missing runtime checkpoint")
@@ -278,6 +278,7 @@ func serve(ctx context.Context, in io.Reader, out io.Writer, bin string) error {
 			init["resume"] = json.RawMessage("true")
 			delete(init, "text")
 			delete(init, "focus")
+			delete(init, "recover")
 			s.resume, err = json.Marshal(init)
 			if err != nil {
 				return err
@@ -287,6 +288,11 @@ func serve(ctx context.Context, in io.Reader, out io.Writer, bin string) error {
 			}
 			finish := "reply"
 			if c.Resume {
+				init["recover"] = json.RawMessage("true")
+				raw, err = json.Marshal(init)
+				if err != nil {
+					return err
+				}
 				finish = "ready"
 			}
 			if err = s.active.exchange(raw, finish, s.out); err != nil {
@@ -295,6 +301,10 @@ func serve(ctx context.Context, in io.Reader, out io.Writer, bin string) error {
 			continue
 		}
 		switch c.Op {
+		case "resolve":
+			if err := s.active.exchange(raw, "ready", s.out); err != nil {
+				return err
+			}
 		case "turn":
 			if err := s.active.exchange(raw, "reply", s.out); err != nil {
 				return err

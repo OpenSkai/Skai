@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"skyra/system/runtime/steps"
 	"strings"
 
 	"skyra/system/image/studio/isolated"
@@ -300,34 +301,40 @@ func generate(ctx context.Context, c contract, ask Ask) (string, error) {
 // Each call owns a new session and directory. The trusted image chooses
 // the only output path. No model response becomes a Starlark program.
 func isolatedAct(ctx context.Context, source, output, goal string, input any, ask Ask) (string, error) {
-	dir, err := os.MkdirTemp("", "skyra-reconstruct-")
-	if err != nil {
-		return "", err
+	role := "writer"
+	if output == "inputs.json" {
+		role = "challenger"
 	}
-	defer os.RemoveAll(dir)
-	// The host supplies the isolated provider. Each call starts its own session.
-	if ask == nil {
-		return "", errors.New("no model provider for an isolated Act")
-	}
-	n := act.Entry{Image: "act", Goal: goal, Directory: dir, Executables: []string{"write"}}
-	shell, err := writes.OpenAt(nil, n)
-	if err != nil {
-		return "", err
-	}
-	defer shell.Close()
-	payload, err := json.Marshal(input)
-	if err != nil {
-		return "", err
-	}
-	result, err := isolated.Run(n, []string{output}, isolated.Image{Name: "act", Source: source}, string(payload), isolated.Driver{Ask: ask, Exec: shell.Exec}, "write")
-	if err != nil {
-		return "", err
-	}
-	if result.End == nil || result.End.Refusal != nil {
-		return "", fmt.Errorf("Act could not write %s", output)
-	}
-	data, err := os.ReadFile(filepath.Join(dir, output))
-	return string(data), err
+	return steps.Do(ctx, role, "model", "", []any{source, output, goal, input}, func() (string, error) {
+		dir, err := os.MkdirTemp("", "skyra-reconstruct-")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(dir)
+		// The host supplies the isolated provider. Each call starts its own session.
+		if ask == nil {
+			return "", errors.New("no model provider for an isolated Act")
+		}
+		n := act.Entry{Image: "act", Goal: goal, Directory: dir, Executables: []string{"write"}}
+		shell, err := writes.OpenAt(nil, n)
+		if err != nil {
+			return "", err
+		}
+		defer shell.Close()
+		payload, err := json.Marshal(input)
+		if err != nil {
+			return "", err
+		}
+		result, err := isolated.Run(n, []string{output}, isolated.Image{Name: "act", Source: source}, string(payload), isolated.Driver{Ask: ask, Exec: shell.Exec}, "write")
+		if err != nil {
+			return "", err
+		}
+		if result.End == nil || result.End.Refusal != nil {
+			return "", fmt.Errorf("Act could not write %s", output)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, output))
+		return string(data), err
+	})
 }
 
 // Use the host Go toolchain's filename and build-tag rules without running

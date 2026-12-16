@@ -1,12 +1,14 @@
 package reconstruction
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"skyra/system/runtime/steps"
 	"sort"
 	"strings"
 	"time"
@@ -55,8 +57,8 @@ func (p Report) VerificationOutcome() string {
 	}
 	return "failed"
 }
-func record(root *os.Root, op string, q Request, p Report) error {
-	e := Evidence{Review: &p.Review, Samples: p.Samples, Counterexample: p.Counterexample, Time: time.Now().UTC(), Tree: q.TreeID, Branch: q.Branch, Head: q.Head, Node: q.Node, Revision: q.Revision, Candidate: digest([]byte(p.Candidate)), Action: op, Outcome: "generated", Verified: p.Verified, Version: p.Version}
+func record(ctx context.Context, root *os.Root, op string, q Request, p Report) error {
+	e := Evidence{Review: &p.Review, Samples: p.Samples, Counterexample: p.Counterexample, Time: steps.Timestamp(ctx), Tree: q.TreeID, Branch: q.Branch, Head: q.Head, Node: q.Node, Revision: q.Revision, Candidate: digest([]byte(p.Candidate)), Action: op, Outcome: "generated", Verified: p.Verified, Version: p.Version}
 	switch op {
 	case "verify":
 		e.Outcome = p.VerificationOutcome()
@@ -78,15 +80,18 @@ func record(root *os.Root, op string, q Request, p Report) error {
 	if err != nil {
 		return err
 	}
-	if err = root.MkdirAll(evidenceDir, 0700); err != nil {
-		return err
-	}
-	tmp := filepath.Join(evidenceDir, ".pending-"+rand.Text())
-	if err = root.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	defer root.Remove(tmp)
-	return root.Rename(tmp, filepath.Join(evidenceDir, digest(data)+".json"))
+	dest := filepath.Join(evidenceDir, digest(data)+".json")
+	return steps.Publish(ctx, "record", "", dest, data, func() error {
+		if err = root.MkdirAll(evidenceDir, 0700); err != nil {
+			return err
+		}
+		tmp := filepath.Join(evidenceDir, ".pending-"+rand.Text())
+		if err = root.WriteFile(tmp, data, 0600); err != nil {
+			return err
+		}
+		defer root.Remove(tmp)
+		return root.Rename(tmp, dest)
+	})
 }
 
 // ReadEvidence never creates storage. Incomplete or corrupt records must

@@ -16,8 +16,10 @@ import (
 	sta "go.starlark.net/starlark"
 	"go.starlark.net/starlarkstruct"
 	"go.starlark.net/syntax"
+	"maps"
 	"skyra/system/kernel/capabilities"
 	"skyra/system/kernel/handles"
+	"skyra/system/kernel/node"
 )
 
 type Process struct {
@@ -26,7 +28,18 @@ type Process struct {
 	Resources      handles.Table
 	Exited         bool
 }
+type Origin struct {
+	Path               string
+	Transaction, Level int
+}
 type Frame struct {
+	Generation                             int       `json:",omitempty"`
+	Pipeline                               *Pipeline `json:",omitempty"`
+	Caps                                   node.Caps
+	Reads                                  *Log[Origin] `json:"-"`
+	ReadsHash                              string       `json:",omitempty"`
+	Notices                                []string     `json:",omitempty"`
+	Queued                                 string       `json:",omitempty"`
 	ID, PID, Parent                        int
 	Node, Input, Intent, Digest, Directory string
 	Grants                                 []string
@@ -48,6 +61,8 @@ type Frame struct {
 // descriptor and a path relative to it. Open also carries the requested
 // rights, sorted and space separated.
 type Request struct {
+	Generation                int `json:",omitempty"`
+	Level                     int `json:",omitempty"`
 	Op, Target, Value, System string
 	FD                        int
 	Path, Rights              string
@@ -77,6 +92,8 @@ type Interface interface {
 var _ Interface = (*Session)(nil)
 
 type Session struct {
+	generation                   int
+	view                         handles.Descriptors
 	conduit                      *Conduit
 	program, Turn, sent, Dropped int
 	globals                      sta.StringDict
@@ -96,6 +113,7 @@ func (s *Session) request(q Request) (Outcome, error) {
 	if !utf8.ValidString(q.Value) || !utf8.ValidString(q.Target) || !utf8.ValidString(q.System) || !utf8.ValidString(q.Op) || !utf8.ValidString(q.Path) || !utf8.ValidString(q.Rights) {
 		return Outcome{}, errors.New("invalid UTF-8 in request")
 	}
+	q.Generation = s.generation
 	o, err := s.conduit.Ask(q)
 	if err != nil {
 		// A rebuild that diverges, or a stopped evaluator, unwinds the image.
@@ -129,11 +147,20 @@ func runImage(source, initialDir string, c *Conduit, steps int) (End, error) {
 	f := c.Frame()
 	t := &sta.Thread{Name: "image", Print: func(*sta.Thread, string) {}}
 	t.SetMaxExecutionSteps(uint64(steps))
-	s := &Session{conduit: c, thread: t, cwd: initialDir}
+	// Rebuild the descriptor view at entry, then reveal each derived fd
+	// only when the corresponding open returns in the transcript.
+	d := maps.Clone(f.Descriptors)
+	for _, ex := range c.history {
+		if ex.Request.Op == "open" && ex.Outcome.Error == "" {
+			id, _ := strconv.Atoi(ex.Outcome.Value)
+			delete(d, id)
+		}
+	}
+	s := &Session{view: d, conduit: c, thread: t, cwd: initialDir}
 	c.Count(t.ExecutionSteps)
 	s.Fresh()
 	env := sta.StringDict{"intent": sta.String(f.Intent), "json": starjson.Module}
-	for _, name := range strings.Fields("declare remember fresh state evaluate exec open call spawn send receive join exit cd notify") {
+	for _, name := range strings.Fields("declare remember fresh state evaluate exec open call start spawn send receive join exit cd notify") {
 		env[name] = sta.NewBuiltin(name, s.builtin)
 	}
 	file, err := new(syntax.FileOptions).Parse("image.star", source, 0)
@@ -194,8 +221,9 @@ func (s *Session) delta(from int, end *Outcome) string {
 		Directory string
 		Names     []string
 		Bindings  handles.Descriptors
+		Caps      node.Caps
 		End       *Outcome
-	}{values, s.cwd, s.globals.Keys(), s.frame().Descriptors, end})
+	}{values, s.cwd, s.globals.Keys(), s.view, s.frame().Caps, end})
 	return string(data)
 }
 func (s *Session) Evaluate(src string) (string, error) {
@@ -223,6 +251,7 @@ func (s *Session) builtin(t *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []st
 			return nil, err
 		}
 		if name == "fresh" {
+			s.generation++
 			s.Fresh()
 			return sta.None, nil
 		}
@@ -242,7 +271,7 @@ func (s *Session) builtin(t *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []st
 		return sta.String(v), e
 	case "exec":
 		err = unpack("op", &q.Op, "fd?", &q.FD, "value?", &q.Value, "system?", &q.System, "path?", &q.Path)
-		if slices.Contains(strings.Fields("open call spawn send receive join exit cd notify"), q.Op) {
+		if slices.Contains(strings.Fields("open call start spawn send receive join exit cd notify"), q.Op) {
 			return nil, errors.New("reserved operation")
 		}
 	case "open":
@@ -254,12 +283,12 @@ func (s *Session) builtin(t *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []st
 			return nil, err
 		}
 		return s.open(q)
-	case "call", "spawn", "send":
+	case "call", "start", "spawn", "send":
 		err = unpack("target", &q.Target, "value", &q.Value)
 	case "receive":
 		err = unpack("endpoint", &q.Target)
 	case "join":
-		err = unpack()
+		err = unpack("handle?", &q.FD)
 	case "exit":
 		err = unpack("value", &q.Value)
 	case "cd":
@@ -274,10 +303,26 @@ func (s *Session) builtin(t *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []st
 	if err != nil {
 		return nil, err
 	}
+	if name == "start" {
+		return startResult(out)
+	}
 	if out.Error != "" {
 		return nil, errors.New(out.Error)
 	}
 	return sta.String(out.Value), nil
+}
+
+// Refusal is data so an image can join a busy sibling and retry. A
+// malformed success is still a protocol error.
+func startResult(out Outcome) (sta.Value, error) {
+	if out.Error != "" {
+		return starlarkstruct.FromStringDict(sta.String("refusal"), sta.StringDict{"error": sta.String(out.Error)}), nil
+	}
+	id, err := strconv.Atoi(out.Value)
+	if err != nil || id < 1 {
+		return nil, errors.New("invalid child handle")
+	}
+	return sta.MakeInt(id), nil
 }
 
 func rightsArg(l *sta.List) (string, error) {
@@ -305,6 +350,9 @@ func (s *Session) open(q Request) (sta.Value, error) {
 	n, err := strconv.Atoi(out.Value)
 	if err != nil {
 		return nil, err
+	}
+	if b, ok := s.frame().Descriptors[n]; ok {
+		s.view[n] = b
 	}
 	return sta.MakeInt(n), nil
 }
@@ -358,7 +406,7 @@ func (s *Session) bindings() sta.StringDict {
 	for _, name := range strings.Fields("held hold inspect page create done give_up cd") {
 		env[name] = sta.NewBuiltin(name, s.local)
 	}
-	for _, name := range []string{"call", "spawn", "send", "receive", "join"} {
+	for _, name := range []string{"call", "start", "spawn", "send", "receive", "join"} {
 		env[name] = sta.NewBuiltin(name, s.coordinate)
 	}
 	env["open"] = sta.NewBuiltin("open", s.derive)
@@ -426,7 +474,7 @@ func (s *Session) local(_ *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []sta.
 	return h, nil
 }
 func (s *Session) tool(_ *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []sta.Tuple) (sta.Value, error) {
-	q := Request{Op: b.Name()}
+	q := Request{Op: b.Name(), Level: len(s.held) + 1}
 	if q.Op == "pwd" {
 		if err := sta.UnpackArgs(q.Op, args, kw); err != nil {
 			return nil, err
@@ -449,6 +497,7 @@ func (s *Session) tool(_ *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []sta.T
 			*arg.out = text(h.value())
 		}
 	}
+	q.Level = len(s.held) + 1
 	o, e := s.request(q)
 	if e != nil {
 		return nil, e
@@ -457,12 +506,14 @@ func (s *Session) tool(_ *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []sta.T
 }
 
 // Evaluated programs may request coordination, but cannot pass a raw
-// authored string in a derive-only frame or select their own wait mode.
+// authored string in a derive-only frame or override route permissions.
 func (s *Session) coordinate(_ *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []sta.Tuple) (sta.Value, error) {
 	q := Request{Op: b.Name()}
 	var v sta.Value
 	var params []any
-	if q.Op != "join" {
+	if q.Op == "join" {
+		params = append(params, "handle?", &q.FD)
+	} else {
 		params = append(params, "target", &q.Target)
 	}
 	if q.Op != "join" && q.Op != "receive" {
@@ -481,6 +532,9 @@ func (s *Session) coordinate(_ *sta.Thread, b *sta.Builtin, args sta.Tuple, kw [
 	out, err := s.request(q)
 	if err != nil {
 		return nil, err
+	}
+	if q.Op == "start" {
+		return startResult(out)
 	}
 	if out.Error != "" {
 		return nil, errors.New(out.Error)

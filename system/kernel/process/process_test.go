@@ -61,12 +61,12 @@ func TestEvaluatedPaths(t *testing.T) {
 	create := Frame{Grants: []string{"read", "create"}, Input: `fd = open(3, "pkg", ["read"])
 done(tools.cat(fd, "a.go").stdout)`}
 	end = resume(t, evaluate, create)
-	if q := end.Request; q == nil || *q != (Request{Op: "open", FD: 3, Path: "pkg", Rights: "read"}) {
+	if q := end.Request; q == nil || *q != (Request{Generation: 1, Op: "open", FD: 3, Path: "pkg", Rights: "read"}) {
 		t.Fatalf("%+v", end)
 	}
 	create.History = logOf(Exchange{Request: *end.Request, Outcome: Outcome{Value: "4"}})
 	end = resume(t, evaluate, create)
-	if q := end.Request; q == nil || *q != (Request{Op: "cat", FD: 4, Path: "a.go"}) {
+	if q := end.Request; q == nil || *q != (Request{Generation: 1, Op: "cat", Level: 4, FD: 4, Path: "a.go"}) {
 		t.Fatalf("%+v", end)
 	}
 }

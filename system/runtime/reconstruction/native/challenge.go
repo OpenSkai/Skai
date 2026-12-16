@@ -12,6 +12,7 @@ import (
 	"go/parser"
 	"os"
 	"path/filepath"
+	"skyra/system/runtime/steps"
 	"slices"
 	"strconv"
 	"strings"
@@ -176,6 +177,9 @@ func generateChallenge(ctx context.Context, r *os.Root, s *project.Snapshot, id 
 		return Challenge{}, errors.New(reason)
 	}
 	prior, err := readChallenge(r, s, id, draft)
+	if err == nil && len(prior.Cases) > 0 {
+		steps.ExistingChallenge(ctx, prior.Hash)
+	}
 	if err != nil || len(prior.Cases) > 0 {
 		return prior, err
 	}
@@ -199,18 +203,21 @@ func generateChallenge(ctx context.Context, r *os.Root, s *project.Snapshot, id 
 	if draft {
 		path = challengePath(s, id) + ".draft"
 	}
-	dir := filepath.Dir(path)
-	if err = r.MkdirAll(dir, 0700); err != nil {
-		return Challenge{}, err
-	}
-	tmp := filepath.Join(dir, ".pending-"+rand.Text())
 	raw, _ := json.Marshal(c.Cases)
-	defer r.Remove(tmp)
-	if err = r.WriteFile(tmp, raw, 0600); err != nil {
-		return Challenge{}, err
-	}
-	// Publish once, including when two conversations request the same suite.
-	if err = r.Link(tmp, path); os.IsExist(err) {
+	err = steps.Publish(ctx, "challenge", "", path, raw, func() error {
+		dir := filepath.Dir(path)
+		if err = r.MkdirAll(dir, 0700); err != nil {
+			return err
+		}
+		tmp := filepath.Join(dir, ".pending-"+rand.Text())
+		defer r.Remove(tmp)
+		if err = r.WriteFile(tmp, raw, 0600); err != nil {
+			return err
+		}
+		// Publish once, including when two conversations request the same suite.
+		return r.Link(tmp, path)
+	})
+	if os.IsExist(err) {
 		return readChallenge(r, s, id, draft)
 	}
 	if err != nil {

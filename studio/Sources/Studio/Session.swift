@@ -31,6 +31,8 @@ struct Event: Codable, Identifiable {
   var ts: String?
   var ref: String?
   var dropped: Int?
+  var transaction: Int?
+  var terminal: Bool?
   var trace: [Event] = []
   var version, build, previous: String?
   var protocolVersion: Int?
@@ -40,7 +42,7 @@ struct Event: Codable, Identifiable {
   var origin: String?
   var id = UUID()
   enum CodingKeys: String, CodingKey {
-    case version, build, previous, proposal, decision, delivered
+    case version, build, previous, proposal, decision, delivered, transaction, terminal
     case protocolVersion = "protocol"
     case kind, text, context, exit, output, cwd, origin, type, turn, seq, ts, ref, dropped
   }
@@ -168,6 +170,7 @@ final class Channel {
     didSet { if human != oldValue { resetEditor() } }
   }
   private var editorGoal: String?
+  private var editorID = UUID().uuidString
   func resetEditor() {
     channels.removeValue(forKey: .act)?.stop()
     editorGoal = nil
@@ -428,6 +431,28 @@ final class Channel {
   private func send(_ body: String, for owner: Mode) {
     do {
       var payload: [String: Any] = ["text": body]
+      let editorKey = "pending-editor." + folder.path + (human ? ".human" : ".act")
+      if owner == .act && canWrite {
+        if channels[owner] == nil {
+          editorID = UUID().uuidString
+          if let interrupted = UserDefaults.standard.string(forKey: editorKey) {
+            let alert = NSAlert()
+            alert.messageText = "An editor run was interrupted"
+            alert.informativeText = "Resume its saved instructions in this folder, or run the current editor contents as a new run."
+            alert.addButton(withTitle: "Resume saved run")
+            alert.addButton(withTitle: "Start new run")
+            alert.addButton(withTitle: "Cancel")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+              editorID = interrupted
+              payload = ["resume": true, "recover": true]
+            case .alertSecondButtonReturn: break
+            default: running = nil; return
+            }
+          }
+          payload["session"] = editorID
+        }
+      }
       if owner == .think {
         payload["nativeGo"] = nativeGo
         payload["protocol"] = wireVersion
@@ -446,6 +471,7 @@ final class Channel {
             dragged = nil
           }
         }
+        let launchedEditorID = editorID
         let next = Channel()
         channels[owner] = next
         let node: [String: Any] = [
@@ -485,6 +511,32 @@ final class Channel {
             return
           }
           guard self.running == owner else { return }
+          if owner == .act,
+            event.kind == "end" || (event.kind == "error" && event.terminal == true),
+            UserDefaults.standard.string(forKey: editorKey) == launchedEditorID
+          {
+            UserDefaults.standard.removeObject(forKey: editorKey)
+          }
+          if event.kind == "recovery", self.restoring || owner == .act, let tx = event.transaction {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Interrupted operation"
+            alert.informativeText = event.text
+            alert.addButton(withTitle: "Keep current file")
+            alert.addButton(withTitle: "Retry operation")
+            alert.addButton(withTitle: "Abandon frame")
+            let response = alert.runModal()
+            let choice = response == .alertFirstButtonReturn ? "keep" :
+              (response == .alertSecondButtonReturn ? "retry" : "abandon")
+            do {
+              try self.channels[owner]?.send(["op": "resolve", "protocol": ThinkRuntime.wireVersion,
+                "transaction": tx, "choice": choice])
+            } catch {
+              self.disconnect(owner)
+              self.append(Event(kind: "error", text: error.localizedDescription))
+            }
+            return
+          }
           if event.kind == "ready" || (event.kind == "reply" && !self.restoring) {
             self.delivered = event.delivered.map { Set($0) }
           }
@@ -521,6 +573,7 @@ final class Channel {
         }
       }
       if owner == .think && !restoring, let nextFocus { payload["focus"] = nextFocus }
+      if owner == .act && canWrite { UserDefaults.standard.set(editorID, forKey: editorKey) }
       try channels[owner]?.send(payload)
       if payload["focus"] != nil { nextFocus = nil }
     } catch {

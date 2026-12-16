@@ -73,13 +73,13 @@ func TestDirectoryDescriptors(t *testing.T) {
 func TestBranchDescriptors(t *testing.T) {
 	p := directory(`def main(v):
     fd = open(3, "pkg", ["read", "write"])
-    call("reader", str(fd))
-    call("writer", str(fd))
+    start("reader", str(fd))
+    start("writer", str(fd))
     return join()
 `, "read", "write")
 	for id, rights := range map[string][]string{"reader": {"read"}, "writer": {"read", "write"}} {
 		p.Nodes[id] = node.Node{Parent: "a", Directory: ".", Image: "b", Revision: "1", Capabilities: []string{"read", "write"}, Bindings: []handles.Binding{{FD: 3, Path: "src", Rights: rights}}}
-		p.Routes = append(p.Routes, node.Invocation{From: "a", To: id, Input: "4"})
+		p.Routes = append(p.Routes, node.Invocation{From: "a", To: id, Mode: "async", Input: "4"})
 	}
 	p.Images["b"] = node.Pin(`def main(v):
     return exec("write", 3, "x", path="out")
@@ -123,7 +123,7 @@ func TestCopiedNumber(t *testing.T) {
 	p.Images["b"] = node.Pin(`def main(v):
     return exec("read", int(v))
 `)
-	p.Routes = []node.Invocation{{From: "a", To: "child", Input: "4", Wait: true}}
+	p.Routes = []node.Invocation{{From: "a", To: "child", Input: "4", Mode: "sync"}}
 	s, rt, _ := drive(t, p)
 	if len(rt.calls) != 0 || !strings.Contains(s.State.Result.Error, "operation denied") && !strings.Contains(s.State.Result.Error, "fd 4 is not bound") {
 		t.Fatalf("%+v %+v", rt.calls, s.State.Result)

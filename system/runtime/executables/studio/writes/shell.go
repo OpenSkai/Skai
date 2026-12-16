@@ -86,12 +86,16 @@ func (s *Shell) change(e act.Exec) (string, error) {
 		}
 		return fmt.Sprintf("Created directory %q\n", path), nil
 	case "write":
-		f, err := s.root.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		tmp := filepath.Join(filepath.Dir(path), ".skyra-"+rand.Text())
+		f, err := s.root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 		if err != nil {
 			return "", err
 		}
+		defer s.root.Remove(tmp)
 		if err = store(f, e.Argv[2]); err != nil {
-			s.root.Remove(path)
+			return "", err
+		}
+		if err = s.root.Link(tmp, path); err != nil {
 			return "", err
 		}
 		return diff(path, "", e.Argv[2], 1, true), nil
@@ -101,6 +105,9 @@ func (s *Shell) change(e act.Exec) (string, error) {
 }
 func store(f *os.File, data string) error {
 	_, err := f.WriteString(data)
+	if err == nil {
+		err = f.Sync()
+	}
 	if closeErr := f.Close(); err == nil {
 		err = closeErr
 	}

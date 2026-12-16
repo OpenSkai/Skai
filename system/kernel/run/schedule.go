@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path"
 	"skyra/system/kernel/capabilities"
+	"skyra/system/kernel/catalog"
 	"skyra/system/kernel/handles"
 	"skyra/system/kernel/node"
 	"skyra/system/kernel/process"
@@ -23,6 +24,15 @@ func (r *Run) enter(p node.Program, parent *process.Frame, id, input string, spa
 		return 0, errors.New("frame or input limit")
 	}
 	f := &process.Frame{ID: len(r.Frames) + 1, Node: id, Directory: n.Directory, Input: input, Intent: p.Intents[n.Intent], Digest: p.Images[n.Image].Digest, Grants: slices.Clone(n.Capabilities), Results: map[int]process.Outcome{}}
+	if parent != nil {
+		f.Parent = parent.ID
+	}
+	f.Caps = r.limits(p)
+	for _, b := range n.Bindings {
+		if slices.ContainsFunc(b.Rights, capabilities.Mutates) && r.conflict(f.Parent, b.Path) {
+			return 0, errors.New("overlapping write region: " + b.Path)
+		}
+	}
 	if parent != nil {
 		f.Parent = parent.ID
 		f.PID = parent.PID
@@ -65,6 +75,9 @@ func (r *Run) resume(f *process.Frame, o process.Outcome) {
 func (r *Run) advance(p node.Program, m Machine) (*Work, error) {
 	f := r.frame(r.Runnable[0])
 	r.Runnable = r.Runnable[1:]
+	if f.Pipeline != nil {
+		return r.stageWork(f), nil
+	}
 	n := p.Nodes[f.Node]
 	end, err := m.end(r.ID, p.Images[n.Image].Source, n.Directory, *f, p.Limits.Steps)
 	if err != nil {
@@ -78,6 +91,12 @@ func (r *Run) advance(p node.Program, m Machine) (*Work, error) {
 		return nil, nil
 	}
 	q := *end.Request
+	if q.Generation != f.Generation {
+		f.Generation = q.Generation
+		f.Reads = nil
+		f.ReadsHash = ""
+		f.Notices = nil
+	}
 	f.Wait = q
 	reply := func(v string) (*Work, error) { r.resume(f, process.Outcome{Value: v}); return nil, nil }
 	deny := func(reason string) (*Work, error) { r.resume(f, process.Outcome{Error: reason}); return nil, nil }
@@ -85,22 +104,40 @@ func (r *Run) advance(p node.Program, m Machine) (*Work, error) {
 		return deny("request too large")
 	}
 	switch q.Op {
-	case "call", "spawn":
+	case "call", "start", "spawn":
 		spawn := q.Op == "spawn"
 		route, err := capabilities.Route(p, f.Node, q.Target, q.Value, spawn)
 		if err != nil {
 			return deny(err.Error())
 		}
+		wait := q.Op == "call"
+		if spawn {
+			wait = route.Mode == "sync"
+		}
+		if (wait && route.Mode == "async") || (!wait && route.Mode == "sync") {
+			return deny("route mode denied")
+		}
 		id, err := r.enter(p, f, q.Target, q.Value, spawn)
 		if err != nil {
 			return deny(err.Error())
 		}
-		if route.Wait {
+		if wait {
 			f.WaitingFor = id
 			return nil, nil
 		}
 		return reply(strconv.Itoa(id))
 	case "join":
+		if q.FD != 0 {
+			if !slices.Contains(f.Children, q.FD) {
+				return deny("not a child handle")
+			}
+			if result, ok := f.Results[q.FD]; ok {
+				r.resume(f, result)
+			} else {
+				f.WaitingFor = q.FD
+			}
+			return nil, nil
+		}
 		if len(f.Results) == len(f.Children) {
 			r.join(f)
 		}
@@ -138,6 +175,12 @@ func (r *Run) advance(p node.Program, m Machine) (*Work, error) {
 	table := r.Processes[f.PID].Resources
 	switch q.Op {
 	case "open":
+		if slices.ContainsFunc(strings.Fields(q.Rights), capabilities.Mutates) {
+			name, err := handles.Beneath(f.Descriptors[q.FD].Path, q.Path)
+			if err != nil || r.conflict(f.ID, name) {
+				return deny("overlapping write region: " + name)
+			}
+		}
 		table = r.process(f.PID).Resources
 		// Logical: replay derives the same number without touching the disk.
 		fd, err := table.Open(f.Descriptors, q.FD, q.Path, strings.Fields(q.Rights))
@@ -170,6 +213,11 @@ func (r *Run) advance(p node.Program, m Machine) (*Work, error) {
 			return deny("operation denied: " + q.Op + " requires " + c)
 		}
 	}
+	def := capabilities.Definition(q.Op)
+	if r.atLimit(def.Kind, f.Caps) {
+		f.Queued = def.Kind
+		return nil, nil
+	}
 	switch {
 	case q.Op == "notify":
 		w.Deliver = &Deliver{Status: q.Status}
@@ -178,7 +226,7 @@ func (r *Run) advance(p node.Program, m Machine) (*Work, error) {
 	case q.Op == "help":
 		w.Execute = &Execute{Operation: q.Op, Value: q.Value}
 	case q.Op == "model":
-		w.Execute = &Execute{Operation: q.Op, System: q.System, Value: q.Value, Conversation: r.Conversations[f.ID]}
+		w.Execute = &Execute{Operation: q.Op, System: q.System, Value: modelInput(f, q.Value), Conversation: r.Conversations[f.ID]}
 	case len(op.Rights) == 0:
 		// A composite tool that touches no workspace file.
 		w.Execute = &Execute{Operation: q.Op, Directory: f.Directory, Value: q.Value}
@@ -187,9 +235,18 @@ func (r *Run) advance(p node.Program, m Machine) (*Work, error) {
 		if err != nil {
 			return deny(err.Error())
 		}
+		if def.Mutates && r.conflict(f.ID, name) {
+			return deny("write region lent: " + name)
+		}
 		// The intent carries the resolved workspace path, so the journal
 		// records exactly which file the operation touches.
 		w.Execute = &Execute{Operation: q.Op, Directory: f.Directory, Path: name, FD: q.FD, Value: q.Value}
+	}
+	if w.Execute != nil && catalog.Composite(q.Op) {
+		if err := r.pipeline(p, f, *w.Execute); err != nil {
+			return deny(err.Error())
+		}
+		return nil, nil
 	}
 	return w, nil
 }

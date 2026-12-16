@@ -40,6 +40,8 @@ func serve(ctx context.Context) error {
 	auth := flag.String("authority", "", "trusted host authority JSON")
 	log := flag.String("journal", "", "absolute system journal path")
 	claude := flag.String("claude-dir", "", "dedicated Claude session directory (optional)")
+	tx := flag.Int("resolve", 0, "interrupted transaction to resolve")
+	choice := flag.String("choice", "", "keep, retry or abandon")
 	flag.Parse()
 	var p node.Program
 	if *manifest != "" {
@@ -76,6 +78,15 @@ func serve(ctx context.Context) error {
 		return err
 	}
 	defer w.Close()
+	w.Notice = func(msg string) { fmt.Fprintln(os.Stderr, msg) }
+	if *tx != 0 {
+		if _, ok := w.State.Outstanding[*tx]; !ok {
+			return errors.New("transaction is not outstanding")
+		}
+		if err = w.Decide(*tx, run.Decision(*choice)); err != nil {
+			return err
+		}
+	}
 	if w.State.ID == "" {
 		if *manifest == "" {
 			return errors.New("empty journal requires -program")
@@ -85,6 +96,9 @@ func serve(ctx context.Context) error {
 		err = w.Drive(ctx, nil)
 	}
 	if errors.Is(err, shell.ErrUnresolved) {
+		if e := json.NewEncoder(os.Stderr).Encode(w.Cards); e != nil {
+			return e
+		}
 		return fmt.Errorf("%w in run %s", err, w.State.ID)
 	}
 	if err != nil {

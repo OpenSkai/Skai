@@ -113,6 +113,7 @@ func (t *treeRuntime) Exec(ctx context.Context, x run.Execute) (run.Observation,
 		return out, errors.New("unbound tree request")
 	}
 	obs := workspace.Exec(exec)
+	out.Failed = obs.Exit != 0
 	if obs.Origin == "" {
 		obs.Origin = c.Exec.Directory
 	}
@@ -162,7 +163,7 @@ func (t *treeRuntime) add(p *node.Program, tree Tree, parent *os.Root, parentDir
 	for _, child := range tree.Children {
 		childID := fmt.Sprintf("node-%d", 3+len(t.roots))
 		slot.Children = append(slot.Children, childID)
-		p.Routes = append(p.Routes, node.Invocation{From: id, To: childID, Wait: true})
+		p.Routes = append(p.Routes, node.Invocation{From: id, To: childID, Mode: "sync"})
 		if err = t.add(p, child, root, dir, id); err != nil {
 			return err
 		}
@@ -272,3 +273,14 @@ func RunTree(ctx context.Context, raw []byte, workspace string, human []string, 
 	}
 	return s.State.Result.Value, nil
 }
+
+func (t *treeRuntime) witness() *tools.Runtime {
+	return &tools.Runtime{Node: act.Entry{Directory: t.workspace}}
+}
+func (t *treeRuntime) Prepare(ctx context.Context, x run.Execute) (run.Expectation, error) {
+	return t.witness().Prepare(ctx, x)
+}
+func (t *treeRuntime) Current(ctx context.Context, x run.Execute) (string, error) {
+	return t.witness().Current(ctx, x)
+}
+func (t *treeRuntime) Success(x run.Execute) run.Observation { return t.witness().Success(x) }

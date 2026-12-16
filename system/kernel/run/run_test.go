@@ -143,8 +143,8 @@ func TestRecovery(t *testing.T) {
 
 func TestBranches(t *testing.T) {
 	p := program(`def main(v):
-    call("reader","")
-    call("writer","")
+    start("reader","")
+    start("writer","")
     return join()
 `)
 	for _, id := range []string{"reader", "writer"} {
@@ -154,7 +154,7 @@ func TestBranches(t *testing.T) {
 		}
 		p.Nodes[id] = node.Node{Parent: "a", Directory: ".", Image: id, Revision: "1", Capabilities: []string{"read", "write"}, Bindings: []handles.Binding{{FD: 3, Path: "report", Rights: []string{op}}}}
 		p.Images[id] = node.Pin(write)
-		p.Routes = append(p.Routes, node.Invocation{From: "a", To: id})
+		p.Routes = append(p.Routes, node.Invocation{From: "a", To: id, Mode: "async"})
 	}
 	r, _ := commit(t, p, run.Run{}, start(p))
 	var key run.Key
@@ -191,7 +191,7 @@ func TestMessageSpawnAndWait(t *testing.T) {
     send("out",receive("in"))
     exit("bye")
 `)
-	p.Routes = []node.Invocation{{From: "a", To: "child", Spawn: true}}
+	p.Routes = []node.Invocation{{From: "a", To: "child", Spawn: true, Mode: "async"}}
 	p.Endpoints = map[string]node.Endpoint{"in": {Senders: []string{"a"}, Receivers: []string{"child"}}, "out": {Senders: []string{"child"}, Receivers: []string{"a"}}}
 	s := shell.Shell{Program: p, Journal: &logbook{}}
 	e := start(p)
@@ -247,15 +247,15 @@ func TestAct(t *testing.T) {
 
 func TestDelayedResponseAndSynchronousGrant(t *testing.T) {
 	p := program(`def main(v):
-    call("child","one")
+    start("child","one")
     return call("child","two")
 `)
-	p.Nodes["child"] = node.Node{Parent: "a", Directory: ".", Revision: "1", Image: "child", Capabilities: []string{"write"}, Bindings: []handles.Binding{{FD: 3, Path: "report", Rights: []string{"write"}}}}
+	p.Nodes["child"] = node.Node{Parent: "a", Directory: ".", Revision: "1", Image: "child", Capabilities: []string{"read"}, Bindings: []handles.Binding{{FD: 3, Path: "report", Rights: []string{"read"}}}}
 	p.Nodes["a"] = node.Node{Directory: ".", Revision: "1", Image: "a"}
 	p.Images["child"] = node.Pin(`def main(v):
-    return exec("write",3,v)
+    return exec("read",3,v)
 `)
-	p.Routes = []node.Invocation{{From: "a", To: "child", Input: "one"}, {From: "a", To: "child", Input: "two", Wait: true}}
+	p.Routes = []node.Invocation{{From: "a", To: "child", Input: "one", Mode: "async"}, {From: "a", To: "child", Input: "two", Mode: "sync"}}
 	r, _ := commit(t, p, run.Run{}, start(p))
 	var keys []run.Key
 	for len(r.Runnable) > 0 {

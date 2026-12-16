@@ -3,8 +3,7 @@
 Rough spec · 2026-12-15 · After [composite tools as programs](composite-tools-as-programs.md)
 
 A crash between an intent and its outcome leaves the operation unresolved.
-Today every unresolved intent waits for someone to call `Shell.Reconcile`,
-and nothing in Studio calls it. Most operations don't need a person. Either
+Most operations can be resolved automatically. Either
 they are safe to repeat, or the world shows whether they happened.
 
 A **witness** is an executable's proof of its own effect. Given what the
@@ -12,9 +11,18 @@ effect should have left behind, it reports whether the effect happened.
 
 ## Status
 
-**Not started** as of 2026-12-15. This covers recovery and the frame-state
-section. `Step` still special-cases `cd` and `model` by name. Nothing calls
-`Shell.Reconcile`.
+Implemented in the [catalog](../system/kernel/catalog/catalog.go),
+[run](../system/kernel/run/recovery.go) and [shell](../system/kernel/shell/recovery.go).
+`Recover` validates and reconstructs the journal. The active host calls
+`Drive` to check witnesses and repeat safe work. A replacement candidate
+only replays. Studio exposes the three decisions for interrupted conversations
+and write-enabled editors. Plan and standalone recovery commands are in
+the [system guide](../system/README.md).
+
+Whole-file reads can supply an edit expectation. Projected reads and cache
+misses use a separate probe. A composite declares exact evidence, challenge
+and source hashes before publication. An uncertain binary publication or
+unclassified external effect still requires a human.
 
 ## Where it lives
 
@@ -86,12 +94,12 @@ the disk. `Known` supplies what the run already knows:
   outcome, and then emits the write. The hash before is then always in a
   committed record before the write runs.
 
-The runtime writes by atomic rename, so the file afterwards has either the
+The runtime publishes by atomic link or rename, so the file afterwards has either the
 old content or the new.
 
 ## Recovery
 
-On `Recover`, the shell handles each unresolved intent by its kind:
+On the first `Drive` after `Recover`, the shell handles each unresolved intent by its kind:
 
 - **Repeat:** re-dispatch it.
 - **Witness:** run the witness.
@@ -135,13 +143,8 @@ Only the frame and the ancestors waiting on it are blocked, as decided in
 
 ## Frame state from the definition
 
-Today `Step` recognizes two operations by name. A successful `cd` sets the
-frame's directory, and a `model` call records the exchange and session
-([run](../system/kernel/run/run.go)). Each new operation that changes
-frame state would add another branch to the core.
-
-Instead, each executable's definition declares how its outcome changes the
-frame, from a closed set the core implements:
+The executable definition declares how its outcome changes the frame.
+The core implements a closed set of changes.
 
 | Frame change | Effect on the frame | Used by |
 | --- | --- | --- |

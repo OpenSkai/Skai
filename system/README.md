@@ -3,8 +3,8 @@
 This Go module implements the [runtime plan](../ideas/kernel-image-runtime.md).
 The [decision log](../ideas/seam.md) covers the rough seams and integration
 limits. [Studio](../studio/README.md) uses this module for new conversations, the editor,
-project actions and YAML runs. Its [desktop bridge](host/studio/bridge.go) shares
-the held-value and project libraries from [typesys-prototype](../controller/apprentice/typesys-prototype/).
+project actions and YAML runs. Its [desktop bridge](host/studio/bridge.go) uses the local held-value and
+project libraries.
 The bundled legacy worker handles earlier conversations.
 Use a separate journal for every system run.
 
@@ -44,8 +44,19 @@ Replace DIGEST with the printed digest of the reviewed program.
 ```
 
 The second invocation replays the pinned program. Act returns a JSON delta
-with held values and the program's End. An unresolved intent stops the
-worker. Use the [shell API](kernel/shell/shell.go) to reconcile the outcome.
+with held values and the program's End. Replay performs no external work.
+The active worker repeats safe operations and checks file witnesses. When
+a decision is needed, other runnable branches continue. The CLI prints
+the unresolved transactions to stderr. Rerun the recovery command with
+`-resolve TX -choice keep`, `retry` or `abandon` for each decision. A retry
+still enforces the original operation's preconditions.
+
+Studio offers recovery for Think and write-enabled editors. For a saved
+Plan reconstruction, verification, build or apply, use
+`go run ./cmd/project resume DIRECTORY ID`. The ID is the journal filename
+without `.jsonl` under the user's Skyra Studio Plan directory. Append
+`TX CHOICE` for a human decision. Recovery checks the original workspace,
+authority and built-in review digest.
 
 ## Host and image contract
 
@@ -63,8 +74,17 @@ the conversation. EOF leaves the worker suspended for recovery.
 
 Custom [images](kernel/node/node.go) pin Starlark source with node.Pin and
 define main(input). The image has declare, remember, fresh, state, evaluate,
-exec, open, call, spawn, join, send, receive, exit, cd and notify. An ordinary
+exec, open, call, start, spawn, join, send, receive, exit, cd and notify. An ordinary
 return completes the frame.
+
+Set each route's `Mode` to `sync`, `async` or `both`. Use `call(node, input)`
+to wait or `h = start(node, input)` followed by `join(h)`. A bare `join()`
+collects children in invocation order. A successful `start` returns an integer.
+On refusal, inspect `h.error` when `type(h) != "int"`. The caller can join a
+running child and retry. The program's optional `Caps` object
+sets `Model` and `Exec` independently. Both default to five. The authority
+can lower each limit. A write grant lends the region until the child returns.
+An overlapping sibling grant fails before provisioning.
 
 ### Descriptors
 
@@ -106,7 +126,16 @@ read-only. Each Studio command becomes an ordinary request on `(fd, path)`, and
 `cd` names its target as a path. Composite tools such as `conversion.verify`
 and `plan.decide` declare descriptor rights and non-file capabilities such as
 `native_go` in the [operation table](kernel/capabilities/policy.go). They name
-the root of their descriptor. Journal format 3.
+the root of their descriptor. The [built-in programs](kernel/run/pipeline.go)
+journal model calls, private checks and publications separately. Package and
+behavior tests run in independent private directories after compilation.
+An interrupted binary publication requires review.
+
+Studio authorizes built-in reviews when Think and the Human both enable
+`cat` and `ls`. The separate `publish_evidence`, `publish_challenge` and
+`publish_runtime` grants let each review bind only its own output file under
+`.skyra/conversion`, `.skyra/challenges` or `build/runtimes`. Think retains
+a read-only workspace descriptor. Runtime builds also require Native Go.
 
 ## Kernel
 
@@ -124,7 +153,8 @@ the frame's history. The cache never changes a step's result. Run state keeps
 each frame's history length and running hash, not the exchanges, and a step
 copies only the frames and processes it writes. Each record's `StateDigest`
 is `H(previous digest, event, state change)`, so replay checks the chain
-record by record. Journal format 4.
+record by record. Journal format 5 pins the executable catalog. Earlier
+system journals need their original runtime. There is no in-place migration.
 
 - [Run](kernel/run/README.md)
 - [Node](kernel/node/README.md)

@@ -8,15 +8,19 @@ concurrency means several effects in flight at once.
 
 ## Status
 
-**Not started** as of 2026-12-15. Routes still use the fixed `Wait` flag, and
-the shell still executes one effect at a time. `Drive` refuses to run while
-anything is outstanding.
+Implemented in the [scheduler](../system/kernel/run/schedule.go) and
+[shell](../system/kernel/shell/shell.go). Routes require a mode. A host can
+lower the program caps. A parked intent keeps its write region and releases
+its worker slot. Held reads that race a write get a conservative warning.
+See the [branch tests](../system/kernel/run/branches_test.go).
 
 ## The agent chooses, the program allows
 
 The image chooses how to invoke a node. In Starlark, `call(node, input)`
-blocks the caller. `start(node, input)` returns a handle at once, and
-`join(handle)` waits for it.
+blocks the caller. A successful `h = start(node, input)` returns an integer
+handle at once and `join(h)` waits for it. When the kernel refuses a start,
+the caller can check `type(h) != "int"`, inspect `h.error`, join a sibling
+and retry without losing its evaluation.
 
 Each route in the program declares which modes it permits: sync, async or
 both. This replaces the fixed `Wait` flag on
@@ -45,8 +49,8 @@ channel.
   outcome is unresolved on restart and needs reconciliation, as before.
 - The shell tells *in flight* apart from *unresolved*. After recovery,
   every outstanding intent is unresolved. During a live run it is in flight.
-  Today [`Drive`](../system/kernel/shell/shell.go) refuses to run while
-  anything is outstanding.
+  [`Drive`](../system/kernel/shell/shell.go) parks work that needs a human
+  decision and continues scheduling unrelated branches.
 - An unresolved intent blocks only its frame and the ancestors waiting on
   it. Other branches keep running. Exclusive write regions guarantee they
   can't touch the files the uncertain operation may have changed.

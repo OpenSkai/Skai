@@ -272,6 +272,7 @@ func (e *evaluator) observe(x act.Exec) act.Observation {
 	if local != nil {
 		return *local
 	}
+	q.Level = e.frame.Next
 	q.Value = encode(call)
 	return observation(q, e.request(q), e.workspace)
 }

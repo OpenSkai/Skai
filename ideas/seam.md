@@ -24,7 +24,7 @@ runs, so the approval covers the digest of the whole program. Any change
 to the program needs fresh approval.
 
 **Invocation and tool access are separate.** The first matching route selects
-call or spawn, exact input or explicit AnyInput, and waiting behavior. A route
+call or spawn, exact input or explicit AnyInput, and a sync, async or both mode. A route
 can authorize a more privileged child. The child takes its own approved
 bindings. A reusable route cannot change the destination attached to fd 3.
 AnyInput deliberately permits arbitrary data, including program text for Act.
@@ -45,9 +45,9 @@ Use a host workspace with exclusive mutation for reviewed replacements.
 **One durable transition at a time.** The core can track several outstanding
 transactions and accepts their observations in completion order. It retains a
 proposal until its commit succeeds. This avoids merging snapshots from
-different branches. The supplied shell executes handlers serially, so a slow
-provider delays another runnable branch. FIFO scheduling and the recorded
-event order keep replay deterministic. See the [delayed response test](../system/kernel/run/run_test.go).
+different branches. The shell dispatches acknowledged effects concurrently
+under per-kind caps. Only its owner commits events. See the
+[branch tests](../system/kernel/run/branches_test.go).
 
 **Private evaluator per invocation.** Shared mutable Starlark globals would
 make saved closures and tool aliases depend on other branches. A frame
@@ -76,7 +76,7 @@ timeout or deadlock detector.
 
 ## Journal and provider sessions
 
-**One new log per run.** Version 1 uses locked, newline-delimited JSON with a
+**One new log per run.** Format 5 uses locked, newline-delimited JSON with a
 pinned program in the start record. Each record includes the event and a
 digest of the proposed state. An intent also includes the authorized work.
 Full snapshots on every event would duplicate the growing transcript.
@@ -84,13 +84,10 @@ Replay recomputes transitions and compares records. The journal contains
 sensitive input, observations and provider metadata. It needs private host
 storage and a retention policy. It is neither encrypted nor tamper-proof.
 
-**An unknown outcome stays unknown.** A failed commit stops the worker.
-A torn last line or replay mismatch stops restoration. A durable intent with
-no outcome blocks dispatch, even when the crash might have preceded the
-operation. After inspecting the external result, the host supplies an
-observation through Shell.Reconcile. This can require human intervention.
-It avoids silently repeating a write, notification or provider request.
-The CLI leaves reconciliation to the embedding host.
+**Recovery belongs to the active worker.** Failed commits stop the worker.
+Replay checks the log before recovery touches the workspace. The shell
+repeats safe work and consults [witnesses](witnesses.md) for file operations.
+A human decision blocks only the affected frame and its waiting ancestors.
 
 **Sessions are host resources.** Model requests use Exec. A committed ID,
 working directory, system prompt, model and effort must match for resume.
@@ -176,14 +173,9 @@ request pins the workspace, goal, grants, image and first input. An editable
 project cannot grant a running frame new rights. Focus, Native Go, worker
 version and decision events enter the transcript at turn boundaries.
 
-The system module has a local Go dependency on typesys-prototype. The
-[Studio tool adapter](../system/runtime/executables/studio/runtime.go)
-dispatches to the existing operation implementations for project queries,
-investigation, challenge, reconstruction, verification, batch proposals
-and decisions. The help and catalog paths reuse the library's guide.
-Maintaining two independent implementations of the evidence checks would
-risk approving a different candidate from the one the inspector displayed.
-The cost is that building Studio still requires both module trees.
+The [Studio tool adapter](../system/runtime/executables/studio/runtime.go)
+uses the local project and reconstruction libraries. The prototype vectors
+guard the evidence checks.
 
 ### Native Go and human review
 
@@ -198,16 +190,12 @@ Studio uses its full native review service instead.
 
 Verification and builds from Think require the turn's Native Go switch.
 Writer, challenger and judge get separate provider directories and no Think
-session. Each composite project tool has one outer journal transaction.
-Its internal compilation, model attempts and evidence writes are not
-individually resumable. A crash in the middle requires checking the project
-and its evidence before retrying.
+session. The [review programs](composite-tools-as-programs.md) commit model,
+check and publication outcomes separately. Batch proposal decisions and
+reverification still use outer transactions.
 
-The shared [stager](../controller/apprentice/typesys-prototype/experiment/92-reconstruction/studio.go)
-copies the other module into the temporary build when reviewing either
-module in the Skyra workspace. Only the staged go.mod replacement changes.
-The fingerprint covers both sets of inputs. This can invalidate evidence
-after changes in the companion module. The build checks the candidate file
+The [stager](../system/runtime/reconstruction/native/studio.go) skips the
+prototype for standalone system builds. The build checks the candidate file
 is a dependency of the system worker and targets cmd/studio. Older
 standalone prototype checkouts retain their own build target. Native tests
 run in a private copy with the user's OS permissions. The directory is
@@ -229,9 +217,9 @@ restore the host can refresh current review decisions for display. Replay
 performs no model calls, workspace writes or notification deliveries.
 An accepted review wakes Think through a recorded event without adding
 a user message. A recorded provider failure ends that turn and clears its
-session binding. An intent without a durable outcome blocks further work.
-Earlier completed replies remain readable. Studio does not guess a result
-or automatically reconcile the uncertain operation.
+session binding. An active resume can repeat an interrupted
+model request in a fresh session using committed exchanges. Studio warns
+about the extra usage and asks for a decision on uncertain mutations.
 
 Plan mutations, write-enabled editors and tree runs retain host journals
 under `Plan`, `Editors` and `Trees`. Successful read-only Plan queries and
