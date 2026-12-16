@@ -4,6 +4,15 @@ These decisions apply to [kernel, image, runtime](kernel-image-runtime.md) in
 [system](../system/README.md). Runtime 110 and its Studio conversations keep
 their existing paths.
 
+## Fresh start
+
+**Skyra 2 is a fresh start.** `system/` does not port prototype code, and
+nothing in it translates between a second tool dialect and the kernel. Studio
+is written against the kernel's requests, descriptors and pinned images. A
+feature with no clean kernel home is cut and listed, then rebuilt on the
+kernel when it's needed. Earlier conversations run on the bundled legacy
+worker, never through `system/`. See [Studio on the kernel](studio-on-the-kernel.md).
+
 ## Authority and invocation
 
 **Approval lives with the host.** Putting a grant in the editable manifest

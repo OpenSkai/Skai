@@ -2,6 +2,7 @@
 
 ## After runtime 110
 
+- [Studio on the kernel](studio-on-the-kernel.md) — What did the fresh start cut, and what does Studio keep?
 - [Kernel, image and runtime](kernel-image-runtime.md) — Who grants capabilities, and how can Think delegate work that requires human approval?
 - [Durability](durability-was-lost-during-experiments.md) — What must the journal record before a tool changes the workspace?
 - [Blast radius](blast-radius-before-approval.md) — Which callers need new evidence when behavior changes?
