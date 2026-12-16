@@ -223,6 +223,16 @@ func (b *Bridge) first(ctx context.Context, p node.Program, init Request) error 
 	if err := boot.WriteApproved(b.dir, p, approve(p, b.workspace, input)); err != nil {
 		return err
 	}
+	// The desktop's History lists conversations by this header.
+	if b.def.Mode == "think" {
+		header, err := json.Marshal(b.def)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(b.dir, "history.json"), header, 0600)
+		}
+		if err != nil {
+			return err
+		}
+	}
 	p, a, err := boot.Approved(b.dir)
 	if err != nil {
 		return err

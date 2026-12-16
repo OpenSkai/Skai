@@ -103,6 +103,17 @@ func TestThinkReadsWorkspaceAndResumes(t *testing.T) {
 	if m.calls != 3 {
 		t.Fatal(m.calls)
 	}
+	var header struct {
+		Node  Node
+		Human []string
+	}
+	data, err := os.ReadFile(filepath.Join(base, session, "history.json"))
+	if err == nil {
+		err = json.Unmarshal(data, &header)
+	}
+	if err != nil || !strings.Contains(string(data), `"Node":{"directory":`) || header.Node.Directory != ws || header.Node.Goal != "report.txt" || len(header.Human) != 3 {
+		t.Fatal(header, err)
+	}
 
 	// Reopening replays committed history without calling the model.
 	open := thinkLine(ws, "open", "")

@@ -53,8 +53,9 @@ func Rights(names []string) ([]string, error) {
 }
 
 type Node struct {
-	Directory, Goal string
-	Executables     []string
+	Directory   string   `json:"directory"`
+	Goal        string   `json:"goal"`
+	Executables []string `json:"executables"`
 }
 
 // Definition is what the desktop asks for when it opens a channel.
