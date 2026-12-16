@@ -23,7 +23,8 @@ import (
 	"skyra/system/kernel/run"
 	"skyra/system/kernel/shell"
 	tools "skyra/system/runtime/executables/studio"
-	writes "skyra/typesys-prototype/experiment/85-first-writes"
+	"skyra/system/runtime/executables/studio/conversion"
+	writes "skyra/system/runtime/executables/studio/writes"
 )
 
 type Request struct {
@@ -50,7 +51,7 @@ func (d Definition) program() (node.Program, error) {
 	if d.Mode != "think" && d.Mode != "human" && d.Mode != "act" {
 		return node.Program{}, errors.New("unknown Studio mode")
 	}
-	if !filepath.IsAbs(d.Node.Directory) || strings.TrimSpace(d.Node.Goal) == "" || d.Node.Image != "" || len(d.Node.Results) > 0 {
+	if !filepath.IsAbs(d.Node.Directory) || strings.TrimSpace(d.Node.Goal) == "" || d.Node.Image != "" {
 		return node.Program{}, errors.New("invalid Studio entry")
 	}
 	names, err := Commands(d.Node.Executables)
@@ -186,13 +187,13 @@ func (b *Bridge) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 			return err
 		}
 	}
-	human, err := tools.LegacyHuman(b.def.Human)
+	human, err := Commands(b.def.Human)
 	if err != nil {
 		return err
 	}
 	b.pending = reviews{}
 	b.delivered = []string{}
-	b.runtime = tools.Runtime{Node: b.def.Node, Human: human, Think: init.Mode == "think", Model: provider.Claude{Model: provider.NewClaudeModel(), Directory: filepath.Join(b.dir, "provider")}, Pending: b.pending}
+	b.runtime = tools.Runtime{Node: b.def.Node, Human: conversion.Human(human), Think: init.Mode == "think", Model: provider.Claude{Model: provider.NewClaudeModel(), Directory: filepath.Join(b.dir, "provider")}, Pending: b.pending}
 	b.machine = shell.Shell{Program: p, Machine: run.Machine{Interpreter: b.def}, Host: b, Runtime: &b.runtime}
 	defer func() {
 		if b.runtime.Workspace != nil {

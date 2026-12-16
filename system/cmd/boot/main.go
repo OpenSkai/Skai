@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"skyra/system/host/studio"
-	plan "skyra/typesys-prototype/experiment/80-plan-from-spec"
 )
 
 // inspect decodes the exact source Studio is previewing without opening a workspace.
@@ -19,7 +18,7 @@ func inspect(in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	tree, err := plan.Load(data)
+	tree, err := studio.LoadPlan(data)
 	if err != nil {
 		return err
 	}

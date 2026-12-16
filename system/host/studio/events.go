@@ -3,9 +3,10 @@ package studio
 import (
 	"encoding/json"
 	"fmt"
-	project "skyra/typesys-prototype/experiment/86-living-tree"
-	commits "skyra/typesys-prototype/experiment/94-tree-commits"
-	"skyra/typesys-prototype/experiment/node"
+	"skyra/system/runtime/executables/studio/conversion"
+	project "skyra/system/runtime/project"
+
+	"skyra/system/image/studio/act"
 	"strings"
 )
 
@@ -25,7 +26,7 @@ type event struct {
 	Output    string            `json:"output,omitempty"`
 }
 
-func execEvent(e node.Exec, result node.Observation) event {
+func execEvent(e act.Exec, result act.Observation) event {
 	if len(e.Argv) == 5 && e.Argv[0] == "conversion" && (e.Argv[1] == "verify" || e.Argv[1] == "build") {
 		var report struct {
 			Name, Status string
@@ -56,7 +57,7 @@ func execEvent(e node.Exec, result node.Observation) event {
 	if len(e.Argv) == 4 && e.Argv[0] == "conversion" && strings.HasPrefix(e.Argv[1], "draft_") {
 		e.Argv = e.Argv[:3]
 	}
-	if p := commits.Published(e, result); p != nil {
+	if p := conversion.Published(e, result); p != nil {
 		return event{Kind: "tree_commit", Text: p.Message, Proposal: p}
 	}
 	if len(e.Argv) == 3 && e.Argv[0] == "conversion" && e.Argv[1] == "propose" {

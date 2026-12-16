@@ -21,9 +21,9 @@ import (
 	"skyra/system/kernel/run"
 	"skyra/system/kernel/shell"
 	tools "skyra/system/runtime/executables/studio"
-	plan "skyra/typesys-prototype/experiment/80-plan-from-spec"
-	writes "skyra/typesys-prototype/experiment/85-first-writes"
-	library "skyra/typesys-prototype/experiment/node"
+	writes "skyra/system/runtime/executables/studio/writes"
+
+	"skyra/system/image/studio/act"
 )
 
 //go:embed tree_act.star
@@ -33,7 +33,7 @@ var treeAct string
 var treeThink string
 
 type treeSlot struct {
-	Node      library.Node
+	Node      act.Entry
 	FD        int
 	Children  []string
 	Workspace string
@@ -67,7 +67,7 @@ func (t *treeRuntime) Exec(ctx context.Context, x run.Execute) (run.Observation,
 		defer cancel()
 		return t.model.Exec(turn, x)
 	case "planner.save":
-		tree, err := plan.Load([]byte(x.Value))
+		tree, err := LoadPlan([]byte(x.Value))
 		if err != nil {
 			return out, err
 		}
@@ -125,7 +125,7 @@ func (t *treeRuntime) Exec(ctx context.Context, x run.Execute) (run.Observation,
 
 // Build a synchronous route for each validated YAML edge. Open every root
 // under its parent's real directory before the first model or tool call.
-func (t *treeRuntime) add(p *node.Program, tree plan.Tree, parent *os.Root, parentDir, parentID string) error {
+func (t *treeRuntime) add(p *node.Program, tree Tree, parent *os.Root, parentDir, parentID string) error {
 	dir := filepath.Clean(tree.Directory)
 	rel, err := filepath.Rel(parentDir, dir)
 	if err != nil || !filepath.IsLocal(rel) {
@@ -136,7 +136,7 @@ func (t *treeRuntime) add(p *node.Program, tree plan.Tree, parent *os.Root, pare
 		return err
 	}
 	defer root.Close()
-	n := writes.Local(tree.Node)
+	n := writes.Local(tree.Entry)
 	n.Directory = filepath.Join(t.workspace, dir)
 	fd := 3 + len(t.roots)
 	id := fmt.Sprintf("node-%d", fd)
@@ -205,11 +205,11 @@ func RunTree(ctx context.Context, raw []byte, workspace string, human []string, 
 			return "", errors.New("empty spec.md")
 		}
 		input = string(raw)
-		p.Intents[p.Entry] = strings.TrimSuffix(plan.Prompt(), strings.Join(readers, " ")) + strings.Join(human, " ")
+		p.Intents[p.Entry] = PlanPrompt(human)
 		p.Images["planner"] = node.Pin("def main(spec):\n    return exec('planner.save', 3, exec('model', value=spec, system=intent))\n")
 		p.Nodes[p.Entry] = node.Node{Revision: "1", Image: "planner", Intent: p.Entry, Directory: ".", Capabilities: []string{"model", "write"}, Bindings: []handles.Binding{{FD: 3, Path: ".", Rights: []string{"write"}}}}
 	} else {
-		tree, err := plan.Load(raw)
+		tree, err := LoadPlan(raw)
 		if err != nil {
 			return "", err
 		}

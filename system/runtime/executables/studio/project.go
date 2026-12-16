@@ -12,13 +12,18 @@ import (
 	"slices"
 	"strings"
 
-	project "skyra/typesys-prototype/experiment/86-living-tree"
-	reconstruct "skyra/typesys-prototype/experiment/92-reconstruction"
+	project "skyra/system/runtime/project"
+	reconstruct "skyra/system/runtime/reconstruction/native"
 )
 
 // ProjectService is reachable only from the human Plan channel. Think
 // cannot use this descriptor to save, decide, apply or reverify a proposal.
-type ProjectService struct{ Directory, Operation, Revision string }
+type ProjectService struct {
+	Directory, Operation, Revision string
+	// Ask runs an isolated model session for reconstruction. The host
+	// supplies it. Without one, reconstruction fails before any model call.
+	Ask reconstruct.Ask
+}
 
 func (s ProjectService) Exec(ctx context.Context, x run.Execute) (run.Observation, error) {
 	var o run.Observation
@@ -44,7 +49,7 @@ func (service ProjectService) invoke(ctx context.Context, root *os.Root, in io.R
 		if err = json.NewDecoder(in).Decode(&q); err != nil {
 			return err
 		}
-		result, err := reconstruct.Run(ctx, root, op, q, nil)
+		result, err := reconstruct.Run(ctx, root, op, q, service.Ask)
 		if err != nil {
 			return err
 		}

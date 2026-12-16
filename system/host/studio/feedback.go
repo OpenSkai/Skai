@@ -2,7 +2,7 @@ package studio
 
 import (
 	"os"
-	project "skyra/typesys-prototype/experiment/86-living-tree"
+	project "skyra/system/runtime/project"
 	"slices"
 	"strings"
 )

@@ -13,15 +13,14 @@ import (
 
 	starjson "go.starlark.net/lib/json"
 	"go.starlark.net/starlark"
+	"skyra/system/image/studio/act"
 	"skyra/system/kernel/process"
 	tools "skyra/system/runtime/executables/studio"
-	"skyra/typesys-prototype/act"
-	guide "skyra/typesys-prototype/experiment/109-on-demand-help"
-	writes "skyra/typesys-prototype/experiment/85-first-writes"
-	project "skyra/typesys-prototype/experiment/86-living-tree"
-	"skyra/typesys-prototype/experiment/capabilities"
-	"skyra/typesys-prototype/experiment/node"
-	"skyra/typesys-prototype/experiment/readonly"
+	"skyra/system/runtime/executables/studio/conversion"
+	writes "skyra/system/runtime/executables/studio/writes"
+	project "skyra/system/runtime/project"
+
+	"skyra/system/runtime/executables/studio/readonly"
 )
 
 //go:embed think.star
@@ -32,7 +31,7 @@ var editorSource string
 
 type Definition struct {
 	Mode  string
-	Node  node.Node
+	Node  act.Entry
 	Human []string
 }
 
@@ -91,12 +90,12 @@ func (d Definition) Resume(source, _ string, f process.Frame, _ int) (result pro
 			err = errors.New("Studio transcript mismatch")
 		}
 	}()
-	human, err := tools.LegacyHuman(d.Human)
+	human, err := Commands(d.Human)
 	if err != nil {
 		return result, err
 	}
-	image := guide.Image(human)
 	n := d.Node
+	var results []string
 	if d.Mode == "tree" {
 		var slot treeSlot
 		if err = json.Unmarshal([]byte(f.Intent), &slot); err != nil {
@@ -111,20 +110,20 @@ func (d Definition) Resume(source, _ string, f process.Frame, _ int) (result pro
 			if answer.Error != "" {
 				return process.End{Result: answer}, nil
 			}
-			n.Results = append(n.Results, answer.Value)
+			results = append(results, answer.Value)
 		}
 	}
 	if d.Mode == "think" {
-		n.Executables = append(slices.Clone(n.Executables), capabilities.Command)
+		n.Executables = append(slices.Clone(n.Executables), conversion.Command)
 	}
-	e.frame = node.Frame(n)
+	e.frame = act.NewFrame(n, results)
 	if d.Mode != "act" && d.Mode != "tree" {
 		e.frame.Author = d.Mode
 	}
 	if d.Mode == "think" {
-		e.frame.Selection = &act.Selection{LocalInspection: true, OnDemand: true, Suites: image.Suites, Focus: ".", IntentReview: true, Ergonomics: true}
+		e.frame.Selection = &act.Selection{LocalInspection: true, OnDemand: true, Suites: conversion.Suites(), Focus: ".", IntentReview: true, Ergonomics: true}
 	}
-	env := starlark.StringDict{"received_json": starlark.String(encode(n)), "json": starjson.Module}
+	env := starlark.StringDict{"received_json": starlark.String(encode(act.Received(n, results))), "json": starjson.Module}
 	if d.Mode == "tree" {
 		if n.Image == "think" {
 			e.frame.Author = "think"
@@ -142,7 +141,7 @@ func (d Definition) Resume(source, _ string, f process.Frame, _ int) (result pro
 		if err := starlark.UnpackPositionalArgs("normalize", args, kw, 1, &raw); err != nil {
 			return nil, err
 		}
-		text, err := image.Normalize(raw)
+		text, err := normalize(human, raw)
 		if err != nil {
 			return starlark.Tuple{starlark.None, starlark.String(err.Error())}, nil
 		}
@@ -241,7 +240,7 @@ func (d Definition) Resume(source, _ string, f process.Frame, _ int) (result pro
 	}
 }
 
-func (e *evaluator) observe(x node.Exec) node.Observation {
+func (e *evaluator) observe(x act.Exec) act.Observation {
 	call := tools.Call{Exec: x, Native: e.current.NativeGo}
 	if len(x.Argv) > 1 && x.Argv[0] == "conversion" && x.Argv[1] == "pending" {
 		for n, v := range e.frame.Held {
@@ -268,9 +267,9 @@ func (e *evaluator) observe(x node.Exec) node.Observation {
 // origins to a path relative to the frame's descriptor. The kernel checks
 // that path and the descriptor's rights and records the resolved result.
 // A path that leaves the descriptor is passed through so the kernel denies it.
-func (e *evaluator) project(x node.Exec) (process.Request, *node.Observation) {
-	fail := func(msg string) (process.Request, *node.Observation) {
-		return process.Request{}, &node.Observation{Exit: 1, Stderr: msg}
+func (e *evaluator) project(x act.Exec) (process.Request, *act.Observation) {
+	fail := func(msg string) (process.Request, *act.Observation) {
+		return process.Request{}, &act.Observation{Exit: 1, Stderr: msg}
 	}
 	if len(x.Argv) == 0 {
 		return fail("empty command")
@@ -354,7 +353,7 @@ func (e *evaluator) project(x node.Exec) (process.Request, *node.Observation) {
 
 // operand is the absolute path a command operand names, using the same
 // directory and origin rules as the dialect.
-func (e *evaluator) operand(x node.Exec, i int) string {
+func (e *evaluator) operand(x act.Exec, i int) string {
 	p := x.Argv[i]
 	if filepath.IsAbs(p) {
 		return filepath.Clean(p)
@@ -369,19 +368,19 @@ func (e *evaluator) operand(x node.Exec, i int) string {
 // observation turns a kernel outcome back into the dialect's observation.
 // cd and pwd answer with a workspace-relative directory, which the
 // projection presents as an absolute path.
-func observation(q process.Request, out process.Outcome, workspace string) node.Observation {
+func observation(q process.Request, out process.Outcome, workspace string) act.Observation {
 	if out.Error != "" {
-		return node.Observation{Exit: 1, Stderr: out.Error}
+		return act.Observation{Exit: 1, Stderr: out.Error}
 	}
 	switch q.Op {
 	case "cd":
-		return node.Observation{Stdout: filepath.Join(workspace, out.Value)}
+		return act.Observation{Stdout: filepath.Join(workspace, out.Value)}
 	case "pwd":
-		return node.Observation{Stdout: filepath.Join(workspace, out.Value) + "\n"}
+		return act.Observation{Stdout: filepath.Join(workspace, out.Value) + "\n"}
 	}
-	var obs node.Observation
+	var obs act.Observation
 	if err := json.Unmarshal([]byte(out.Value), &obs); err != nil {
-		return node.Observation{Exit: 1, Stderr: err.Error()}
+		return act.Observation{Exit: 1, Stderr: err.Error()}
 	}
 	return obs
 }
@@ -412,7 +411,7 @@ func (e *evaluator) primitive(_ *starlark.Thread, b *starlark.Builtin, args star
 		return starlark.String(o.Value), nil
 	case "evaluate":
 		from := e.frame.Next
-		e.end = node.EvaluateSession(&e.session, e.frame, text, e.observe, &e.notices)
+		e.end = act.EvaluateSession(&e.session, e.frame, text, e.observe, &e.notices)
 		return e.delta(from, e.end), nil
 	}
 	return nil, errors.New("invalid image primitive")

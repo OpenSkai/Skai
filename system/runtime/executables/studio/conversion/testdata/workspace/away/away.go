@@ -1,0 +1,3 @@
+package away
+
+func Other() {}

@@ -17,7 +17,8 @@ import (
 	knode "skyra/system/kernel/node"
 	"skyra/system/kernel/run"
 	"skyra/system/kernel/shell"
-	"skyra/typesys-prototype/experiment/node"
+
+	"skyra/system/image/studio/act"
 )
 
 func fakeCLI(t *testing.T, script string) {
@@ -37,7 +38,7 @@ func TestBridge(t *testing.T) {
 	fakeCLI(t, `cat >/dev/null
 echo '{"session_id":"offline","result":"{\"message\":\"hello\"}"}'
 `)
-	req := Request{Protocol: 2, Op: "open", Session: "c1505bf7-2cbc-42b4-bd3e-953c97760962", Text: "hi", Definition: Definition{Mode: "think", Node: node.Node{Directory: dir, Goal: "hi", Executables: []string{"cat"}}, Human: []string{"cat"}}}
+	req := Request{Protocol: 2, Op: "open", Session: "c1505bf7-2cbc-42b4-bd3e-953c97760962", Text: "hi", Definition: Definition{Mode: "think", Node: act.Entry{Directory: dir, Goal: "hi", Executables: []string{"cat"}}, Human: []string{"cat"}}}
 	serve := func() (string, error) {
 		var out bytes.Buffer
 		b := Bridge{Version: "test", Base: base}
@@ -81,7 +82,7 @@ echo '{"session_id":"offline","result":"{\"message\":\"hello\"}"}'
 
 func TestEditorWrites(t *testing.T) {
 	base, dir := filepath.Join(t.TempDir(), "System"), t.TempDir()
-	req := Request{Definition: Definition{Mode: "human", Human: []string{"write"}, Node: node.Node{Goal: "save", Directory: dir, Executables: []string{"write"}}}, Text: `tools.write("note","once")`}
+	req := Request{Definition: Definition{Mode: "human", Human: []string{"write"}, Node: act.Entry{Goal: "save", Directory: dir, Executables: []string{"write"}}}, Text: `tools.write("note","once")`}
 	b := Bridge{Base: base}
 	if err := b.Serve(context.Background(), strings.NewReader(encode(req)), io.Discard); !errors.Is(err, io.EOF) {
 		t.Fatal(err)
@@ -169,7 +170,7 @@ func TestProjectedPaths(t *testing.T) {
 a = tools.cat("a.txt")
 b = tools.cat("../../outside")
 done(a.stdout, received.goal, a.stdout)`
-	req := Request{Definition: Definition{Mode: "human", Human: human, Node: node.Node{Goal: "check", Directory: dir, Executables: human}}, Text: src}
+	req := Request{Definition: Definition{Mode: "human", Human: human, Node: act.Entry{Goal: "check", Directory: dir, Executables: human}}, Text: src}
 	b := Bridge{Base: base}
 	var out bytes.Buffer
 	if err := b.Serve(context.Background(), strings.NewReader(encode(req)), &out); !errors.Is(err, io.EOF) {
@@ -215,7 +216,7 @@ done(a.stdout, received.goal, a.stdout)`
 func TestApprovalFromHumanColumn(t *testing.T) {
 	dir := t.TempDir()
 	base := filepath.Join(t.TempDir(), "System")
-	req := Request{Definition: Definition{Mode: "human", Human: []string{"cat", "write"}, Node: node.Node{Goal: "save", Directory: dir, Executables: []string{"write"}}}, Text: `tools.write("note","once")`}
+	req := Request{Definition: Definition{Mode: "human", Human: []string{"cat", "write"}, Node: act.Entry{Goal: "save", Directory: dir, Executables: []string{"write"}}}, Text: `tools.write("note","once")`}
 	b := Bridge{Base: base}
 	if err := b.Serve(context.Background(), strings.NewReader(encode(req)), io.Discard); !errors.Is(err, io.EOF) {
 		t.Fatal(err)
@@ -237,7 +238,7 @@ func TestApprovalFromHumanColumn(t *testing.T) {
 		t.Fatal("replaced an approval")
 	}
 	// A program asking for edit under an approval without it is refused.
-	def := Definition{Mode: "human", Human: []string{"edit"}, Node: node.Node{Goal: "x", Directory: dir, Executables: []string{"edit"}}}
+	def := Definition{Mode: "human", Human: []string{"edit"}, Node: act.Entry{Goal: "x", Directory: dir, Executables: []string{"edit"}}}
 	p, err = def.program()
 	if err != nil {
 		t.Fatal(err)
@@ -275,7 +276,7 @@ func TestThinkProjection(t *testing.T) {
 cd '`+replies+`'
 if [ -f used ]; then cat next; else touch used; cat first; fi
 `)
-	req := Request{Protocol: 2, Op: "open", Session: "0b0f3c55-1d1c-4f57-9f0e-7a7e1f8f7c11", Text: "read a.txt", Definition: Definition{Mode: "think", Node: node.Node{Directory: dir, Goal: "read", Executables: []string{"cat", "ls"}}, Human: []string{"cat", "ls", "write"}}}
+	req := Request{Protocol: 2, Op: "open", Session: "0b0f3c55-1d1c-4f57-9f0e-7a7e1f8f7c11", Text: "read a.txt", Definition: Definition{Mode: "think", Node: act.Entry{Directory: dir, Goal: "read", Executables: []string{"cat", "ls"}}, Human: []string{"cat", "ls", "write"}}}
 	var out bytes.Buffer
 	b := Bridge{Version: "test", Base: base}
 	if err := b.Serve(context.Background(), strings.NewReader(encode(req)), &out); !errors.Is(err, io.EOF) {

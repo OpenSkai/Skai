@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"skyra/system/host/boot"
+	"skyra/system/host/provider"
 	"skyra/system/kernel/capabilities"
 	"skyra/system/kernel/handles"
 	"skyra/system/kernel/journal"
@@ -40,7 +41,8 @@ func execute(ctx context.Context, args []string, in io.Reader, out io.Writer) er
 	if err != nil {
 		return err
 	}
-	svc := studio.ProjectService{Directory: dir, Operation: op}
+	model := provider.Claude{Model: provider.NewClaudeModel()}
+	svc := studio.ProjectService{Directory: dir, Operation: op, Ask: func(system, input string) (string, error) { return model.Isolated(ctx, system, input) }}
 	if len(args) == 3 {
 		svc.Revision = args[2]
 	}
