@@ -10,6 +10,7 @@ worktrees/
 nohup.out
 
 # Local builds
+/.skyra/
 /build/
 controller/bin/
 node_modules/
