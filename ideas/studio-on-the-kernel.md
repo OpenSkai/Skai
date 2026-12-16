@@ -157,22 +157,34 @@ call recovered in a fresh session, both editor modes, and `plan.challenge`
 feeding verification end to end. The supervisor's swap and rollback test was
 rewritten against the kernel's Think and passes.
 
+## Follow-up audit
+
+The same day, the rest of the repository got the same rule:
+
+- `controller/` (the prototype) went, and with it the legacy worker, so
+  runtime-110 conversations no longer reopen.
+- The desktop lost the views for cut features: the YAML tree runner and
+  preview, the inspector and citations, tree commits and approvals, Think's
+  intent proposals and Native Go. Act is the Starlark editor. Its examples
+  and the smoke test use the kernel dialect, and the smoke test passes
+  against the built workers.
+- `runtime/project` lost its proposal and commit model. Old `project.json`
+  files still load; the next save drops `commits`.
+- `runtime/conversion`, the bare `apply` operation and its review lookup
+  went. Nothing had wired them, so `apply` could only fail. `tree` went with
+  Think's project queries.
+- Skyra 1's docs, the TUI, the website and the root Go module went. Nine
+  Skyra 1 proposals in `ideas/` went; links point at `c10f617`.
+- The bridge writes `history.json` again. The first cut dropped it, which
+  emptied Studio's History.
+
 ## Open
 
-- **Proposal and commit model in `runtime/project`.** `commit.go`,
-  `superseded.go` and most of `records.go` (about 450 lines) served the cut
-  proposal flow. `store.go` still reads and writes `commits` in
-  `.skyra/project.json`. Removing them changes the project file format in
-  users' workspaces, so it's a separate decision.
 - **Bounded model context.** `image/think` sends every newly held value to
   the model in full. The old `Selection` hid large values and paged them on
   request. That belongs in `kernel/process` as a general image facility.
-  It was cut, not ported.
-- **Desktop.** The Swift app still renders the cut events (inspector,
-  tree commits, Plan proposals, tree preview) and calls `skyra-boot` from
-  `Boot.swift` and `TreePreview.swift`. Those views now get nothing. The
-  app needs its own pass. Think chat, editors, recovery and runtime
-  switching use the same wire messages as before.
+- **Editor output.** Act shows the raw observation an evaluation returns:
+  held values, bindings and `End`. It is honest and hard to read.
 - **Construction.** Think driving challenge, reconstruct and verify should
   come back as routes to built-in nodes, so the kernel's route policy
   governs it.
