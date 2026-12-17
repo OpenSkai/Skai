@@ -11,11 +11,11 @@ import (
 	"slices"
 	"strings"
 
-	"skyra/system/image/act"
-	"skyra/system/image/think"
-	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/handles"
-	"skyra/system/kernel/node"
+	"skai/system/image/act"
+	"skai/system/image/think"
+	"skai/system/kernel/capabilities"
+	"skai/system/kernel/handles"
+	"skai/system/kernel/node"
 )
 
 //go:embed human.star
@@ -93,9 +93,9 @@ func (d Definition) program() (node.Program, error) {
 		if slices.ContainsFunc(asked, capabilities.Mutates) {
 			return node.Program{}, errors.New("Think cannot bind workspace writes")
 		}
-		image = think.Conversation()
+		image = think.Pencils()
 		caps = append(caps, "model", "create")
-		intent = "Work with the person in Skyra Studio. fd 3 is the workspace root, read-only."
+		intent = "Work with the person in Skai Studio. fd 3 is the workspace root, read-only."
 	case "act":
 		image = act.Image()
 	case "human":

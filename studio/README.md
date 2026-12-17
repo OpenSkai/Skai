@@ -1,4 +1,4 @@
-# Skyra Pencils
+# Skai Pencils
 
 A macOS 14+ desktop for the [system runtime](../system/README.md). Its Go
 side is the [bridge](../system/host/studio/bridge.go): each channel is one
@@ -11,18 +11,25 @@ locally in WebKit and needs no server.
 
 ```sh
 ./build.sh
-open "../build/Skyra Pencils.app"
+open "../build/Skai Pencils.app"
 ```
 
-Pencils opens on fresh paper in Think. Type a message and press Return to
-start a conversation with Claude. Shift-Return adds a line. Use `//` for
+Pencils opens in Think with a **System prompt for humans** on the paper.
+Hover or use Option + arrows to place the caret. Your draft floats at the spot
+where you started typing. Move and type again to create another draft in
+the same conversation. Click a floating draft to edit it. Escape clears
+all drafts in the current conversation. Return sends them together as
+separate handles in one turn. The last draft anchors the default reply.
+To try placement locally, type `/md A note` and press Return. Move the
+caret and write another. Replies appear under their requests without
+moving the camera. Different locations can share a conversation. Shift-Return adds a line. Use `//` for
 a literal leading slash. Use `/access` before the first message to review
 the workspace. The local build starts in this repository. Think can read
 the workspace by default and send observations to Claude.
 
 | Command | Effect |
 | --- | --- |
-| `/help` | Draw the command list. |
+| `/guide`, `/help` | Toggle the persistent human guide or draw the command list. |
 | `/md` | Draw a sample note. Add Markdown after the command to make your own local note. |
 | `/show-programs` | Draw the modes, selected commands and most recent Think steps. Click a mode to open it. |
 | `/handle $3`, `/insert $3` | Inspect or reference a Think value. Click an underlined handle to inspect it, then click Insert to add it to the Think draft. |
@@ -52,24 +59,63 @@ stay in the window and are never sent to Claude. Fenced code has a Copy
 button. Web links show the destination before opening. Images appear as
 labeled links. Raw HTML, runtime results and handle values stay literal.
 
-Gray pencil dots mark the top and upper half of each conversation’s sides. Choose **Click** beside the
-pencils and click inside a frame to direct the composer to that conversation.
-Hold and drag inside a session to move it. Drag a side mark to rewrap the
-conversation at the same lettering size or a corner to change both dimensions.
-Drag empty paper to pan.
+## Point by writing
 
-The message box has its own pencil grips. Drag either side to change the
-line length or any corner to resize in both directions. Double-click a grip
-to restore automatic sizing. The size applies across sessions in this window.
+The guide stays in the right margin while you write and when answers arrive.
+Start a new Think session and send “Reply 320 units to the right of $2.”
+Your message is $2 because $1 holds the intent. Think’s reply gets the next
+available number after any tool results or program values. Use Tab and Return
+to inspect a message, or write near it and ask “What did you mean here?”
 
-With an empty composer, press an arrow key to select the nearest session in
-that direction. Use Command-Option plus an arrow to switch while drafting.
-Shift-Arrow moves the active session 16 screen points, even with a draft.
-Hold the keys to keep moving.
-The red pencil arrow points to the active heading, and the composer shows
-the same session number. Each session keeps
-its drafts, editor variables and Think handles. Choose a colored pencil to
-sketch again. Click the message line to place the caret after drawing.
+When you send, Think receives your starting coordinates and the 40 closest
+handles in this session. Each has horizontal and vertical offsets, distance
+and slope. Positive x points right and positive y points down. The session
+heading anchors the coordinate system, so panning, zooming and moving the
+session leave the measurements unchanged. Proximity adds no permissions.
+Local notes, sketches and other conversations stay out of this observation.
+
+Values start at their reply or inline reference. Opening a handle puts its
+position at the inspection card. Think can request an offset from a handle.
+Try “Write a long reply between $6 and $7.” Think can name two handles and
+Pencils measures the reply, opens a gap and slides neighbors aside. When
+both handles have the same reference count, they share the movement.
+Otherwise the more frequently referenced handle holds its edge. If both
+are pinned and the reply cannot fit, it moves to a free spot.
+
+Without a placement request, the reply opens a row directly below the last
+message and pushes the stack down, even if a note has many references.
+Pinned notes stay fixed. When a reply displaces notes, it writes in open
+space and lands with a puff of graphite. Reduce Motion skips the jump.
+
+Drafts float over existing writing. Only Return commits the text and moves
+neighbors. Each explicit $n mention in a committed message or local note
+and each successful inspection adds weight for later collisions. Headings,
+code samples and proximity do not count. New writing wins a tie. When two openings are similar, a displaced
+message favors moving with its partner. The next message uses the settled positions even if the animation is still running.
+
+Select a handle with Tab and press P to pin or release it. You can also
+use `/pin $6` and `/unpin $6`. A red pin marks the fixed entry. Pins keep
+their position within the conversation until released or the window closes.
+Moving the entire conversation still moves the paper underneath it.
+History replays the original message coordinates and placement requests.
+Freehand marks and local inspection cards last only for this window.
+
+## Moving around the page
+
+With no draft, use the arrow keys to visit nearby exchanges. Option + arrows
+move in 24-point steps. Tab selects a nearby handle, Tab and Shift + Tab
+cycle through references, and Return inspects the selected value. Escape
+clears the selection. While typing, ordinary arrows edit the draft.
+
+Command + arrows switch conversations. Shift + arrows move the active
+conversation 16 screen points. Each session keeps its own drafts, editor
+variables and Think handles. The number in the dock identifies the current
+conversation. Draw a short line and press Command + Shift + I to extend it
+into a divider and start a conversation on the other side.
+
+Choose **Click** to reveal frame grips. Drag a session to move it, a side
+to rewrap it or a corner to resize it. Drag empty paper to pan. Choose a
+colored pencil to return to hover placement and sketching.
 
 Pick a pencil and drag to sketch. The minus and plus controls or `/size 6`
 set the pencil width from 2 to 14. Scroll or Option-drag to pan. Pinch or
@@ -102,7 +148,7 @@ grant a folder you are comfortable sharing with your model.
 
 ## Storage and recovery
 
-Conversations live under `~/Library/Application Support/Skyra Studio/System/<UUID>`:
+Conversations live under `~/Library/Application Support/Skai Studio/System/<UUID>`:
 `program.json` and `approval.json` (fixed when the conversation opens),
 `history.json` (the header History lists) and `run.jsonl` (the journal).
 Write-enabled editors keep theirs under `Editors`, Plan runs under `Plan`.
@@ -114,7 +160,8 @@ to keep the file, retry or abandon.
 
 ## Smoke test
 
-Run `"../build/Skyra Pencils.app/Contents/MacOS/Studio" --smoke` to exercise
-composer focus, session switching, the sample REPL and handle insertion without calling a model.
+Run `"../build/Skai Pencils.app/Contents/MacOS/Studio" --smoke` to exercise
+draft placement, a simulated delayed reply, keyboard navigation, session
+switching, the sample REPL and handle insertion without calling a model.
 It also tests project import, Galaxy navigation and Go reconstruction in a
-temporary workspace. The test writes nine PNG files in the current directory.
+temporary workspace. The test writes twelve PNG files in the current directory.

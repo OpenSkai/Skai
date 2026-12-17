@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/run"
+	"skai/system/kernel/node"
+	"skai/system/kernel/run"
 )
 
 // inspect uses the same rooted, no-follow traversal as Exec. Missing

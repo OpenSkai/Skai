@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"skyra/system/kernel/process"
+	"skai/system/kernel/process"
 )
 
 // render writes a frame's delta as the text Claude reads. Each held value

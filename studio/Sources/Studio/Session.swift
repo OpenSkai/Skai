@@ -5,6 +5,16 @@ enum Mode: String {
   case act = "Act"
 }
 
+struct PaperPosition: Codable {
+  let x, y: Double
+}
+
+struct PaperPlacement: Codable {
+  let relative_to: String?
+  let between: [String]?
+  let x, y: Double?
+}
+
 struct Event: Codable, Identifiable {
   var kind: String
   var text: String
@@ -25,6 +35,9 @@ struct Event: Codable, Identifiable {
   var origin: String?
   // A handle lookup, or the model's context window.
   var level: Int?
+  var messageHandle, userHandle: Int?
+  var position: PaperPosition?
+  var placement: PaperPlacement?
   var request, program, error: String?
   var notices, system: [String]?
   var messages: [WindowMessage]?
@@ -33,6 +46,7 @@ struct Event: Codable, Identifiable {
     case version, build, previous, transaction, terminal
     case protocolVersion = "protocol"
     case kind, text, exit, output, cwd, origin, type, turn, seq, ts, ref, dropped
+    case messageHandle, userHandle, position, placement
     case level, request, program, error, notices, system, messages
   }
 }
@@ -50,7 +64,7 @@ final class Channel {
     owner: Mode, environment: [String: String], _ receive: @escaping @MainActor (Event) -> Void
   ) throws {
     process.executableURL = Bundle.main.executableURL!.deletingLastPathComponent()
-      .appendingPathComponent(owner == .think ? "skyra-supervisor" : "skyra-node")
+      .appendingPathComponent(owner == .think ? "skai-supervisor" : "skai-node")
     var env = ProcessInfo.processInfo.environment
     env["PATH"] = NSHomeDirectory() + "/.local/bin:/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
     process.environment = env.merging(environment) { _, new in new }
@@ -110,7 +124,7 @@ final class Channel {
     editorGoal = nil
     results = []
   }
-  // The local app lives at <repository>/build/Skyra Pencils.app.
+  // The local app lives at <repository>/build/Skai Pencils.app.
   static var defaultWorkspace: URL {
     let build = Bundle.main.bundleURL.deletingLastPathComponent()
     let root = build.deletingLastPathComponent()
@@ -265,8 +279,8 @@ final class Channel {
     append(Event(kind: "error", text: "Stopped. Reopen History to check the saved conversation."))
     disconnect(owner)
   }
-  func run() {
-    if let body = beginRun() { send(body, for: mode) }
+  func run(paper: [String: Any]? = nil) {
+    if let body = beginRun() { send(body, for: mode, paper: paper) }
   }
 
   func beginRun() -> String? {
@@ -285,7 +299,7 @@ final class Channel {
     return body
   }
 
-  private func send(_ body: String, for owner: Mode) {
+  private func send(_ body: String, for owner: Mode, paper: [String: Any]? = nil) {
     do {
       var payload: [String: Any] = ["text": body]
       let editorKey = "pending-editor." + folder.path + (human ? ".human" : ".act")
@@ -311,6 +325,7 @@ final class Channel {
         }
       }
       if owner == .think {
+        if let paper { payload["paper"] = paper }
         payload["protocol"] = ThinkRuntime.wireVersion
         payload["op"] = channels[owner] == nil ? "open" : "turn"
       }
@@ -400,7 +415,7 @@ final class Channel {
             } else {
               self.chat.append(Event(kind: "user", text: body))
               if self.draft == body { self.draft = "" }
-              self.send(body, for: owner)
+              self.send(body, for: owner, paper: paper)
             }
             return
           }

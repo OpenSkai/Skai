@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"skyra/system/kernel/node"
+	"skai/system/kernel/node"
 	"slices"
 	"strings"
 )

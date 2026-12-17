@@ -3,11 +3,11 @@ package run
 import (
 	"errors"
 	"io/fs"
-	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/catalog"
-	"skyra/system/kernel/handles"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/process"
+	"skai/system/kernel/capabilities"
+	"skai/system/kernel/catalog"
+	"skai/system/kernel/handles"
+	"skai/system/kernel/node"
+	"skai/system/kernel/process"
 	"slices"
 	"strings"
 )
@@ -93,15 +93,15 @@ func (r *Run) provision(f *process.Frame, s process.Stage) error {
 	right := "write"
 	switch s.Name {
 	case "record":
-		if !slices.Contains(f.Grants, capabilities.PublishEvidence) || !strings.HasPrefix(s.Path, ".skyra/conversion/") || !strings.HasSuffix(s.Path, ".json") {
+		if !slices.Contains(f.Grants, capabilities.PublishEvidence) || !strings.HasPrefix(s.Path, ".skai/conversion/") || !strings.HasSuffix(s.Path, ".json") {
 			return denied
 		}
 	case "challenge":
-		if !slices.Contains(f.Grants, capabilities.PublishChallenge) || !strings.HasSuffix(op, "challenge") || !strings.HasPrefix(s.Path, ".skyra/challenges/") {
+		if !slices.Contains(f.Grants, capabilities.PublishChallenge) || !strings.HasSuffix(op, "challenge") || !strings.HasPrefix(s.Path, ".skai/challenges/") {
 			return denied
 		}
 	case "build":
-		if !slices.Contains(f.Grants, capabilities.PublishRuntime) || !strings.HasSuffix(op, ".build") || !strings.HasPrefix(s.Path, "build/runtimes/") || !strings.HasSuffix(s.Path, "/skyra-node") {
+		if !slices.Contains(f.Grants, capabilities.PublishRuntime) || !strings.HasSuffix(op, ".build") || !strings.HasPrefix(s.Path, "build/runtimes/") || !strings.HasSuffix(s.Path, "/skai-node") {
 			return denied
 		}
 	case "apply":

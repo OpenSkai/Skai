@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	project "skyra/system/runtime/project"
+	project "skai/system/runtime/project"
 )
 
 const alternative = `func lineCount(s string) int {

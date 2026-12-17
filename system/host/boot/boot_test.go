@@ -8,13 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"skyra/system/host/boot"
-	"skyra/system/host/supervisor"
-	"skyra/system/image/think"
-	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/handles"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/run"
+	"skai/system/host/boot"
+	"skai/system/host/supervisor"
+	"skai/system/image/think"
+	"skai/system/kernel/capabilities"
+	"skai/system/kernel/handles"
+	"skai/system/kernel/node"
+	"skai/system/kernel/run"
 )
 
 type adapter struct {

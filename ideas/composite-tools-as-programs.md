@@ -71,8 +71,8 @@ only in its declared output region.
 
 | Grant | Output region |
 | --- | --- |
-| `publish_evidence` | `.skyra/conversion/` |
-| `publish_challenge` | `.skyra/challenges/` |
+| `publish_evidence` | `.skai/conversion/` |
+| `publish_challenge` | `.skai/challenges/` |
 | `publish_runtime` | `build/runtimes/` |
 
 Each Plan button grants exactly the rights and capabilities its operation

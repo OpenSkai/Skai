@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/process"
-	"skyra/system/kernel/run"
+	"skai/system/kernel/node"
+	"skai/system/kernel/process"
+	"skai/system/kernel/run"
 )
 
 // loop makes n write requests, then calls a helper that makes two more.

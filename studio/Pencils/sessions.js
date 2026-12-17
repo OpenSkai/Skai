@@ -1,5 +1,5 @@
 // World coordinates stay fixed when a different conversation owns the composer.
-// Reserve a column for each session so a long reply never grows into another.
+// New sessions start in separate columns. Exchanges use session-local coordinates.
 const sessions = new Map()
 let active, arrowStart=0, clickTool=false, switching=false, picker=null
 const frameGap=152
@@ -12,7 +12,9 @@ function place(session){
   const others=[...sessions.values()].filter(s=>s.number)
   session.number=others.length+1
   arrowStart=session.started=performance.now()
-  if(region){Object.assign(session,region);region=null}
+  if(!others.length && !region){
+    session.x+=session.pen.x; session.y+=session.pen.y; session.pen={x:0,y:0}
+  }else if(region){Object.assign(session,region);region=null}
   else{
     session.x=(W/2-X)/scale-345
     session.y=(Math.max(95,54*scale+35)-Y)/scale
@@ -22,7 +24,7 @@ function place(session){
         session.x=end+frameGap+30
     }
   }
-  reveal(0)
+  if(others.length)reveal(0)
   refresh(700)
 }
 // Dividers split the paper into conversations. A short stroke extends both
@@ -31,7 +33,7 @@ function place(session){
 const dividers=[], reach=1e6
 const cross=(a,b)=>a[0]*b[1]-a[1]*b[0]
 function divide(){
-  if(switching)return
+  if(switching || !active)return
   const mark=marks.at(-1), p=mark?.points||[]
   const a=p[0], b=p.at(-1)
   const length=a ? Math.hypot(b[0]-a[0],b[1]-a[1]) : 0
@@ -59,12 +61,17 @@ function divide(){
   // the divider by a fixed gap.
   let n=[-d[1],d[0]]
   if(active.number){
-    const f=active.factor
-    const c=[active.x+(active.width/2-30)*f,active.y+(sessionHeight(active)/2-54)*f]
-    if((c[0]-mid[0])*n[0]+(c[1]-mid[1])*n[1]>0)n=[-n[0],-n[1]]
+    // Use the same heading as ownerAt, even when a long exchange has
+    // extended the bottom of the session across the new divider.
+    if((active.x-mid[0])*n[0]+(active.y-mid[1])*n[1]>0)n=[-n[0],-n[1]]
   }else if(n[0]+n[1]<0)n=[-n[0],-n[1]]
   const w=750, h=200, offset=60+(Math.abs(n[0])*w+Math.abs(n[1])*h)/2
-  region={x:mid[0]+n[0]*offset-w/2+30,y:mid[1]+n[1]*offset-h/2+54,open:true}
+  const side=sign=>({x:mid[0]+sign*n[0]*offset-w/2+30,y:mid[1]+sign*n[1]*offset-h/2+54,open:true})
+  if(!active.number){
+    region=side(-1)
+    place(active)
+  }
+  region=side(1)
   newSession()
   refresh(1200)
 }
@@ -105,8 +112,9 @@ function reveal(y){
 }
 function activate(id,initial){
   if(active)active.drafts[mode]=input.value
+  handleFocus=exchangeFocus=null
   const old=sessions.get(id)
-  active=old||{id,width:750,factor:1,entries:[],tail:0,drafts:{},subject:''}
+  active=old||{id,x:0,y:0,pen:{x:0,y:0},width:750,factor:1,entries:[],tail:0,drafts:{},subject:''}
   sessions.set(id,active)
   entries=active.entries
   drafts=active.drafts
@@ -115,7 +123,6 @@ function activate(id,initial){
   switching=false; picker=null; busy=false
   arrowStart=performance.now()
   if(!initial && !old)place(active)
-  cue=performance.now()
   input.focus()
   refresh(500)
 }
@@ -271,19 +278,36 @@ function drawSession(s){
   if(!s.number)return
   const left=X+s.x*scale, top=Y+s.y*scale
   const unit=scale*s.factor, height=sessionHeight(s),frameWidth=s.width
-  if(left-30*unit>W || left+(frameWidth-30)*unit<0 || top-54*unit>H || top+height*unit<0)return
+
   const progress=Math.min(1,Math.max(0,(now-s.started)/520))
   const current=s===active
   ctx.save()
   ctx.translate(s.x,s.y)
   ctx.scale(s.factor,s.factor)
   // Sessions opened by a divider are framed by the dividers themselves.
-  if(!s.open)pencilBorder(s.number,current,height,top,progress,unit,frameWidth)
+  if(clickTool && !s.open)pencilBorder(s.number,current,height,top,progress,unit,frameWidth)
   label('Think #'+s.number,0,-38,current?blue:ink,1.08,progress)
   if(current)line(0,-12,98,-13,blue,1.9,progress)
   const start=links.length
   if(!clickTool)links.push([left-20*unit,top-54*unit,148*unit,48*unit,()=>choose(s)])
-  for(const entry of s.entries)drawEntry(entry,left,top,current,unit)
+  for(const entry of s.entries){
+    if(entry.flight && now>=entry.flight.hit+dustTime)entry.flight=null
+    const offset=entry.flight?flightOffset(entry,now):motionOffset(entry,now)
+    const x=entry.x+offset.x
+    if(x*unit+left>W+16 || (x+entry.span)*unit+left<0)continue
+    ctx.save()
+    ctx.translate(x,offset.y)
+    if(offset.lift)liftInk(entry,offset.lift)
+    drawEntry(entry,left+x*unit,top+offset.y*unit,current && !offset.lift,unit)
+    if(entry.flight)graphite(entry,offset.age)
+    if(pinned(s,entry)){
+      const y=entry.top+8
+      line(-13,y,-19,y+14,red,2.4)
+      stroke([[-16,y-5],[-9,y-2],[-11,y+5],[-18,y+2],[-16,y-5]],red,4)
+    }
+    if(entry===exchangeFocus)line(-12,entry.top,-12,entry.top+24,red,3)
+    ctx.restore()
+  }
   if(clickTool){
     // Hit-test in screen pixels so the grips remain usable when zoomed out.
     const bounds=[left-30*unit,top-54*unit,frameWidth*unit,height*unit]

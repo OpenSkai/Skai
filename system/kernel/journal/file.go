@@ -9,7 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"skyra/system/kernel/run"
+	"skai/system/kernel/run"
 	"syscall"
 )
 

@@ -2,7 +2,7 @@ package act
 
 import (
 	_ "embed"
-	"skyra/system/kernel/node"
+	"skai/system/kernel/node"
 )
 
 //go:embed main.star

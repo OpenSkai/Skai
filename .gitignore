@@ -10,10 +10,10 @@ worktrees/
 nohup.out
 
 # Local builds
-/.skyra/
+/.skai/
 /build/
 node_modules/
 
 # Generated reports and experimental output
-/ideas/checks/skyra-check-*.json
+/ideas/checks/skai-check-*.json
 /ideas/design/blender/artifacts/

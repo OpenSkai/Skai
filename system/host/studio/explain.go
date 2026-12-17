@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"skyra/system/host/provider"
-	"skyra/system/kernel/process"
+	"skai/system/host/provider"
+	"skai/system/kernel/process"
 )
 
 // maxShown bounds the value a handle lookup sends to the desktop.
@@ -46,6 +46,12 @@ func explain(f *process.Frame, n int) handle {
 		if q.Level == n && tool == nil {
 			tool = &ex
 		}
+		if q.Op == "reply" {
+			if reply := replyEvent(q.Value); reply.MessageHandle == n {
+				h.Origin, h.Text = "assistant", reply.Text
+				break
+			}
+		}
 		if q.Op != "model" {
 			continue
 		}
@@ -70,6 +76,7 @@ func explain(f *process.Frame, n int) handle {
 		program = reply.Program
 	}
 	switch {
+	case h.Origin == "assistant":
 	case tool != nil:
 		h.Origin, h.Program = "tool", ""
 		h.Request = call(tool.Request)

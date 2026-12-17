@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/process"
-	"skyra/system/kernel/run"
+	"skai/system/kernel/capabilities"
+	"skai/system/kernel/process"
+	"skai/system/kernel/run"
 	"slices"
 )
 

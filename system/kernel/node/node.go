@@ -5,8 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"skyra/system/kernel/catalog"
-	"skyra/system/kernel/handles"
+	"skai/system/kernel/catalog"
+	"skai/system/kernel/handles"
 )
 
 // Interface 2 changed the model delta: each held value names its source and

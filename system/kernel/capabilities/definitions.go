@@ -1,7 +1,7 @@
 package capabilities
 
 import (
-	"skyra/system/kernel/catalog"
+	"skai/system/kernel/catalog"
 	"slices"
 )
 

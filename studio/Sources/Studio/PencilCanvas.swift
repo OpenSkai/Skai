@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import WebKit
 
@@ -82,6 +83,7 @@ struct PencilCanvas: NSViewRepresentable {
     var ready = false
     var sessionID = ""
     final class Cursor {
+      var updates: AnyCancellable?
       var chatCount = 0
       var firstMessage, lastResult, lastDrawer: UUID?
     }
@@ -94,7 +96,7 @@ struct PencilCanvas: NSViewRepresentable {
       webView.window?.makeFirstResponder(webView)
       sync()
       if CommandLine.arguments.contains("--smoke") {
-        Task { await smokePencils(webView, s) }
+        Task { await smokePencils(webView, s, view.book) }
       }
     }
     func emit(_ data: [String: Any]) {
@@ -104,17 +106,34 @@ struct PencilCanvas: NSViewRepresentable {
     }
     func sync() {
       guard ready else { return }
-      let cursor = cursors[s.sessionID] ?? Cursor()
       if sessionID != s.sessionID {
         let initial = sessionID.isEmpty
         sessionID = s.sessionID
-        cursors[sessionID] = cursor
         emit(["activate": sessionID, "initial": initial])
       }
+      if cursors[sessionID] == nil {
+        let cursor = Cursor()
+        cursors[sessionID] = cursor
+        // SwiftUI only observes the active session. Keep delivering completed
+        // turns on parked sheets without changing the active tools or focus.
+        let session = s
+        cursor.updates = session.objectWillChange.receive(on: DispatchQueue.main).sink {
+          [weak self, weak session] _ in
+          guard let self, let session, session !== self.s else { return }
+          self.syncEntries(session)
+        }
+      }
+      syncEntries(s)
+      emit(["busy": s.busy, "status": s.live?.text ?? (s.restoring ? "Replaying" : "Working"),
+            "writes": s.canWrite, "folder": s.folder.lastPathComponent])
+    }
+
+    private func syncEntries(_ s: Session) {
+      guard let cursor = cursors[s.sessionID] else { return }
       // A reconnect replays the transcript with new event IDs.
       if cursor.chatCount > s.chat.count || (cursor.chatCount > 0 && cursor.firstMessage != s.chat.first?.id) {
         cursor.chatCount = 0
-        emit(["replay": true])
+        emit(["session": s.sessionID, "replay": true])
       }
       var events = Array(s.chat.dropFirst(cursor.chatCount))
       cursor.chatCount = s.chat.count
@@ -138,11 +157,22 @@ struct PencilCanvas: NSViewRepresentable {
           text = ([e.origin, e.request, e.program].compactMap { $0 } + (e.notices ?? []) + [e.text])
             .joined(separator: "\n")
         }
-        emit(["kind": e.kind, "text": text, "level": e.level ?? 0, "failed": e.error != nil,
-              "value": e.kind == "handle" ? e.text : ""])
+        var data: [String: Any] = [
+          "session": s.sessionID, "kind": e.kind, "text": text, "level": e.level ?? 0,
+          "failed": e.error != nil, "value": e.kind == "handle" ? e.text : ""
+        ]
+        data["messageHandle"] = e.messageHandle
+        data["userHandle"] = e.userHandle
+        if let p = e.position { data["position"] = ["x": p.x, "y": p.y] }
+        if let p = e.placement {
+          if let pair = p.between {
+            data["placement"] = ["between": pair]
+          } else if let x = p.x, let y = p.y {
+            data["placement"] = ["x": x, "y": y, "relative_to": p.relative_to ?? ""]
+          }
+        }
+        emit(data)
       }
-      emit(["busy": s.busy, "status": s.live?.text ?? (s.restoring ? "Replaying" : "Working"),
-            "writes": s.canWrite, "folder": s.folder.lastPathComponent])
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -177,7 +207,7 @@ struct PencilCanvas: NSViewRepresentable {
       case "think":
         s.mode = .think
         s.draft = text
-        s.run()
+        s.run(paper: data["paper"] as? [String: Any])
       case "human", "act":
         s.mode = .act
         s.human = action == "human"
@@ -200,14 +230,14 @@ struct PencilCanvas: NSViewRepresentable {
   }
 }
 
-@MainActor private func smokePencils(_ web: WKWebView, _ s: Session) async {
+@MainActor private func smokePencils(_ web: WKWebView, _ s: Session, _ book: PencilBook) async {
   s.folder = Bundle.main.resourceURL!.appendingPathComponent("Sample")
   func check(_ condition: String) async throws {
     for _ in 0..<80 {
       if try await web.evaluateJavaScript(condition) as? Bool == true { return }
       try await Task.sleep(for: .milliseconds(100))
     }
-    print("Pencils check failed", condition, s.results, try await web.evaluateJavaScript("[marks.length,document.activeElement.tagName,input.value,input.selectionStart,W,H,JSON.stringify(drag) || 0]"))
+    print("Pencils check failed", condition, try await web.evaluateJavaScript("[marks.length,document.activeElement.tagName,input.value,input.selectionStart,W,H,active.number,entries.length,entries.at(-1)?.text||0,JSON.stringify(active.pen),X,Y]"))
     exit(1)
   }
   func capture(_ name: String) async throws {
@@ -218,7 +248,10 @@ struct PencilCanvas: NSViewRepresentable {
   do {
     try await check("typeof receive === 'function' && controls.length >= 10 && now > 650")
     try await capture("Paper")
+    let paperWidth = try await web.evaluateJavaScript("W") as! Double
     guard let window = web.window else { exit(1) }
+    window.makeKeyAndOrderFront(nil)
+    window.makeFirstResponder(web)
     func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) {
       let point = web.convert(NSPoint(x: x, y: web.isFlipped ? y : web.bounds.height - y), to: nil)
       let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
@@ -238,8 +271,8 @@ struct PencilCanvas: NSViewRepresentable {
     mouse(.leftMouseDragged, 100, 165)
     mouse(.leftMouseUp, 100, 165)
     try await check("marks.length === 1 && document.activeElement === input")
-    _ = try await web.evaluateJavaScript("input.value='ac';input.blur();refresh();true")
-    click(min(max(390, web.bounds.width/2-200),470)+13, web.bounds.height-60)
+    _ = try await web.evaluateJavaScript("aim(W/2-345,95);input.value='ac';input.blur();refresh();true")
+    click(paperWidth/2-333, 102)
     try await check("document.activeElement === input && input.selectionStart === 1")
     window.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
       timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
@@ -254,6 +287,8 @@ struct PencilCanvas: NSViewRepresentable {
     try await check("entries.length === 5 && !busy")
     guard s.results.last?.output?.contains("Perseid watch") == true else { exit(1) }
     s.drawer = Event(kind: "handle", text: "test value", origin: "tool", level: 3)
+    try await check("entries.length === 6")
+    _ = try await web.evaluateJavaScript("home();refresh();true")
     try await check("entries.length === 6 && links.length >= 2 && now > entries[5].start + entries[5].duration")
     _ = try await web.evaluateJavaScript("entries[5].rows.find(r=>r.action).action(); true")
     try await check("mode === 'think' && input.value === 'abc $3 '")
@@ -267,7 +302,7 @@ struct PencilCanvas: NSViewRepresentable {
     try await capture("Sessions")
     click(319,web.bounds.height-97)
     try await check("clickTool")
-    click(web.bounds.width/2-330,133)
+    click(paperWidth/2-330,133)
     try await check("active.number===1 && input.value==='abc $3 ' && entries.length===6")
     _ = try await web.evaluateJavaScript("command('/human');input.value='tools.cat(3, filename)';submit();true")
     try await check("entries.length===8 && !busy")
@@ -280,7 +315,7 @@ struct PencilCanvas: NSViewRepresentable {
       mouse(.leftMouseDragged, x+dx, y+dy)
       mouse(.leftMouseUp, x+dx, y+dy)
     }
-    let middle = web.bounds.width/2
+    let middle = paperWidth/2
     _ = try await web.evaluateJavaScript("window.beforeMove=[active.x,active.y];true")
     dragSession(middle, 110, 31, 62)
     try await check("Math.abs(active.x-beforeMove[0]-50)<1 && Math.abs(active.y-beforeMove[1]-100)<1")
@@ -333,12 +368,40 @@ struct PencilCanvas: NSViewRepresentable {
       """#)
     try await check("entries.length===1 && entries[0].rows.some(r=>r.style.bold) && entries[0].rows.some(r=>r.style.literal && r.str==='    print(count)') && now>entries[0].start+entries[0].duration")
     try await capture("Markdown")
-    // Resize the composer without moving the session or losing the draft.
-    _ = try await web.evaluateJavaScript("window.boxBefore=composerRect; true")
-    let gripX = try await web.evaluateJavaScript("composerRect.right") as! Double
-    let gripY = try await web.evaluateJavaScript("composerRect.top") as! Double
-    dragSession(gripX,gripY,58,-50)
-    try await check("composerRect.right===boxBefore.right+58 && composerRect.top===boxBefore.top-50 && composerRect.left===boxBefore.left && composerRect.bottom===boxBefore.bottom && input.value==='second' && document.activeElement===input")
+    // Exercise a delayed Think turn without invoking the model.
+    _ = try await web.evaluateJavaScript(#"""
+      function press(key,options={}){
+        input.dispatchEvent(new KeyboardEvent('keydown',{key,...options,cancelable:true}))
+      }
+      press('Escape')
+      aim(W/2,150)
+      press('ArrowRight',{altKey:true})
+      window.pin=active.pen
+      input.value='A draft'
+      input.dispatchEvent(new Event('input'))
+      paper.dispatchEvent(new PointerEvent('pointermove',{clientX:40,clientY:230}))
+      true
+      """#)
+    try await check("active.parked?.[0].position===pin && active.parked[0].text==='A draft' && !input.value && Math.abs(screen(active,pin)[0]-W/2-24)<1 && entries.length===1")
+    _ = try await web.evaluateJavaScript(#"""
+      press('Escape')
+      scale=1;X=100-active.x;Y=705-active.y
+      aim(100,110)
+      receive({kind:'user',text:'Where is the scheduler?'})
+      aim(690,140)
+      input.value='/md **Review** the event loop'
+      press('Enter')
+      aim(695,390)
+      window.viewBefore=[X,Y]
+      receive({kind:'reply',text:'See $42 for the scheduler.'})
+      true
+      """#)
+    try await check("entries.length===4 && entries[3].parent===entries[1] && entries[3].top===entries[1].end && entries[3].x===entries[1].x && X===viewBefore[0] && Y===viewBefore[1] && now>entries[3].start+entries[3].duration")
+    _ = try await web.evaluateJavaScript("aim(130,250);press('Tab');true")
+    try await check("handleFocus?.n==='42'")
+    _ = try await web.evaluateJavaScript("press('Escape');aim(100,110);press('ArrowRight');true")
+    try await check("exchangeFocus===entries[2]")
+    try await capture("Exchanges")
     // Command-Shift-I extends the last stroke into a divider and opens a
     // session past it. Send the key through NSApp so menu key equivalents get
     // their chance. Synthetic drags deliver only end points, so place strokes.
@@ -355,8 +418,77 @@ struct PencilCanvas: NSViewRepresentable {
     divide("[W*.85,400],[W*.9,402]")
     try await check("active.number===4 && dividers.length===2 && Math.abs(dividers[1].from[0]-dividers[0].from[0])<.01 && dividers[1].to[0]>1e5 && now>active.started+900")
     try await capture("Dividers")
+    s.chat.append(Event(kind: "user", text: "Background question"))
+    s.chat.append(Event(kind: "reply", text: "Background reply"))
+    try await check("active.number===4 && !entries.length && [...sessions.values()][0].entries.at(-1).parent?.text==='Background question'")
+    // Use only a temporary CLI and journal for the complete WebKit → Swift →
+    // supervisor → Think round trip. The second turn checks the model's stdin.
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    let stub = root.appendingPathComponent("claude")
+    try #"""
+    #!/bin/sh
+    delta=$(/bin/cat)
+    case "$delta" in
+      *'Paper for $2 at x=0 y=0'*)
+        printf '%s\n' '{"session_id":"test","result":"{\"message\":\"Here I am.\",\"placement\":{\"relative_to\":\"$2\",\"x\":320,\"y\":0}}"}' ;;
+      *'Paper for $4 at x=320 y=160'*'$3 dx=0 dy=-160 distance=160.0 slope=vertical'*)
+        printf '%s\n' '{"session_id":"test","result":"{\"message\":\"You are below $3.\"}"}' ;;
+      *'Paper for $6 '*)
+        printf '%s\n' '{"session_id":"test","result":"{\"message\":\"Room in the middle.\\n\\nThe lower note moves down.\\n\\nThe top one stays pinned.\",\"placement\":{\"between\":[\"$4\",\"$5\"]}}"}' ;;
+      *'Paper for $8 '*'Paper for $9 '*'First spot'*'Second spot'*)
+        printf '%s\n' '{"session_id":"test","result":"{\"message\":\"I got both.\"}"}' ;;
+      *) exit 1 ;;
+    esac
+    """#.write(to: stub, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stub.path)
+    let testSession = book.active
+    testSession.helperEnvironment = ["PATH": root.path, "HOME": root.path]
+    _ = try await web.evaluateJavaScript("input.value='Reply on the right.';submit();true")
+    try await check("guide && entries.length===2 && entries[0].handle===2 && entries[1].handle===3 && entries[1].x===320 && entries[1].top===0")
+    _ = try await web.evaluateJavaScript("active.pen={x:320,y:160};input.value='Where am I?';refresh();true")
+    try await check("guide && observation(active).nearby[0].handle===3 && input.value.length>0")
+    _ = try await web.evaluateJavaScript("submit();true")
+    try await check("guide && entries.length===4 && entries[3].handle===5 && entries[3].text==='You are below $3.' && now>entries[3].start+entries[3].duration")
+    try await capture("Spatial")
+    _ = try await web.evaluateJavaScript(#"""
+      active.pen={x:320,y:160}
+      press('Tab')
+      press('p')
+      window.oldTop=entries[3].top
+      active.pen={x:0,y:640}
+      input.value='Write between those two.'
+      submit()
+      active.pen={x:320,y:oldTop}
+      input.value='This draft floats'
+      true
+      """#)
+    try await check("entries.length===6 && active.pins.has(4) && entries[2].top===160 && entries[5].top===entries[2].end && entries[3].top>=entries[5].end && entries[3].top>oldTop")
+    try await check("matchMedia('(prefers-reduced-motion: reduce)').matches || (entries[5].flight && entries[3].motion?.time===entries[5].flight.hit && entries[3].top+motionOffset(entries[3],now).y===oldTop)")
+    try await check("input.value==='This draft floats' && active.pen.y===oldTop && performance.now()>entries[5].start+entries[5].duration+350")
+    _ = try await web.evaluateJavaScript("press('Escape'); Y=95-active.y*scale;refresh(200);true")
+    try await check("!input.value && !entries[3].motion && !entries[5].flight && active.pins.has(4)")
+    try await capture("Pressure")
+    _ = try await web.evaluateJavaScript("command('/unpin $4');true")
+    try await check("active.pins.size===0")
+    _ = try await web.evaluateJavaScript("command('/handle $3');true")
+    try await check("entries.at(-1).options.value==='Here I am.'")
+    _ = try await web.evaluateJavaScript(#"""
+      active.pen={x:0,y:1100}
+      input.value='First spot'
+      press('ArrowRight',{altKey:true})
+      active.pen={x:500,y:1100}
+      input.value='Second spot'
+      true
+      """#)
+    try await check("entries.length===7 && active.parked.length===1 && input.value==='Second spot'")
+    _ = try await web.evaluateJavaScript("press('Enter');true")
+    try await check("entries.length===10 && entries[7].handle===8 && entries[8].handle===9 && entries[9].handle===10 && entries[9].text==='I got both.' && entries[9].x===entries[8].x && entries[9].top===entries[8].end && !active.parked.length")
+    testSession.clear()
+    try? FileManager.default.removeItem(at: root)
+    print("Passed message handles, pinning, between placement, draft overlay, spatial context and persistent guide")
     s.clear()
-    print("Passed dividers, composer resizing, Markdown, Pencils Shift-Arrow movement, arrow navigation, move, resize, focus, drawing, map, Human REPL, handle insertion and session switching")
+    print("Passed dividers, floating drafts, exchange anchors, keyboard navigation, Markdown, Pencils Shift-Arrow movement, arrow navigation, move, resize, focus, drawing, map, Human REPL, handle insertion and session switching")
     try await smokeProject()
     exit(0)
   } catch {

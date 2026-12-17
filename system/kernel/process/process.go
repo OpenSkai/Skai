@@ -17,9 +17,9 @@ import (
 	"go.starlark.net/starlarkstruct"
 	"go.starlark.net/syntax"
 	"maps"
-	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/handles"
-	"skyra/system/kernel/node"
+	"skai/system/kernel/capabilities"
+	"skai/system/kernel/handles"
+	"skai/system/kernel/node"
 )
 
 type Process struct {
@@ -308,8 +308,13 @@ func (s *Session) builtin(t *sta.Thread, b *sta.Builtin, args sta.Tuple, kw []st
 		return sta.String(s.State()), nil
 	case "remember":
 		var from string
-		if err = unpack("text", &val, "sender", &from); err != nil {
+		newTurn := true
+		if err = unpack("text", &val, "sender", &from, "new_turn?", &newTurn); err != nil {
 			return nil, err
+		}
+		if !newTurn {
+			s.hold(val, Source{From: from})
+			return sta.String(s.delta(len(s.held)-1, nil)), nil
 		}
 		return sta.String(s.Remember(val, from)), nil
 	case "declare", "evaluate":

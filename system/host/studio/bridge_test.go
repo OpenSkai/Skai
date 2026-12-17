@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	protocol "skyra/system/host/lease"
-	"skyra/system/kernel/run"
+	protocol "skai/system/host/lease"
+	"skai/system/kernel/run"
 )
 
 // model replays scripted replies to Think's model requests in order.

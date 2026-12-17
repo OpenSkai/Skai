@@ -8,14 +8,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"skyra/system"
-	"skyra/system/host/boot"
-	"skyra/system/host/provider"
-	"skyra/system/kernel/journal"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/run"
-	"skyra/system/kernel/shell"
-	"skyra/system/runtime/executables/plan"
+	"skai/system"
+	"skai/system/host/boot"
+	"skai/system/host/provider"
+	"skai/system/kernel/journal"
+	"skai/system/kernel/node"
+	"skai/system/kernel/run"
+	"skai/system/kernel/shell"
+	"skai/system/runtime/executables/plan"
 	"strconv"
 )
 
@@ -45,7 +45,7 @@ func resume(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(base, "Skyra Studio", "Plan", id)
+	path := filepath.Join(base, "Skai Studio", "Plan", id)
 	if !boot.Outside(dir, filepath.Dir(path)) {
 		return errors.New("Plan journal must be outside workspace")
 	}

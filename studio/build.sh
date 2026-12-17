@@ -3,8 +3,8 @@ set -eu
 if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app ]; then export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer; fi
 cd "$(dirname "$0")"
 base="${STUDIO_BUILD_DIR:-$PWD/../build}"
-name="Skyra Pencils"
-identifier=local.skyra.pencils
+name="Skai Pencils"
+identifier=local.skai.pencils
 case "${1:-}" in
   --pencils|"") ;;
   *) echo "Usage: $0 [--pencils]" >&2; exit 2 ;;
@@ -22,9 +22,9 @@ mkdir -p "$app/Resources/Pencils"
 cp Pencils/node_modules/marked/lib/marked.umd.js "$app/Resources/Pencils/"
 cp Pencils/node_modules/marked/LICENSE "$app/Resources/Marked-LICENSE.txt"
 cp Pencils/*.html Pencils/*.js "$app/Resources/Pencils/"
-(cd ../system && go build -o "$app/MacOS/skyra-project" ./cmd/project)
-(cd ../system && go build -o "$app/MacOS/skyra-supervisor" ./cmd/supervisor)
-(cd ../system && go build -o "$app/MacOS/skyra-node" ./cmd/studio)
+(cd ../system && go build -o "$app/MacOS/skai-project" ./cmd/project)
+(cd ../system && go build -o "$app/MacOS/skai-supervisor" ./cmd/supervisor)
+(cd ../system && go build -o "$app/MacOS/skai-node" ./cmd/studio)
 swift build -c release
 cp .build/release/Studio "$app/MacOS/Studio"
 cp -R Sample "$app/Resources/"
@@ -45,4 +45,4 @@ cat > "$app/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 codesign --force --deep --sign - "$base/$name.app"
-clang -Os launcher.c -o "$base/skyra-studio"
+clang -Os launcher.c -o "$base/skai-studio"

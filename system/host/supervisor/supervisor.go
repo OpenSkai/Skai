@@ -4,8 +4,8 @@ package supervisor
 
 import (
 	"errors"
-	"skyra/system/host/boot"
-	"skyra/system/kernel/node"
+	"skai/system/host/boot"
+	"skai/system/kernel/node"
 )
 
 type Factory func() (*boot.Worker, error)

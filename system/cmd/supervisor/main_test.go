@@ -24,7 +24,7 @@ func TestSwapAndRollback(t *testing.T) {
 		}
 		return path
 	}
-	build("skyra-node", "A")
+	build("skai-node", "A")
 	candidate := build("candidate", "B")
 	write := func(name, body string) string {
 		path := filepath.Join(dir, name)
@@ -112,7 +112,7 @@ notify("note", "verified")`
 	send("turn", "")
 	receive("note", "")
 	receive("reply", "")
-	if err := os.Remove(filepath.Join(dir, "skyra-node")); err != nil {
+	if err := os.Remove(filepath.Join(dir, "skai-node")); err != nil {
 		t.Fatal(err)
 	}
 	send("rollback", "")

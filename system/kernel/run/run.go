@@ -10,9 +10,9 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/process"
+	"skai/system/kernel/capabilities"
+	"skai/system/kernel/node"
+	"skai/system/kernel/process"
 )
 
 type Phase string

@@ -9,20 +9,20 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"skyra/system"
+	"skai/system"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
-	"skyra/system/host/boot"
-	"skyra/system/host/provider"
-	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/handles"
-	"skyra/system/kernel/journal"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/run"
-	"skyra/system/kernel/shell"
-	"skyra/system/runtime/executables/plan"
+	"skai/system/host/boot"
+	"skai/system/host/provider"
+	"skai/system/kernel/capabilities"
+	"skai/system/kernel/handles"
+	"skai/system/kernel/journal"
+	"skai/system/kernel/node"
+	"skai/system/kernel/run"
+	"skai/system/kernel/shell"
+	"skai/system/runtime/executables/plan"
 )
 
 func execute(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
@@ -67,7 +67,7 @@ func execute(ctx context.Context, args []string, in io.Reader, out io.Writer) er
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(base, "Skyra Studio", "Plan")
+	path := filepath.Join(base, "Skai Studio", "Plan")
 	if rel, e := filepath.Rel(dir, path); e != nil || filepath.IsLocal(rel) {
 		return errors.New("Plan journal must be outside workspace")
 	}

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"skyra/system/host/boot"
-	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/node"
+	"skai/system/host/boot"
+	"skai/system/kernel/capabilities"
+	"skai/system/kernel/node"
 )
 
 // The README's examples run through the same loader the CLI uses.

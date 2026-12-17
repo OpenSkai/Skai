@@ -4,15 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/handles"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/run"
-	"skyra/system/kernel/shell"
-	"skyra/system/runtime/executables/plan"
-	"skyra/system/runtime/project"
-	native "skyra/system/runtime/reconstruction/native"
-	"skyra/system/runtime/steps"
+	"skai/system/kernel/capabilities"
+	"skai/system/kernel/handles"
+	"skai/system/kernel/node"
+	"skai/system/kernel/run"
+	"skai/system/kernel/shell"
+	"skai/system/runtime/executables/plan"
+	"skai/system/runtime/project"
+	native "skai/system/runtime/reconstruction/native"
+	"skai/system/runtime/steps"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -214,7 +214,7 @@ func TestEvidenceRegionConflict(t *testing.T) {
     return exec("plan.reconstruct",3,v)`)
 	p.Images["lock"] = node.Pin(`def main(v):
     return receive("never")`)
-	p.Nodes["lock"] = node.Node{Parent: "a", Image: "lock", Directory: ".", Revision: "1", Capabilities: []string{"write"}, Bindings: []handles.Binding{{FD: 3, Path: ".skyra/conversion", Rights: []string{"write"}}}}
+	p.Nodes["lock"] = node.Node{Parent: "a", Image: "lock", Directory: ".", Revision: "1", Capabilities: []string{"write"}, Bindings: []handles.Binding{{FD: 3, Path: ".skai/conversion", Rights: []string{"write"}}}}
 	p.Endpoints = map[string]node.Endpoint{"never": {Receivers: []string{"lock"}}}
 	p.Routes = []node.Invocation{{From: "a", To: "lock", Mode: "async"}}
 	e = start(p)
@@ -222,7 +222,7 @@ func TestEvidenceRegionConflict(t *testing.T) {
 	e.Start.Authority.Human.Grants = e.Start.Authority.Allowed
 	rt := handler(func(ctx context.Context, x run.Execute) (run.Observation, error) {
 		return steps.Run(ctx, x, func(ctx context.Context, x run.Execute) (run.Observation, error) {
-			return run.Observation{}, steps.Publish(ctx, "record", "", ".skyra/conversion/file.json", []byte("{}"), func() error { panic("publication should be denied") })
+			return run.Observation{}, steps.Publish(ctx, "record", "", ".skai/conversion/file.json", []byte("{}"), func() error { panic("publication should be denied") })
 		})
 	})
 	s := shell.Shell{Program: p, Journal: &logbook{}, Runtime: rt}
@@ -266,7 +266,7 @@ func TestChallengeCannotPublishEvidence(t *testing.T) {
 	e.Start.Authority.Human.Grants = n.Capabilities
 	rt := handler(func(ctx context.Context, x run.Execute) (run.Observation, error) {
 		return steps.Run(ctx, x, func(ctx context.Context, x run.Execute) (run.Observation, error) {
-			return run.Observation{}, steps.Publish(ctx, "record", "", ".skyra/conversion/file.json", []byte("{}"), func() error { panic("unauthorized publication") })
+			return run.Observation{}, steps.Publish(ctx, "record", "", ".skai/conversion/file.json", []byte("{}"), func() error { panic("unauthorized publication") })
 		})
 	})
 	s := shell.Shell{Program: p, Journal: &logbook{}, Runtime: rt}

@@ -1,4 +1,4 @@
-# Skyra system
+# Skai system
 
 This Go module implements the [runtime plan](../ideas/kernel-image-runtime.md).
 The [decision log](../ideas/seam.md) covers the rough seams and integration
@@ -17,8 +17,8 @@ The example grants a single file descriptor to the Act image.
 ```sh
 go test -race ./...
 go vet ./...
-go build -o /tmp/skyra-system ./cmd/system
-/tmp/skyra-system -program examples/read.json -digest
+go build -o /tmp/skai-system ./cmd/system
+/tmp/skai-system -program examples/read.json -digest
 ```
 
 Review [the manifest](examples/read.json) and save the following JSON in a
@@ -40,8 +40,8 @@ Replace DIGEST with the printed digest of the reviewed program.
 ```
 
 ```sh
-/tmp/skyra-system -program examples/read.json -authority /private/host/authority.json -journal /private/host/run.log
-/tmp/skyra-system -authority /private/host/authority.json -journal /private/host/run.log
+/tmp/skai-system -program examples/read.json -authority /private/host/authority.json -journal /private/host/run.log
+/tmp/skai-system -authority /private/host/authority.json -journal /private/host/run.log
 ```
 
 The second invocation replays the pinned program. Act returns a JSON delta
@@ -55,7 +55,7 @@ still enforces the original operation's preconditions.
 Studio offers recovery for Think and write-enabled editors. For a saved
 Plan challenge, reconstruction, verification, build or apply, use
 `go run ./cmd/project resume DIRECTORY ID`. The ID is the journal filename
-without `.jsonl` under the user's Skyra Studio Plan directory. Append
+without `.jsonl` under the user's Skai Studio Plan directory. Append
 `TX CHOICE` for a human decision. Recovery checks the original workspace,
 authority and built-in review digest.
 
@@ -144,8 +144,8 @@ Each built-in names the root of its descriptor and declares its rights and
 non-file capabilities such as `native_go` in the
 [operation table](kernel/capabilities/policy.go). The separate
 `publish_evidence`, `publish_challenge` and `publish_runtime` grants let each
-built-in bind only its own output file under `.skyra/conversion`,
-`.skyra/challenges` or `build/runtimes`. Runtime builds target this module's
+built-in bind only its own output file under `.skai/conversion`,
+`.skai/challenges` or `build/runtimes`. Runtime builds target this module's
 Studio worker.
 
 ## Kernel

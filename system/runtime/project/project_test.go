@@ -116,7 +116,7 @@ func TestBranches(t *testing.T) {
 		}
 	}
 	cmd("init", "-q", "-b", "main")
-	cmd("config", "user.name", "Skyra Test")
+	cmd("config", "user.name", "Skai Test")
 	cmd("config", "user.email", "test@example.invalid")
 	cmd("config", "commit.gpgsign", "false")
 	write(t, r, ".gitignore", "ignored\n")

@@ -26,7 +26,7 @@ struct RuntimeMenu: View {
         let panel = NSOpenPanel()
         panel.title = "Switch Think runtime"
         panel.message =
-          "Choose a trusted skyra-node executable. It runs with your account’s access and reads this conversation. Studio will check the restored state before switching."
+          "Choose a trusted skai-node executable. It runs with your account’s access and reads this conversation. Studio will check the restored state before switching."
         panel.prompt = "Run and verify"
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false

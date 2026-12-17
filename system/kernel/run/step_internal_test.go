@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"testing"
 
-	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/handles"
-	"skyra/system/kernel/node"
+	"skai/system/kernel/capabilities"
+	"skai/system/kernel/handles"
+	"skai/system/kernel/node"
 )
 
 // history returns a run whose only frame has made n exchanges and is

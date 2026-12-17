@@ -13,15 +13,15 @@ import (
 	"sync"
 	"time"
 
-	"skyra/system/host/boot"
-	protocol "skyra/system/host/lease"
-	"skyra/system/host/provider"
-	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/process"
-	"skyra/system/kernel/run"
-	"skyra/system/kernel/shell"
-	"skyra/system/runtime/executables"
+	"skai/system/host/boot"
+	protocol "skai/system/host/lease"
+	"skai/system/host/provider"
+	"skai/system/kernel/capabilities"
+	"skai/system/kernel/node"
+	"skai/system/kernel/process"
+	"skai/system/kernel/run"
+	"skai/system/kernel/shell"
+	"skai/system/runtime/executables"
 )
 
 // Request is one line from the desktop.
@@ -29,6 +29,7 @@ type Request struct {
 	Definition
 	Protocol          int
 	Op, Session, Text string
+	Paper             *Paper
 	Resume, Recover   bool
 	Transaction       int
 	Level             int
@@ -37,11 +38,15 @@ type Request struct {
 
 // event is one line to the desktop.
 type event struct {
-	Kind        string `json:"kind"`
-	Text        string `json:"text"`
-	Output      string `json:"output,omitempty"`
-	State       string `json:"state,omitempty"`
-	Transaction int    `json:"transaction,omitempty"`
+	Origin        *Point     `json:"position,omitempty"`
+	MessageHandle int        `json:"messageHandle,omitempty"`
+	UserHandle    int        `json:"userHandle,omitempty"`
+	Placement     *Placement `json:"placement,omitempty"`
+	Kind          string     `json:"kind"`
+	Text          string     `json:"text"`
+	Output        string     `json:"output,omitempty"`
+	State         string     `json:"state,omitempty"`
+	Transaction   int        `json:"transaction,omitempty"`
 }
 
 type status struct {
@@ -189,7 +194,7 @@ func (b *Bridge) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 		}
 		switch {
 		case b.def.Mode != "think" || next.Op == "turn":
-			err = b.turn(ctx, next.Text)
+			err = b.turn(ctx, next)
 		case next.Op == "handle":
 			err = b.handle(next.Level)
 		case next.Op == "context":
@@ -278,6 +283,9 @@ func (b *Bridge) first(ctx context.Context, p node.Program, init Request) error 
 	if !trimmed(input) {
 		return errors.New("empty input")
 	}
+	if b.def.Mode == "think" {
+		input = init.input()
+	}
 	if err := boot.WriteApproved(b.dir, p, approve(p, b.workspace, input)); err != nil {
 		return err
 	}
@@ -305,9 +313,13 @@ func (b *Bridge) first(ctx context.Context, p node.Program, init Request) error 
 	return b.checkpoint(0)
 }
 
-func (b *Bridge) turn(ctx context.Context, text string) error {
+func (b *Bridge) turn(ctx context.Context, next Request) error {
+	text := next.Text
 	if !trimmed(text) {
 		return errors.New("empty input")
+	}
+	if b.def.Mode == "think" {
+		text = next.input()
 	}
 	from := b.worker.State.Frames[1].HistoryLen
 	b.seen = from
@@ -339,11 +351,16 @@ func (b *Bridge) render(history []process.Exchange, replay bool) error {
 		var e any
 		switch {
 		case q.Op == "receive" && replay && b.def.Mode == "think":
-			e = event{Kind: "user", Text: ex.Outcome.Value}
+			if err := b.replayUsers(ex.Outcome.Value); err != nil {
+				return err
+			}
+			continue
 		case q.Op == "notify" && replay:
 			e = status{Type: "status", Status: q.Status}
 		case q.Op == "reply" && b.def.Mode == "think":
-			e = event{Kind: "reply", Text: q.Value, State: b.worker.State.Digest}
+			answer := replyEvent(q.Value)
+			answer.State = b.worker.State.Digest
+			e = answer
 		case q.Op == "reply":
 			e = event{Kind: "end", Text: "done", Output: q.Value, State: b.worker.State.Digest}
 		default:
@@ -389,7 +406,7 @@ func (b *Bridge) restore(ctx context.Context, p node.Program, init Request, dec 
 		return errors.New("interrupted before a complete turn checkpoint")
 	}
 	if b.def.Mode == "think" {
-		if err = b.out.Encode(event{Kind: "user", Text: f.Input}); err != nil {
+		if err = b.replayUsers(f.Input); err != nil {
 			return err
 		}
 	}

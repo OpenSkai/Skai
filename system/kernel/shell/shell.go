@@ -6,9 +6,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"skyra/system/kernel/journal"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/run"
+	"skai/system/kernel/journal"
+	"skai/system/kernel/node"
+	"skai/system/kernel/run"
 	"sync"
 )
 

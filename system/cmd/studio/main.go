@@ -7,8 +7,8 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	protocol "skyra/system/host/lease"
-	"skyra/system/host/studio"
+	protocol "skai/system/host/lease"
+	"skai/system/host/studio"
 	"syscall"
 )
 

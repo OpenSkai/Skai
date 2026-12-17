@@ -15,7 +15,7 @@ import (
 	"unicode/utf8"
 )
 
-const Manifest = ".skyra/project.json"
+const Manifest = ".skai/project.json"
 
 type Snapshot struct {
 	Project    Project `json:"project"`
@@ -43,7 +43,7 @@ func current(r *os.Root) Snapshot {
 	return Snapshot{Head: gitText(r, "rev-parse", "--verify", "HEAD"), Branch: gitText(r, "symbolic-ref", "--quiet", "--short", "HEAD")}
 }
 func load(r *os.Root) ([]byte, error) {
-	d, err := r.Lstat(".skyra")
+	d, err := r.Lstat(".skai")
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -51,7 +51,7 @@ func load(r *os.Root) ([]byte, error) {
 		return nil, err
 	}
 	if !d.IsDir() {
-		return nil, errors.New(".skyra must be a directory")
+		return nil, errors.New(".skai must be a directory")
 	}
 	info, err := r.Lstat(Manifest)
 	if os.IsNotExist(err) {
@@ -125,14 +125,14 @@ func Save(r *os.Root, s Snapshot) (Snapshot, error) {
 	if err := s.Project.Validate(); err != nil {
 		return s, err
 	}
-	if err := r.Mkdir(".skyra", 0755); err != nil && !os.IsExist(err) {
+	if err := r.Mkdir(".skai", 0755); err != nil && !os.IsExist(err) {
 		return s, err
 	}
 	return withLock(r, func() (Snapshot, error) { return saveLocked(r, s) })
 }
 func withLock(r *os.Root, run func() (Snapshot, error)) (s Snapshot, err error) {
 	// Serialize the compare-and-rename across Studio helper processes.
-	dir, err := r.Open(".skyra")
+	dir, err := r.Open(".skai")
 	if err != nil {
 		return s, err
 	}
@@ -175,7 +175,7 @@ func saveLocked(r *os.Root, s Snapshot) (Snapshot, error) {
 		return s, err
 	}
 	data = append(data, '\n')
-	tmp := ".skyra/" + rand.Text()
+	tmp := ".skai/" + rand.Text()
 	f, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if err != nil {
 		return s, err

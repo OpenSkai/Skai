@@ -1,4 +1,4 @@
-# Why Skyra: the grips, the invariants, the thesis
+# Why Skai: the grips, the invariants, the thesis
 
 Date: 2026-09-27 (first written 2026-09-01)  
 Status: motivation, stable. This is the *why* the rest of the repo assumes.
@@ -10,11 +10,11 @@ failures below were observed, not theorized.
 > **The thesis.** Operating systems assumed one actor per user. That is no
 > longer true. A user now runs several semi-autonomous agents at once, and the
 > OS's principal, the process, owned by one trusted human, has no answer for
-> it. Skyra's principal is the **bounded, auditable agent**, not the process.
+> it. Skai's principal is the **bounded, auditable agent**, not the process.
 > That is the whole move; everything below follows from it.
 
 **The move is coupling, not invention.** Permissions exist. Plans and specs
-exist. Audit logs exist. Skyra invents none of them. It makes them first class
+exist. Audit logs exist. Skai invents none of them. It makes them first class
 and welds them *into* the execution model, because until now they were bolted
 on beside it: a permissions prompt here, a plan-mode checklist the model can
 ignore there, a log someone chose to write. None of them is an edge in the

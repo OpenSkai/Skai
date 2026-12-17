@@ -12,11 +12,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"skyra/system/host/boot"
-	"skyra/system/host/provider"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/run"
-	"skyra/system/kernel/shell"
+	"skai/system/host/boot"
+	"skai/system/host/provider"
+	"skai/system/kernel/node"
+	"skai/system/kernel/run"
+	"skai/system/kernel/shell"
 )
 
 type output struct{ *json.Encoder }

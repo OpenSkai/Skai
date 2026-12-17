@@ -1,8 +1,8 @@
 # Studio on the kernel
 
-Decision · 2026-12-15 · Branch `skyra-2-studio-on-kernel`
+Decision · 2026-12-15
 
-Skyra 2 is a fresh start. `system/` has one execution model: the kernel's
+Skai 2 is a fresh start. `system/` has one execution model: the kernel's
 requests, descriptors and rights, journaled effects and pinned Starlark
 images. Studio is written against that model. Nothing from the prototype is
 ported into `system/`, and there are no adapters that translate between a
@@ -10,7 +10,7 @@ second request dialect and the kernel's.
 
 ## What went wrong
 
-Commit `8d74acf` removed `system/`'s import of `skyra/typesys-prototype` by
+Commit `8d74acf` removed `system/`'s import of the former `typesys-prototype` module by
 copying the prototype into `system/`:
 
 - the act library became `image/studio/act` (2.8k lines)
@@ -67,7 +67,7 @@ purpose).
 | Plan: reconstruct, verify, build, apply | kept | kernel pipelines through `plan.*` |
 | Challenge generation | moved | `plan.challenge` (was Think-only `conversion.challenge`) |
 | Reconstruction writer and challenger | moved | model steps of the built-in program; the nested interpreter is gone |
-| Think: `project.tree`, `conversion.status / inspect / candidates / missing_intents / blocked / verifications` | cut | Think reads `.skyra/` with file tools; Plan has `candidates` |
+| Think: `project.tree`, `conversion.status / inspect / candidates / missing_intents / blocked / verifications` | cut | Think reads `.skai/` with file tools; Plan has `candidates` |
 | Think: `conversion.reconstruct / verify / build / challenge` | cut | the loop runs through Plan; Think invoking the compiler belongs to construction |
 | Think: investigations (`callers`, `dependencies`, `tests`, `history`) | cut | `grep` covers the common case |
 | Think: `conversion.samples` | cut | diagnostic only |
@@ -78,7 +78,7 @@ purpose).
 | Held-value inspector (`context` on replies), `exec` events, `tree_commit`, `review_update` | cut, inspector rebuilt | `$n` handles in replies open a drawer answered from the frame's history (`host/studio/explain.go`); steps stream as status |
 | Bounded model context (`Selection`: hide large values, page on demand) | cut | open gap, see below |
 | Native Go per-turn switch | cut | `native_go` was only for Think's verify/build, which are gone |
-| Tree runner and planner (`skyra-boot`, YAML trees, `spec.md` planning) | cut | a tree is a `node.Program`; `cmd/system` runs one |
+| Tree runner and planner (the former boot executable, YAML trees, `spec.md` planning) | cut | a tree is a `node.Program`; `cmd/system` runs one |
 | Staging the prototype as a companion module; building `./experiment/studio` | cut | builds target the system module's `./cmd/studio` only |
 | `TestPrototypeVectors` and the 93 recorded prototype observations | cut | they pinned the deleted dialect |
 
@@ -138,9 +138,9 @@ journal to prove it reached the same state. The old bridge reopened the
 journal per turn. `boot.Worker` now has `Release` and `Hold` for this.
 
 **Smaller cuts.** The supervisor no longer passes the prototype's
-`skyra-capabilities` catalog path to workers. Runtime builds target only
-`skyra/system`'s `./cmd/studio`. Existing `.draft` challenge files are
-ignored. `studio/build.sh` no longer builds `skyra-boot`.
+capability catalog path to workers. Runtime builds target only
+`skai/system`'s `./cmd/studio`. Existing `.draft` challenge files are
+ignored. `studio/build.sh` no longer builds the former boot executable.
 
 ## Result
 
@@ -173,8 +173,8 @@ The same day, the rest of the repository got the same rule:
 - `runtime/conversion`, the bare `apply` operation and its review lookup
   went. Nothing had wired them, so `apply` could only fail. `tree` went with
   Think's project queries.
-- Skyra 1's docs, the TUI, the website and the root Go module went. Nine
-  Skyra 1 proposals in `ideas/` went; links point at `c10f617`.
+- Skai 1's docs, the TUI, the website and the root Go module went. Nine
+  Skai 1 proposals in `ideas/` went; links point at `c10f617`.
 - The bridge writes `history.json` again. The first cut dropped it, which
   emptied Studio's History.
 

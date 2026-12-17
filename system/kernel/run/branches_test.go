@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"skyra/system/kernel/handles"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/run"
-	"skyra/system/kernel/shell"
-	"skyra/system/runtime/executables"
+	"skai/system/kernel/handles"
+	"skai/system/kernel/node"
+	"skai/system/kernel/run"
+	"skai/system/kernel/shell"
+	"skai/system/runtime/executables"
 )
 
 type handler func(context.Context, run.Execute) (run.Observation, error)

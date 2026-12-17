@@ -7,9 +7,9 @@ package steps
 import (
 	"context"
 	"errors"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/process"
-	"skyra/system/kernel/run"
+	"skai/system/kernel/node"
+	"skai/system/kernel/process"
+	"skai/system/kernel/run"
 	"time"
 )
 

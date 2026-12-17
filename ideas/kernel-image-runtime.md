@@ -180,7 +180,7 @@ The run applies program policy to those requests and coordinates the frames.
 
 The [living tree](../controller/apprentice/typesys-prototype/experiment/86-living-tree/project.go)
 already stores node identity, parent, name, directory, intent and implementation
-references in `.skyra/project.json`. Add an **image reference** and **declared
+references in `.skai/project.json`. Add an **image reference** and **declared
 capabilities** to runnable nodes. A node can still describe part of the project
 without being runnable.
 
@@ -266,7 +266,7 @@ specifications in the proposed layout.
 
 ## The process interface
 
-Images call the process interface. These are Skyra's system calls. They exist
+Images call the process interface. These are Skai's system calls. They exist
 today as primitives `Boot` installs in every image: `declare`, `remember`,
 `fresh`, `state`, `evaluate`. Name them as one interface.
 
@@ -333,7 +333,7 @@ Think can read the workspace, consult the catalog and propose changes.
 The Human controls write authority. Studio's Human column in ⌘O sets the
 workspace limit, and pending approvals provide a place to review proposals.
 
-A change to `.skyra/project.json` can request new authority. Only Human
+A change to `.skai/project.json` can request new authority. Only Human
 approval can grant it. Approval must cover the node revision, resolved image
 digest, capabilities and scope. Changing any of those requires fresh approval
 before the new definition can run.

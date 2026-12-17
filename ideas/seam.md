@@ -6,7 +6,7 @@ their existing paths.
 
 ## Fresh start
 
-**Skyra 2 is a fresh start.** `system/` does not port prototype code, and
+**Skai 2 is a fresh start.** `system/` does not port prototype code, and
 nothing in it translates between a second tool dialect and the kernel. Studio
 is written against the kernel's requests, descriptors and pinned images. A
 feature with no clean kernel home is cut and listed, then rebuilt on the
@@ -160,7 +160,7 @@ The standalone system CLI still has its own smaller tool contract.
 
 I chose two readers over an irreversible import. New Think sessions use
 protocol 2 and the [system worker](../system/cmd/studio/main.go). The History
-picker combines two directories under `~/Library/Application Support/Skyra Studio`.
+picker combines two directories under `~/Library/Application Support/Skai Studio`.
 Entries under `Think/<UUID>` use the bundled protocol 1 worker and supervisor
 in `MacOS/Legacy`. Entries under `System/<UUID>` use a small history.json
 header and a run.jsonl journal. Continued legacy conversations stay on their

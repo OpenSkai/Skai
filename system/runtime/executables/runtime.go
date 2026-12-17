@@ -15,8 +15,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
-	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/run"
+	"skai/system/kernel/capabilities"
+	"skai/system/kernel/run"
 )
 
 type Provider interface {
@@ -97,7 +97,7 @@ func (w *Runtime) Exec(ctx context.Context, x run.Execute) (run.Observation, err
 		err = unix.Mkdirat(fd, name, 0755)
 	case "write":
 		// Publish a fully synced file without replacing an existing path.
-		tmp := ".skyra-" + rand.Text()
+		tmp := ".skai-" + rand.Text()
 		if err = create(fd, tmp, x.Value, 0644); err == nil {
 			defer unix.Unlinkat(fd, tmp, 0)
 			err = unix.Linkat(fd, tmp, fd, name, 0)
@@ -208,7 +208,7 @@ func create(dir int, name, data string, mode uint32) error {
 	return errors.Join(err, closeErr)
 }
 func replace(dir int, name, data string, mode uint32) error {
-	tmp := ".skyra-" + rand.Text()
+	tmp := ".skai-" + rand.Text()
 	if err := create(dir, tmp, data, mode); err != nil {
 		return err
 	}

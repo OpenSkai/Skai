@@ -9,16 +9,19 @@ At most %d model and %d exec calls run at once.
 """ % (caps.model, caps.exec) + intent
 
 def turn(message):
-    delta = remember(message, "user")
+    return respond(remember(message, "user"), system, False)["message"]
+
+def respond(delta, prompt, spatial):
     for attempt in range(16):
-        raw = exec("model", value=delta, system=system)
+        raw = exec("model", value=delta, system=prompt)
         reply = json.decode(raw, default=None)
-        if type(reply) == "dict" and len(reply) == 1:
+        if type(reply) == "dict":
             text = reply.get("message")
             if type(text) == "string" and text.strip():
-                return text
+                if len(reply) == 1 or (spatial and len(reply) == 2 and "placement" in reply):
+                    return reply
             program = reply.get("program")
-            if type(program) == "string" and program.strip() and attempt < 15:
+            if len(reply) == 1 and type(program) == "string" and program.strip() and attempt < 15:
                 delta = evaluate(program)
                 continue
         delta = "expected exactly one message or program\n" + state()

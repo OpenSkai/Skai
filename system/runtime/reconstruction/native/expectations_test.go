@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	project "skyra/system/runtime/project"
+	project "skai/system/runtime/project"
 )
 
 func TestChallengeTypes(t *testing.T) {

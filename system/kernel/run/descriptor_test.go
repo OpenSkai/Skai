@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"skyra/system/kernel/handles"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/run"
-	"skyra/system/kernel/shell"
+	"skai/system/kernel/handles"
+	"skai/system/kernel/node"
+	"skai/system/kernel/run"
+	"skai/system/kernel/shell"
 )
 
 func directory(source string, rights ...string) node.Program {

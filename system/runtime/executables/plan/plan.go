@@ -11,14 +11,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"skyra/system/kernel/run"
-	"skyra/system/runtime/executables"
-	"skyra/system/runtime/steps"
+	"skai/system/kernel/run"
+	"skai/system/runtime/executables"
+	"skai/system/runtime/steps"
 	"slices"
 	"strings"
 
-	project "skyra/system/runtime/project"
-	reconstruct "skyra/system/runtime/reconstruction/native"
+	project "skai/system/runtime/project"
+	reconstruct "skai/system/runtime/reconstruction/native"
 )
 
 // Service is reachable only from the Human's Plan channel. It runs exactly

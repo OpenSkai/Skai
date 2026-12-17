@@ -2,7 +2,7 @@ package think
 
 import (
 	_ "embed"
-	"skyra/system/kernel/node"
+	"skai/system/kernel/node"
 )
 
 //go:embed turn.star
@@ -19,3 +19,9 @@ func Conversation() node.Image { return node.Pin(turn + conversation) }
 
 //go:embed conversation.star
 var conversation string
+
+//go:embed pencils.star
+var pencils string
+
+// Pencils accepts Studio's journaled input packets and emits positioned replies.
+func Pencils() node.Image { return node.Pin(turn + pencils) }

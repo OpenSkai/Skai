@@ -5,19 +5,29 @@ const colors = ['#354152','#2159b3','#118375','#da8020','#ca4244','#864ca5']
 const [ink,blue,green,gold,red,plum] = colors
 let W,H,scale=1,X,Y,mode='think',color=blue,size=+localStorage.width || 4
 let entries=[],marks=[],links=[],controls=[],drag,busy=false,status='',writes=false,folder=''
-let frame,now,until=0,typed=0,cue=performance.now(),drafts={}
-const send = (action,text='') => window.webkit.messageHandlers.studio.postMessage({action,text,session:active?.id})
+let frame,now,until=0,typed=0,drafts={}
+function send(action,text='',notes=[]){
+  const data={action,text,session:active?.id}
+  if(action==='think'){
+    const request=active.request
+    const observe=e=>observation(active,{x:e.x,y:e.top},entries.filter(item=>item!==e))
+    data.paper=observe(request)
+    if(notes.length>1)data.paper.previous=notes.slice(0,-1).map(e=>({text:e.text,...observe(e)}))
+  }
+  window.webkit.messageHandlers.studio.postMessage(data)
+}
 function refresh(ms=0) {
   until=Math.max(until,performance.now()+ms)
   if (!frame) frame=requestAnimationFrame(render)
 }
 function resize(){
   const d=devicePixelRatio
-  X=X===undefined ? innerWidth/2-345 : X+(innerWidth-W)/2
+  const w=innerWidth-guideWidth()
+  X=X===undefined ? Math.max(55,w/2-345) : X+(w-W)/2
   Y=Y??90
-  W=innerWidth; H=innerHeight
-  paper.width=W*d; paper.height=H*d
-  paper.style.width=W+'px'; paper.style.height=H+'px'
+  W=w; H=innerHeight
+  paper.width=innerWidth*d; paper.height=H*d
+  paper.style.width=innerWidth+'px'; paper.style.height=H+'px'
   ctx.scale(d,d)
   ctx.lineCap=ctx.lineJoin='round'
   refresh(900)
@@ -107,19 +117,91 @@ function wrap(text,max,z){
   lines.push(row)
   return lines
 }
+const handlePattern=/(?<![\p{L}\p{N}_$])\$(\d+)(?![\p{L}\p{N}_$])/gu
 function home(){
-  if(!active.number)return
-  X=centerSession(active)
-  Y=Math.min(95,paperBottom()-102-active.tail*scale*active.factor)-active.y*scale
+  const e=entries.at(-1)
+  if(!e){X=centerSession(active);Y=96-active.y*scale;return}
+  X=W/2-(active.x+(e.x+e.span/2)*active.factor)*scale
+  Y=96-(active.y+e.top*active.factor)*scale
 }
-function add(title,text,c=ink,options={}){
-  place(active)
-  const entry={title,text,c,options,start:performance.now(),weight:Math.min(1.55,.72+size*.075)}
-  layoutEntry(entry,active.tail,active.width-60)
-  entries.push(entry)
-  active.tail=entry.end
-  reveal(Math.min(entry.end,entry.top+Math.max(80,paperBottom()-172)/(scale*active.factor)))
-  refresh(entry.duration+40)
+// Keep the request anchor independent of the live caret. A local note or a
+// session switch may intervene before the worker returns.
+function measure(s,e,top){
+  const available=s.width-60-(e.parent?25:0)
+  layoutEntry(e,top,available)
+  e.span=e.options.map?available:Math.min(available,Math.max(120,...e.rows.map(r=>r.x+width(r.str,r.font)+10)))
+}
+function moveEntry(s,e,p,time,start=time){
+  const before=motionOffset(e,time)
+  const dx=e.x+before.x-p.x,dy=e.top+before.y-p.top
+  if(e.top!==p.top)layoutEntry(e,p.top,s.width-60-(e.parent?25:0))
+  e.x=p.x
+  if(dx || dy){
+    e.motion={dx,dy,time:start}
+    if(handleFocus?.entry===e)handleFocus=null
+  }
+}
+function updateBounds(s){
+  s.tail=0
+  for(const e of s.entries){
+    e.bottom=e.end
+    if(e.parent)e.parent.bottom=Math.max(e.parent.end,e.end)
+    s.tail=Math.max(s.tail,e.end)
+  }
+}
+function motionOffset(e,time){
+  if(!e.motion)return {x:0,y:0}
+  const {dx,dy,time:start}=e.motion
+  const t=clamp((time-start)/340,0,1)
+  const remaining=(1-t)**3
+  if(t===1)e.motion=null
+  return {x:dx*remaining,y:dy*remaining}
+}
+// A new edit, pin or reflow can supersede a flight before impact.
+function finishFlight(s){
+  if(!s.entries.some(e=>e.flight))return
+  for(const e of s.entries){e.flight=null;e.motion=null}
+}
+function arrange(s,e){
+  finishFlight(s)
+  measure(s,e,0)
+  const moves=settle(s,e,s.entries)
+  launchReply(s,e,moves)
+  countUses(s,e)
+  for(const [item,p] of moves){
+    if(item===e){
+      e.x=p.x
+      if(p.top!==e.top)layoutEntry(e,p.top,s.width-60-(e.parent?25:0))
+    }else moveEntry(s,item,p,e.start,e.flight?.hit)
+  }
+  s.entries.push(e)
+  updateBounds(s)
+}
+function add(title,text,c=ink,options={},s=active){
+  if(s===active)place(s)
+  const kind=options.kind
+  const parent=['reply','end','error'].includes(kind)?s.request:null
+  const anchor=options.position||s.pen
+  const entry={title,text,c,options,anchor,parent,start:performance.now(),weight:Math.min(1.55,.72+size*.075)}
+  if(kind==='user'){entry.handle=s.nextHandle||2;s.nextHandle=entry.handle+1}
+  if(kind==='reply' && options.messageHandle){
+    entry.handle=options.messageHandle
+    s.nextHandle=entry.handle+1
+    if(parent && options.userHandle && parent.handle!==options.userHandle){
+      parent.handle=options.userHandle
+      layoutEntry(parent,parent.top,s.width-60)
+    }
+  }
+  arrange(s,entry)
+  if(kind==='user' || kind==='program'){
+    s.request=entry
+  }
+  if(parent)s.request=null
+  const drafting=s.parked?.length || (s===active?input.value:s.drafts.think)
+  if(!drafting && (parent?s.pen===parent.next:s.pen===anchor)){
+    s.pen=entry.next={x:parent?.x??entry.x,y:parent?.bottom??entry.end}
+  }
+  refresh(Math.max(360,entry.duration+40))
 }
 function layoutEntry(entry,top,available){
   const {title,text,c,options}=entry,rows=[],z=1.09
@@ -129,7 +211,7 @@ function layoutEntry(entry,top,available){
     rows.push({str,x,y,col,font,action,style,offset:count})
     count+=(style.duration||str.length)+2
   }
-  row(title,0,tail,c,1.15)
+  row(entry.handle?title+'  $'+entry.handle:title,0,tail,c,1.15)
   tail+=36
   if(options.map){
     const names=['Think','Human','Act','Plan']
@@ -169,12 +251,23 @@ function layoutEntry(entry,top,available){
 }
 function reflowSession(s,newWidth){
   if(s.width===newWidth)return
+  finishFlight(s)
   s.width=newWidth
-  s.tail=0
-  for(const entry of s.entries){
-    layoutEntry(entry,s.tail,newWidth-60)
-    s.tail=entry.end
+  const positions=handlePositions(s)
+  const masses=massByEntry(s,positions)
+  const ordered=s.entries.slice().sort((a,b)=>(masses.get(b)||0)-(masses.get(a)||0))
+  const blocks=[heading]
+  for(const e of ordered){
+    if(!pinned(s,e)){
+      measure(s,e,e.top)
+      const box=boxAt(e,e.x,e.top)
+      const pos=escapeBox(box,blocks,axes[0],()=>true)
+      if(pos!==box)moveEntry(s,e,pos,performance.now())
+    }
+    blocks.push(e)
   }
+  updateBounds(s)
+  refresh(360)
 }
 function drawEntry(e,left,origin,interactive,unit){
   if(e.top*unit+origin>H || e.end*unit+origin<0)return
@@ -205,35 +298,44 @@ function drawEntry(e,left,origin,interactive,unit){
       if(interactive && t>=1)links.push([left+x*unit,origin+(r.y-4)*unit,(u-x)*unit,(25*r.font+6)*unit,action])
     }
     if(r.action)link(r.x,end,r.action)
-    else if(!style.literal)for(const m of r.str.matchAll(/(?<![\p{L}\p{N}_$])\$(\d+)(?![\p{L}\p{N}_$])/gu)){
+    else if(!style.literal)for(const m of r.str.matchAll(handlePattern)){
       const x=r.x+width(r.str.slice(0,m.index),r.font)
       if(x<end)link(x,x+width(m[0],r.font),()=>send('handle',m[1]))
     }
   }
 }
 function receive(data){
+  const s=data.session?sessions.get(data.session):active
+  if(!s && !data.activate)return
   if(data.activate){
     activate(data.activate,data.initial)
   }else if(data.replay){
-    entries.length=0;active.tail=0
+    s.entries.length=0;s.tail=0;s.nextHandle=2;s.request=s.echo=null;s.uses=new Map();s.pins=new Map();s.pen={x:0,y:0}
   }else if(data.map){
     const list=a=>a.join(', ')||'none'
     add('Studio  /  '+folder,
       'Think   '+list(data.think)+'\nHuman + Act   '+list(data.human)+'\n\nLast Think turn\n'+
       (data.steps.join('\n')||'No recorded steps yet.'),ink,data)
   }else if(data.kind){
-    if(data.kind==='user'&&!active.subject)active.subject=data.text.replace(/\s+/g,' ')
+    if(data.kind==='user' && s.echo===data.text){s.echo=null;return}
+    if(data.kind==='user'&&!s.subject)s.subject=data.text.replace(/\s+/g,' ')
     const [title,c]=({user:['You',color],reply:['Think',ink],error:['Error',red],
       handle:['$'+data.level,plum],window:['Context',green],end:['Result',green]})[data.kind]||['Studio',plum]
-    add(title,data.text||'(empty)',c,data)
+    add(title,data.text||'(empty)',c,data,s)
   }else{
-    if(data.status!==status||data.busy!==busy)cue=performance.now()
     ;({busy,status,writes,folder}=data)
   }
   refresh(500)
 }
 const help = [
-  'Arrow keys   Select a nearby session',
+  '/guide   Toggle the human system prompt',
+  'Hover or Option + arrows   Place the caret',
+  'Drafts float until Return. Esc cancels.',
+  'Tab then P   Pin or release a handle',
+  '/pin $6   Fix a handle in place. /unpin $6   Release it',
+  'References add weight. New entries win ties.',
+  'Arrows   Visit exchanges. Cmd + arrows   Sessions',
+  'Tab   Find a handle. Return   Inspect it',
   'Shift + arrows   Move the active session',
   '/md   Draw a local Markdown note',
   '/think.new   Start beside this spot',
@@ -260,7 +362,7 @@ const help = [
 function select(next){
   drafts[mode]=input.value
   mode=next; input.value=drafts[mode]||''
-  input.focus(); cue=performance.now(); refresh(600)
+  input.focus(); refresh(600)
 }
 function insert(n){
   select('think')
@@ -270,6 +372,15 @@ function insert(n){
 function command(raw){
   const [name,arg]=raw.slice(1).trim().split(/\s+/)
   switch(name){
+    case 'guide':toggleGuide();break
+    case 'pin':case 'unpin':{
+      const n=Number(arg?.replace(/^\$/,''))
+      if(!setPin(active,n,name==='pin'))pinNotice='Choose a visible handle, e.g. /pin $2'
+      else pinNotice=(name==='pin'?'Pinned $':'Released $')+n
+      pinUntil=performance.now()+2000
+      refresh(350)
+      break
+    }
     case 'md':add('Note',raw.slice(3).trim()||'# Sketchbook\nTry **bold**, *italics* or a checklist.\n- [ ] Click the box',ink,{kind:'preview'});break
     case 'think':case 'human':case 'act':select(name);break
     case 'think.new':case 'new':newSession();break
@@ -295,21 +406,42 @@ function command(raw){
   refresh()
 }
 function submit(){
+  if(switching||!active)return
   let text=input.value
-  if(!text.trim()||switching||!active)return
-  const local=text.startsWith('/')&&!text.startsWith('//')
-  if(!local&&busy)return
-  input.value='';drafts[mode]=''
+  const parked=mode==='think'?active.parked||[]:[]
+  const local=isCommand(text) && !parked.length
+  if(!text.trim() && !parked.length || !local && busy)return
+  input.value='';drafts[mode]='';handleFocus=exchangeFocus=null
   if(local)command(text)
-  else{
+  else if(mode==='think'){
+    const batch=parked.slice()
+    if(text.trim())batch.push({text,position:active.pen})
+    active.parked=[]
+    // The first mark defines the local coordinate system on a fresh sheet.
+    active.pen=batch[0].position
+    const origin=active.pen
+    place(active)
+    const dx=active.pen.x-origin.x,dy=active.pen.y-origin.y
+    const notes=[]
+    for(const draft of batch){
+      active.pen={x:draft.position.x+dx,y:draft.position.y+dy}
+      text=draft.text.replace(/^\/\//,'/')
+      if(!active.subject)active.subject=text.replace(/\s+/g,' ')
+      add('You',text,color,{kind:'user',live:true})
+      notes.push(active.request)
+    }
+    active.echo=text
+    send(mode,text,notes)
+  }else{
+    place(active)
     if(text.startsWith('//'))text=text.slice(1)
-    if(mode!=='think')add(mode==='human'?'Human':'Act',text,color)
+    add(mode==='human'?'Human':'Act',text,color,{kind:'program'})
     send(mode,text)
   }
   input.focus();refresh()
 }
 input.onkeydown=e=>{
-  if(e.isComposing)return
+  if(e.isComposing || !active)return
   if(e.metaKey && e.shiftKey && e.code==='KeyI'){e.preventDefault();divide();return}
   if(picker){picker=null;refresh();if(e.key==='Escape')return}
   const direction=directions[e.key]
@@ -323,17 +455,45 @@ input.onkeydown=e=>{
     }
     return
   }
-  if(direction && !e.shiftKey && !e.ctrlKey &&
-    ((!input.value && !e.metaKey && !e.altKey) || (e.metaKey && e.altKey))){
+  if(direction && !e.shiftKey && !e.ctrlKey && (e.metaKey || !input.value || (e.altKey && mode==='think' && !isCommand(input.value)))){
     e.preventDefault()
-    navigateSession(direction)
+    if(e.metaKey)navigateSession(direction)
+    else if(e.altKey){
+      const [x,y]=screen(active,active.pen)
+      const a=x+direction[0]*24,b=y+direction[1]*24
+      aim(a,b,true);see(a,b)
+    }else navigateExchange(direction)
+    refresh();return
+  }
+  if(!input.value && e.key==='Tab'){
+    e.preventDefault();cycleHandle(e.shiftKey?-1:1);return
+  }
+  if(handleFocus && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase()==='p'){
+    e.preventDefault()
+    command((active.pins?.has(+handleFocus.n)?'/unpin $':'/pin $')+handleFocus.n)
+    handleFocus=null
     return
   }
+  if(handleFocus && e.key==='Enter'){
+    e.preventDefault()
+    const h=handleFocus
+    handleFocus=null
+    active.pen={x:h.entry.x,y:h.entry.end}
+    send('handle',h.n);return
+  }
   if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit()}
-  if(e.key==='Escape'){input.value='';refresh()}
+  if(e.key==='Escape'){if(mode==='think')active.parked=[];input.value=drafts[mode]='';handleFocus=exchangeFocus=null;refresh()}
   if(e.metaKey&&e.key==='z'&&!input.value){e.preventDefault();command('/undo')}
 }
-input.oninput=()=>{typed=performance.now();refresh(160)}
+input.oninput=()=>{
+  handleFocus=exchangeFocus=null
+  if(!active)return
+  typed=performance.now()
+  const [x,y]=screen(active,active.pen),unit=scale*active.factor
+  const lines=wrap(input.value.slice(0,input.selectionEnd),active.width-60,1.08)
+  see(x+width(lines.at(-1),1.08)*unit,y+(lines.length-1)*29*unit)
+  refresh(160)
+}
 document.onselectionchange=()=>refresh()
 window.onfocus=()=>input.focus()
 function pencil(x,y,c,i){
@@ -363,7 +523,7 @@ function pencil(x,y,c,i){
 }
 function dock(){
   const y=H-68
-  const t=now/650, p=(now-cue)/400
+  const t=now/650
   colors.forEach((c,i)=>{
     const x=49+i*37
     pencil(x,H-(!clickTool&&color===c?104:79)+[2,-3,4,0,5,-1][i],c,i)
@@ -381,24 +541,21 @@ function dock(){
   button('-',270,y,ink,()=>command('/size '+Math.max(2,size-1)),1.35)
   line(297,y+16,323,y+6,color,size,t)
   button('+',337,y,ink,()=>command('/size '+Math.min(14,size+1)),1.35)
-  drawComposer(t,p)
+  drawComposer()
 }
 function render(time){
   now=time;frame=null;links=[];controls=[]
-  ctx.clearRect(0,0,W,H)
+  ctx.clearRect(0,0,innerWidth,H)
   ctx.save()
-  composerRect=composerLayout()
-  const {left,right,top,bottom}=composerRect
   ctx.beginPath()
   ctx.rect(0,0,W,H-118)
-  if(top<H-118)ctx.rect(left-9,top-9,right-left+18,Math.min(H-118,bottom+9)-top+9)
-  ctx.clip('evenodd')
+  ctx.clip()
   ctx.translate(X,Y);ctx.scale(scale,scale)
   sessions.forEach(drawSession)
   dividers.forEach(drawDivider)
   marks.forEach(m=>stroke(m.points,m.color,m.size))
   ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)
-  drawContextArrow()
+  if(clickTool)drawContextArrow()
   ctx.restore()
   dock()
   if(picker){controls=[];links=[];drawPicker()}
@@ -414,13 +571,8 @@ paper.onpointerdown=e=>{
   input.focus({preventScroll:true})
   if(frame){cancelAnimationFrame(frame);render(performance.now())}
   const {clientX:x,clientY:y}=e
+  if(x>=W && y<paperBottom())return
   const button=e.altKey&&y<H-118?null:hit(x,y)
-  if(button?.[7]){
-    paper.setPointerCapture(e.pointerId)
-    drag={x,y,box:composerRect,...button[7]}
-    paper.style.cursor=button[5]
-    return
-  }
   if(button?.[6] && y<H-118){
     const target=button[6],s=target.s
     paper.setPointerCapture(e.pointerId)
@@ -439,20 +591,16 @@ paper.onpointerdown=e=>{
   }
   refresh()
 }
-paper.ondblclick=e=>{
-  if(hit(e.clientX,e.clientY)?.[7]){
-    composerMargins=null
-    refresh()
-  }
-}
 paper.oncontextmenu=e=>e.preventDefault()
 paper.onpointermove=e=>{
   const {clientX:x,clientY:y}=e
-  if(drag?.box){resizeComposer(drag,x,y);return}
   if(drag?.target){transformSession(drag,x,y);return}
   const target=hit(x,y)
   paper.style.cursor=target?(target[5]||'pointer'):e.altKey||clickTool?'grab':'crosshair'
-  if(!drag)return
+  if(!drag){
+    if(x<W && !target && !clickTool && !e.altKey && y<paperBottom())aim(x,y)
+    return
+  }
   if(drag.pan){X+=x-drag.x;Y+=y-drag.y;drag.x=x;drag.y=y}
   else marks.at(-1)?.points.push([(x-X)/scale,(y-Y)/scale])
   refresh()
@@ -460,7 +608,6 @@ paper.onpointermove=e=>{
 paper.onpointerup=e=>{
   const d=drag
   drag=null
-  if(d?.box){resizeComposer(d,e.clientX,e.clientY);return}
   if(!d?.target)return
   transformSession(d,e.clientX,e.clientY)
   if(!d.moved)d.click()

@@ -22,7 +22,7 @@ struct SavedThink: Identifiable {
   let date: Date
   static var root: URL {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("Skyra Studio/System")
+      .appendingPathComponent("Skai Studio/System")
   }
   static func all() -> [SavedThink] {
     let entries =

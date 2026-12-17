@@ -1,4 +1,4 @@
-// make-icon.swift OUT.iconset: draws Skyra's app icon at every size macOS
+// make-icon.swift OUT.iconset: draws Skai's app icon at every size macOS
 // asks for. `studio/build.sh` runs it and packs the set with iconutil.
 //
 // The icon is the TUI's sky in one tile: the teal core star, three satellites

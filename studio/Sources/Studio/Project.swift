@@ -46,7 +46,7 @@ enum ProjectHelper {
     try await Task.detached {
       let task = Process()
       task.executableURL = Bundle.main.executableURL!.deletingLastPathComponent()
-        .appendingPathComponent("skyra-project")
+        .appendingPathComponent("skai-project")
       var env = ProcessInfo.processInfo.environment
       env["PATH"] =
         NSHomeDirectory()
@@ -70,7 +70,7 @@ enum ProjectHelper {
       task.waitUntilExit()
       guard task.terminationStatus == 0 else {
         throw NSError(
-          domain: "SkyraProject", code: 1,
+          domain: "SkaiProject", code: 1,
           userInfo: [NSLocalizedDescriptionKey: String(decoding: data, as: UTF8.self)])
       }
       return try JSONDecoder().decode(type, from: data)
@@ -260,7 +260,7 @@ struct ProjectView: View {
                 await browser.load(
                   "save", change: ProjectChange(snapshot: snapshot, node: "", goal: "", child: ""))
               }
-            }.buttonStyle(.borderedProminent).help("Save .skyra/project.json in this folder")
+            }.buttonStyle(.borderedProminent).help("Save .skai/project.json in this folder")
           }
         }.padding(12).disabled(browser.loading)
         Divider()
@@ -316,7 +316,7 @@ struct ProjectView: View {
           Text(
             snapshot.historical
               ? "Viewing committed source and metadata"
-              : "Focus filters this view. Saves update .skyra/project.json for the whole workspace."
+              : "Focus filters this view. Saves update .skai/project.json for the whole workspace."
           )
           .font(.caption).foregroundStyle(Color.quiet).padding(10)
         }

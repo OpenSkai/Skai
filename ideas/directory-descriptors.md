@@ -115,7 +115,7 @@ These were open questions. Decided 2026-12-15 while implementing.
    need `read` and `list`. Generation adds `model`. Verification and builds add
    `native_go`. Plan mutations need all five rights, and decide and apply add
    `native_go`. Why: a closed table can be checked by the core and shown in an
-   approval. The composites write evidence under `.skyra` and `build` as their
+   approval. The composites write evidence under `.skai` and `build` as their
    own output, which the frame can't direct. [Composite tools as
    programs](composite-tools-as-programs.md) replaces those writes with
    descriptor writes.

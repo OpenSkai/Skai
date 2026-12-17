@@ -8,5 +8,5 @@ esac
 out="$PWD/build/runtimes/$version"
 mkdir -p "$out"
 cd system
-go build -ldflags "-X main.runtimeVersion=$version" -o "$out/skyra-node" ./cmd/studio
-printf '%s\n' "$out/skyra-node"
+go build -ldflags "-X main.runtimeVersion=$version" -o "$out/skai-node" ./cmd/studio
+printf '%s\n' "$out/skai-node"

@@ -1,4 +1,4 @@
-// skyra-supervisor owns one Think channel. Commands run serially so a worker
+// skai-supervisor owns one Think channel. Commands run serially so a worker
 // can only be replaced between completed turns.
 package main
 
@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"skyra/system/host/lease"
+	"skai/system/host/lease"
 )
 
 type command struct {
@@ -257,12 +257,12 @@ func serve(ctx context.Context, in io.Reader, out io.Writer, bin string) error {
 				return err
 			}
 			defer s.lock.Close()
-			s.dir, err = os.MkdirTemp("", "skyra-runtime-")
+			s.dir, err = os.MkdirTemp("", "skai-runtime-")
 			if err != nil {
 				return err
 			}
 			defer os.RemoveAll(s.dir)
-			b, err := stage(s.dir, filepath.Join(bin, "skyra-node"))
+			b, err := stage(s.dir, filepath.Join(bin, "skai-node"))
 			if err != nil {
 				return err
 			}

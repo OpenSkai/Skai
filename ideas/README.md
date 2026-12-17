@@ -1,4 +1,4 @@
-# Skyra design questions
+# Skai design questions
 
 ## After runtime 110
 
@@ -12,7 +12,7 @@
 
 ## Background
 
-- [Grips and invariants](grips-and-invariants.md) — Why Skyra exists.
+- [Grips and invariants](grips-and-invariants.md) — Why Skai exists.
 - [Linear-cost runs](linear-cost-runs.md), [concurrent branches](concurrent-branches.md), [composite tools as programs](composite-tools-as-programs.md), [witnesses](witnesses.md), [directory descriptors](directory-descriptors.md) and the [decision log](seam.md) record how the kernel got its current shape.
 
-Skyra 1's proposals are in git history before `a217d5f`.
+Skai 1's proposals are in git history before `a217d5f`.

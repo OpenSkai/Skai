@@ -5,7 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"skyra/system/kernel/run"
+	"skai/system/kernel/run"
 	"strings"
 	"time"
 )
@@ -49,7 +49,7 @@ func (c Claude) Exec(ctx context.Context, x run.Execute) (run.Observation, error
 // Isolated creates a fresh working directory and session for one judge,
 // challenger or candidate writer. No Think conversation crosses this call.
 func (c Claude) Isolated(ctx context.Context, system, input string) (string, error) {
-	dir, err := os.MkdirTemp("", "skyra-author-")
+	dir, err := os.MkdirTemp("", "skai-author-")
 	if err != nil {
 		return "", err
 	}

@@ -1,4 +1,4 @@
-# Skyra
+# Skai
 
 read the code
 
@@ -9,12 +9,12 @@ and sign in to the Claude CLI.
 
 ```sh
 ./studio/build.sh
-./skyra
+./skai
 ```
 
-The launcher opens [Skyra Pencils](studio/README.md).
+The launcher opens [Skai Pencils](studio/README.md).
 
-`./install.sh` builds the app and links the launcher at `~/.local/bin/skyra`.
+`./install.sh` builds the app and links the launcher at `~/.local/bin/skai`.
 `./scripts/check.sh` tests the system module and builds and verifies the app.
 
 [License](LICENSE)

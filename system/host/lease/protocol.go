@@ -20,7 +20,7 @@ type Hello struct {
 
 func Base() (string, error) {
 	config, err := os.UserConfigDir()
-	return filepath.Join(config, "Skyra Studio", "System"), err
+	return filepath.Join(config, "Skai Studio", "System"), err
 }
 
 var validID = regexp.MustCompile(`^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$`)

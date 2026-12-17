@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"skyra/system/kernel/handles"
-	"skyra/system/kernel/node"
+	"skai/system/kernel/handles"
+	"skai/system/kernel/node"
 )
 
 func TestWithin(t *testing.T) {

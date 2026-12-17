@@ -12,13 +12,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"skyra/system/runtime/steps"
+	"skai/system/runtime/steps"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	project "skyra/system/runtime/project"
+	project "skai/system/runtime/project"
 )
 
 // Include sibling fixture directories as well as package-local testdata.
@@ -71,7 +71,7 @@ func stage(r *os.Root, t target, q Request, dir string) (string, string, error) 
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case ".git", ".skyra", ".lake", "build", ".build", "node_modules":
+			case ".git", ".skai", ".lake", "build", ".build", "node_modules":
 				return fs.SkipDir
 			}
 			return nil
@@ -131,7 +131,7 @@ func runGo(ctx context.Context, dir string, args ...string) (string, error) {
 		execute = steps.Independent
 	}
 	if name == "behavior" {
-		data, err := os.ReadFile(filepath.Join(dir, args[len(args)-1], "skyra_reconstruction_test.go"))
+		data, err := os.ReadFile(filepath.Join(dir, args[len(args)-1], "skai_reconstruction_test.go"))
 		if err != nil {
 			return "", err
 		}
@@ -162,7 +162,7 @@ import "testing"
 import "encoding/json"
 import "fmt"
 
-func TestSkyraReconstruction(t *testing.T) {
+func TestSkaiReconstruction(t *testing.T) {
  original := %s
  cases:=%#v
  // Enumerate every short string over four classes of byte.
@@ -219,11 +219,11 @@ func TestSkyraReconstruction(t *testing.T) {
  }
  if len(results)>0{
   raw,_:=json.Marshal(results)
-  t.Logf("SKYRA_CHALLENGES %%s",raw)
+  t.Logf("SKAI_CHALLENGES %%s",raw)
  }
  if mismatches>0{
   data,_:=json.Marshal(map[string]any{"mismatches":mismatches,"original_varied":varied,"compared":len(cases),"examples":examples})
-  t.Fatalf("SKYRA_MISMATCH %%s",data)
+  t.Fatalf("SKAI_MISMATCH %%s",data)
  }
  t.Logf("matched %%d inputs, original varied=%%t",len(cases),varied)
 }
@@ -238,7 +238,7 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string) {
 			// Extract the full comparison before truncating the compiler log.
 			lines := strings.Split(out, "\n")
 			for i, line := range lines {
-				if _, raw, ok := strings.Cut(line, "SKYRA_CHALLENGES "); ok {
+				if _, raw, ok := strings.Cut(line, "SKAI_CHALLENGES "); ok {
 					var results []Counterexample
 					if json.Unmarshal([]byte(raw), &results) == nil && len(results) == len(t.challenge.Cases) {
 						p.Samples.ChallengeResults = results
@@ -257,7 +257,7 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string) {
 		}
 		if name == "Behavior" && err != nil {
 			for _, line := range strings.Split(out, "\n") {
-				if _, raw, ok := strings.Cut(line, "SKYRA_MISMATCH "); ok {
+				if _, raw, ok := strings.Cut(line, "SKAI_MISMATCH "); ok {
 					var summary Samples
 					if json.Unmarshal([]byte(raw), &summary) == nil && summary.Compared == p.Samples.Total && summary.Varied != nil && summary.Mismatches > 0 && summary.Mismatches <= summary.Compared && len(summary.Examples) == min(3, summary.Mismatches) {
 						p.Samples.Compared = summary.Compared
@@ -315,7 +315,7 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string) {
 	for _, pkg := range t.originalImports {
 		test = strings.Replace(test, "import \"testing\"", fmt.Sprintf("import \"testing\"\nimport %q", pkg), 1)
 	}
-	path := filepath.Join(dir, filepath.Dir(rel), "skyra_reconstruction_test.go")
+	path := filepath.Join(dir, filepath.Dir(rel), "skai_reconstruction_test.go")
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		p.Checks = append(p.Checks, Check{"Behavior", false, "comparison test name already exists"})
 		return
@@ -325,7 +325,7 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string) {
 		return
 	}
 	defer os.Remove(path)
-	ok := check("Behavior", "test", "-v", "-count=1", "-timeout=15s", "-run=^TestSkyraReconstruction$", pkg)
+	ok := check("Behavior", "test", "-v", "-count=1", "-timeout=15s", "-run=^TestSkaiReconstruction$", pkg)
 	if n := p.Samples.AgreementCounts["original_candidate"]; n > 0 {
 		p.Warning = strings.TrimSpace(p.Warning + fmt.Sprintf(" Both implementations differ from the challenger on %d inputs. Review the intent and the predictions.", n))
 	}
@@ -335,7 +335,7 @@ func (p *Report) verify(ctx context.Context, t target, dir, rel, hash string) {
 	c := &p.Checks[len(p.Checks)-1]
 	marker := fmt.Sprintf("matched %d inputs, original varied=", p.Samples.Total)
 	varied := strings.Contains(c.Detail, marker+"true")
-	if !strings.Contains(c.Detail, "--- PASS: TestSkyraReconstruction") || (!varied && !strings.Contains(c.Detail, marker+"false")) {
+	if !strings.Contains(c.Detail, "--- PASS: TestSkaiReconstruction") || (!varied && !strings.Contains(c.Detail, marker+"false")) {
 		c.Passed = false
 		return
 	}
@@ -353,20 +353,20 @@ func build(ctx context.Context, r *os.Root, dir, rel, hash string, p *Report) er
 	ctx = context.WithValue(ctx, verifyKey{}, hash)
 	// Runtime builds target the system module's Studio worker.
 	work, target, prefix := dir, "./cmd/studio", "system-"
-	if mod, err := os.ReadFile(filepath.Join(dir, "go.mod")); err != nil || !bytes.HasPrefix(mod, []byte("module skyra/system\n")) {
-		return errors.New("runtime builds require the skyra/system module")
+	if mod, err := os.ReadFile(filepath.Join(dir, "go.mod")); err != nil || !bytes.HasPrefix(mod, []byte("module skai/system\n")) {
+		return errors.New("runtime builds require the skai/system module")
 	}
 	list, err := runGo(ctx, work, "list", "-deps", "-f", "{{range .GoFiles}}{{$.Dir}}/{{.}}{{println}}{{end}}", target)
 	if err != nil {
-		return fmt.Errorf("cannot resolve Skyra runtime: %s %w", list, err)
+		return fmt.Errorf("cannot resolve Skai runtime: %s %w", list, err)
 	}
 	if !strings.Contains("\n"+list+"\n", "\n"+filepath.Join(dir, rel)+"\n") {
-		return errors.New("this file is not compiled into the Skyra runtime")
+		return errors.New("this file is not compiled into the Skai runtime")
 	}
 	version := prefix + hash[:10]
-	output := filepath.Join(dir, "skyra-node")
+	output := filepath.Join(dir, "skai-node")
 	dest := filepath.Join("build", "runtimes", version)
-	path := filepath.Join(dest, "skyra-node")
+	path := filepath.Join(dest, "skai-node")
 	err = steps.Publish(ctx, "build", "exec", path, []string{hash, target, version}, func() error {
 		log, err := invokeGo(ctx, work, "build", "-ldflags", "-X main.runtimeVersion="+version, "-o", output, target)
 		if err != nil {
@@ -448,7 +448,7 @@ func Run(ctx context.Context, r *os.Root, op string, q Request, ask Ask) (Report
 	if err != nil {
 		return p, err
 	}
-	dir, err := os.MkdirTemp("", "skyra-verify-")
+	dir, err := os.MkdirTemp("", "skai-verify-")
 	if err != nil {
 		return p, err
 	}
@@ -528,7 +528,7 @@ func replace(r *os.Root, path, before, after string) error {
 	if string(current) != before {
 		return errors.New("source changed since verification")
 	}
-	tmp := filepath.Join(filepath.Dir(path), ".skyra-"+rand.Text())
+	tmp := filepath.Join(filepath.Dir(path), ".skai-"+rand.Text())
 	file, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
 	if err != nil {
 		return err

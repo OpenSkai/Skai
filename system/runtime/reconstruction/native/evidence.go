@@ -8,15 +8,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"skyra/system/runtime/steps"
+	"skai/system/runtime/steps"
 	"sort"
 	"strings"
 	"time"
 
-	project "skyra/system/runtime/project"
+	project "skai/system/runtime/project"
 )
 
-const evidenceDir = ".skyra/conversion"
+const evidenceDir = ".skai/conversion"
 
 // Evidence contains no generated source, test output, or model transcript.
 // A verification is about a particular input node and candidate, not every

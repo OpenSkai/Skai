@@ -8,14 +8,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"skyra/system/image/act"
-	"skyra/system/image/think"
-	"skyra/system/kernel/capabilities"
-	"skyra/system/kernel/journal"
-	"skyra/system/kernel/node"
-	"skyra/system/kernel/run"
-	"skyra/system/kernel/shell"
-	"skyra/system/runtime/executables"
+	"skai/system/image/act"
+	"skai/system/image/think"
+	"skai/system/kernel/capabilities"
+	"skai/system/kernel/journal"
+	"skai/system/kernel/node"
+	"skai/system/kernel/run"
+	"skai/system/kernel/shell"
+	"skai/system/runtime/executables"
 )
 
 type Config struct {

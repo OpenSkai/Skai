@@ -4,7 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"skyra/system/kernel/run"
+	"skai/system/kernel/run"
 	"strings"
 	"testing"
 )

@@ -1,4 +1,4 @@
-module skyra/system
+module skai/system
 
 go 1.25.0
 

@@ -3,7 +3,7 @@ import SwiftUI
 @main struct StudioApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
   var body: some Scene {
-    Window("Skyra Pencils", id: "studio") {
+    Window("Skai Pencils", id: "studio") {
       PencilWorkspace()
         .frame(minWidth: 920, minHeight: 660)
     }
