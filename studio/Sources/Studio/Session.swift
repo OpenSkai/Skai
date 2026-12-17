@@ -1,18 +1,10 @@
 import SwiftUI
 
-enum Mode: String, CaseIterable {
+enum Mode: String {
   case think = "Think"
-  case plan = "Plan"
   case act = "Act"
-
-  var icon: String {
-    switch self {
-    case .think: return "bubble.left.and.bubble.right"
-    case .plan: return "list.bullet.indent"
-    case .act: return "play.fill"
-    }
-  }
 }
+
 struct Event: Codable, Identifiable {
   var kind: String
   var text: String
@@ -48,27 +40,6 @@ struct Event: Codable, Identifiable {
 struct WindowMessage: Codable, Hashable {
   var role: String
   var text: [String]
-}
-
-struct Recipe: Identifiable {
-  var name: String
-  var source: String
-  var id: String { name }
-  static let all = [
-    Recipe(
-      name: "List this folder",
-      source: """
-        done(tools.ls(3).stdout)
-        """),
-    Recipe(
-      name: "Preview text files",
-      source: """
-        for name in tools.ls(3).stdout.lines():
-            if name.text.endswith(".txt") or name.text.endswith(".md"):
-                notify("reading", name.text)
-                done(tools.head(3, name).stdout)
-        """),
-  ]
 }
 
 final class Channel {
@@ -139,7 +110,7 @@ final class Channel {
     editorGoal = nil
     results = []
   }
-  // The local app lives at <repository>/build/Skyra Planets.app.
+  // The local app lives at <repository>/build/Skyra Pencils.app.
   static var defaultWorkspace: URL {
     let build = Bundle.main.bundleURL.deletingLastPathComponent()
     let root = build.deletingLastPathComponent()
@@ -157,8 +128,8 @@ final class Channel {
   @Published var grants = Set(readers)
   @Published var humanGrants = Set(readers)
   @Published var draft = ""
-  @Published var goal = Recipe.all[0].name
-  @Published var source = Recipe.all[0].source
+  private let goal = "Pencils editor"
+  @Published var source = ""
   @Published var chat: [Event] = []
   @Published var results: [Event] = []
   @Published var running: Mode?
@@ -225,7 +196,6 @@ final class Channel {
     }
   }
   var canRun: Bool {
-    guard mode != .plan else { return false }
     let valid = mode == .think ? [draft] : [goal, source]
     return !busy && valid.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
   }

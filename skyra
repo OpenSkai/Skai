@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 if (( $# )); then
-  echo "Usage: skyra (launch Skyra Planets). The legacy controller commands are archived." >&2
+  echo "Usage: skyra (launch Skyra Pencils). The legacy controller commands are archived." >&2
   exit 2
 fi
 self=$0

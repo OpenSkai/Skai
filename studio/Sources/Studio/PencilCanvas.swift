@@ -40,12 +40,16 @@ import WebKit
 struct PencilWorkspace: View {
   @StateObject private var book = PencilBook()
   var body: some View {
-    Workspace(s: book.active, book: book).onDisappear { book.close() }
+    Workspace(s: book.active, book: book)
+      .onDisappear { book.close() }
+      .task {
+        if CommandLine.arguments.contains("--check-history") { await checkHistory(book.active) }
+      }
   }
 }
 
 // The page receives display data only. Session owns all approvals, worker
-// lifetimes and journal replay, just as it does in Planets.
+// lifetimes and journal replay.
 struct PencilCanvas: NSViewRepresentable {
   @ObservedObject var session: Session
   let book: PencilBook
@@ -177,7 +181,6 @@ struct PencilCanvas: NSViewRepresentable {
       case "human", "act":
         s.mode = .act
         s.human = action == "human"
-        s.goal = "Pencils editor"
         s.source = text
         s.run()
       case "handle", "context", "runtime":
@@ -340,7 +343,7 @@ struct PencilCanvas: NSViewRepresentable {
     // session past it. Send the key through NSApp so menu key equivalents get
     // their chance. Synthetic drags deliver only end points, so place strokes.
     func divide(_ stroke: String) {
-      _ = web.evaluateJavaScript("marks.push({color:green,size,points:[\(stroke)].map(([x,y])=>[(x-X)/scale,(y-Y)/scale])});true")
+      web.evaluateJavaScript("marks.push({color:green,size,points:[\(stroke)].map(([x,y])=>[(x-X)/scale,(y-Y)/scale])});true")
       NSApp.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
         characters: "I", charactersIgnoringModifiers: "I", isARepeat: false, keyCode: 34)!)
@@ -354,6 +357,7 @@ struct PencilCanvas: NSViewRepresentable {
     try await capture("Dividers")
     s.clear()
     print("Passed dividers, composer resizing, Markdown, Pencils Shift-Arrow movement, arrow navigation, move, resize, focus, drawing, map, Human REPL, handle insertion and session switching")
+    try await smokeProject()
     exit(0)
   } catch {
     print("Pencils smoke failed", error)

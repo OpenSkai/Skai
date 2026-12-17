@@ -24,15 +24,6 @@ struct SavedThink: Identifiable {
     FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("Skyra Studio/System")
   }
-  static let lastKey = "lastThinkConversation"
-  static func last(in workspace: URL) -> SavedThink? {
-    if let id = UserDefaults.standard.string(forKey: lastKey) {
-      guard UUID(uuidString: id) != nil else { return nil }
-      return read(root.appendingPathComponent(id))
-    }
-    // First launch after upgrading an existing installation.
-    return all().first { $0.node.directory == workspace.path }
-  }
   static func all() -> [SavedThink] {
     let entries =
       (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
@@ -54,8 +45,7 @@ struct SavedThink: Identifiable {
 }
 
 struct HistoryPicker: View {
-  @ObservedObject var s: Session
-  var book: PencilBook? = nil
+  let book: PencilBook
   @Environment(\.dismiss) var dismiss
   @State private var items: [SavedThink] = []
   var body: some View {
@@ -67,7 +57,7 @@ struct HistoryPicker: View {
       List(items) { item in
         Button {
           dismiss()
-          if let book { book.open(item) } else { s.restore(item) }
+          book.open(item)
         } label: {
           VStack(alignment: .leading, spacing: 5) {
             HStack {
