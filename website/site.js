@@ -19,19 +19,37 @@ document.addEventListener('keydown', event => {
 
 const strokes = []
 let pointer = null
+// A dense ink core with loose, broken bristles around its edges.
+const bristles = [
+  // x, y, width, opacity, dash pattern
+  [0, 0, 6, .35, []],
+  [0, 0, 4.4, .82, []],
+  [-2.5, .7, 1, .65, [12, 2, 5, 1]],
+  [2.8, -.6, .8, .68, [9, 1, 3, 4]],
+  [-.6, -3.4, .7, .6, [7, 3, 11, 2]],
+  [.8, 3.2, .9, .55, [14, 2, 4, 4]],
+  [-4, 1, .55, .46, [6, 5, 2, 9]],
+  [3.8, -2, .6, .5, [3, 4, 9, 6]]
+]
 function segment(a, b) {
-  ctx.beginPath()
-  ctx.moveTo(a.x, a.y)
-  ctx.lineTo(b.x, b.y)
-  ctx.stroke()
+  for (const [x, y, width, opacity, dash] of bristles) {
+    ctx.lineWidth = width
+    ctx.globalAlpha = opacity
+    ctx.setLineDash(dash)
+    // Keep the bristle gaps continuous across pointer events and resizes.
+    ctx.lineDashOffset = a.distance
+    ctx.beginPath()
+    ctx.moveTo(a.x + x * a.scale, a.y + y * a.scale)
+    ctx.lineTo(b.x + x * b.scale, b.y + y * b.scale)
+    ctx.stroke()
+  }
 }
 
 new ResizeObserver(() => {
   canvas.width = canvas.clientWidth * devicePixelRatio
   canvas.height = canvas.clientHeight * devicePixelRatio
   ctx.scale(devicePixelRatio, devicePixelRatio)
-  ctx.strokeStyle = 'rgba(38,36,33,.7)'
-  ctx.lineWidth = 1.6
+  ctx.strokeStyle = '#191918'
   ctx.lineCap = 'round'
   for (const stroke of strokes) {
     stroke.forEach((point, i) => segment(stroke[i-1] || point, point))
@@ -42,7 +60,10 @@ function trace(event) {
   if (pointer !== event.pointerId) return
   const stroke = strokes.at(-1)
   const point = { x:event.offsetX, y:event.offsetY }
-  segment(stroke.at(-1) || point, point)
+  const last = stroke.at(-1) || point
+  point.distance = (last.distance || 0) + Math.hypot(point.x - last.x, point.y - last.y)
+  point.scale = event.pointerType === 'pen' ? .5 + event.pressure : 1 + .12 * Math.sin(point.distance / 13)
+  segment(last, point)
   stroke.push(point)
 }
 canvas.onpointerdown = event => {
