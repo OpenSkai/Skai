@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,15 +11,15 @@ import (
 	"strings"
 )
 
-// ClaudeSession sends append-only turns with the same tool-free CLI settings
-// as ClaudeModel. The caller supplies an empty working directory per session.
+// ClaudeSession runs the tool-free CLI in a host-owned working directory.
+// Paper requests supply a complete window and never resume a previous CLI session.
 type ClaudeSession struct {
 	Model      *ClaudeModel
 	Dir        string
 	id, system string
 }
 
-func (s *ClaudeSession) exchange(ctx context.Context, system, delta string) (string, error) {
+func (s *ClaudeSession) exchange(ctx context.Context, system, delta string, stream bool) (string, error) {
 	if s.id != "" && s.system != system {
 		return "", fmt.Errorf("system prompt changed during session")
 	}
@@ -26,7 +27,7 @@ func (s *ClaudeSession) exchange(ctx context.Context, system, delta string) (str
 	if err != nil {
 		return "", err
 	}
-	args := s.Model.sessionArgs(system, s.id)
+	args := s.Model.sessionArgs(system, s.id, stream)
 	// Use stdin. A delta may exceed argv limits.
 	cmd := exec.CommandContext(ctx, s.Model.Program, args...)
 	cmd.Dir = s.Dir
@@ -43,6 +44,16 @@ func (s *ClaudeSession) exchange(ctx context.Context, system, delta string) (str
 		Result string `json:"result"`
 		Failed bool   `json:"is_error"`
 		Stop   string `json:"stop_reason"`
+	}
+	if stream {
+		// Ignore progress frames. Only the CLI result is a model response.
+		for _, line := range bytes.Split(data, []byte("\n")) {
+			var frame struct{ Type string }
+			if json.Unmarshal(line, &frame) == nil && frame.Type == "result" {
+				data = line
+				break
+			}
+		}
 	}
 	decodeErr := json.Unmarshal(data, &res)
 	// The CLI can emit an error result on stdout even on a nonzero exit.

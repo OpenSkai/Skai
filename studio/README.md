@@ -74,6 +74,19 @@ heading anchors the coordinate system, so panning, zooming and moving the
 session leave the measurements unchanged. Proximity adds no permissions.
 Local notes, sketches and other conversations stay out of this observation.
 
+The experimental Think provider rebuilds the model window on each call.
+It places a cache breakpoint after the latest message or tool result and
+appends one current location snapshot. A new send replaces that snapshot.
+The snapshot ends with up to five recent changes, oldest first. Each
+message includes its settled position. A rejected placement includes the
+attempted spot. A collision or resize groups up to five displaced handles
+and counts any others. Pin changes and inspections also appear. These
+coordinates describe the event at the time. The current map takes
+precedence. Tool calls within a turn reuse the same snapshot. The journal keeps the original observations
+for replay. The window keeps up to 20 exchanges and drops four at a time,
+so cache reuse can fall when the window rolls over. Held values remain
+accessible by number.
+
 Values start at their reply or inline reference. Opening a handle puts its
 position at the inspection card. Think can request an offset from a handle.
 Try “Write a long reply between $6 and $7.” Think can name two handles and
@@ -85,7 +98,18 @@ are pinned and the reply cannot fit, it moves to a free spot.
 Without a placement request, the reply opens a row directly below the last
 message and pushes the stack down, even if a note has many references.
 Pinned notes stay fixed. When a reply displaces notes, it writes in open
-space and lands with a puff of graphite. Reduce Motion skips the jump.
+space and lands with a puff of graphite. If a heavier note blocks an
+explicit target, the reply strikes it, rebounds and settles elsewhere.
+Pinned notes stay still on impact. Reduce Motion skips the jump and fade
+transitions.
+
+The **Working set** slider in the guide sets a soft budget for visible
+characters. Drag it to All to turn fading off. The latest four entries in
+each conversation, recently referenced handles and pins stay dark. A
+reference resets a note’s age. Doubling one plus its lifetime reference
+count gives it six extra entries of prominence. Age and crowding dim
+older writing to a minimum of 28% opacity. Hover or focus a faded note
+to read it. Fading leaves layout, handles and model context unchanged.
 
 Drafts float over existing writing. Only Return commits the text and moves
 neighbors. Each explicit $n mention in a committed message or local note

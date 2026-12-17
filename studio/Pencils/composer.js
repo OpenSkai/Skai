@@ -7,8 +7,8 @@ function screen(s,p){
   return [X+(s.x+p.x*s.factor)*scale,Y+(s.y+p.y*s.factor)*scale]
 }
 function see(x,y){
-  X+=clamp(x,42,W-80)-x
-  Y+=clamp(y,62,paperBottom()-48)-y
+  const dx=clamp(x,42,W-80)-x,dy=clamp(y,62,paperBottom()-48)-y
+  if(dx || dy){X+=dx;Y+=dy;refresh()}
 }
 function isCommand(text){return text.startsWith('/')&&!text.startsWith('//')}
 function parkDraft(){
@@ -27,9 +27,10 @@ function aim(x,y,keyboard=false){
   }
   if(s!==active && (active.parked?.length || s.parked?.length))return
   if(s===active || !s.drafts.think)s.pen=point(s,a,b)
+  if(exchangeFocus)refresh()
   handleFocus=exchangeFocus=null
   if(s!==active)choose(s)
-  refresh()
+  refreshEditor()
 }
 // Compare the pointer and each heading against the actual finite divider
 // segments. A later stroke may stop at an earlier one (a T junction).
@@ -89,8 +90,9 @@ function cycleHandle(step){
 }
 function guideWidth(){return guide?Math.min(350,Math.floor(innerWidth*.30)):0}
 function toggleGuide(){guide=!guide;resize()}
+const guideScale=()=>Math.min(1,(guideWidth()-28)/316,(paperBottom()-99)/712)
 function instructions(){
-  const z=Math.min(1,(guideWidth()-28)/316,(paperBottom()-38)/712)
+  const z=guideScale()
   ctx.save()
   ctx.translate(W,0)
   ctx.fillStyle='#f4f1e7'
@@ -112,9 +114,9 @@ function instructions(){
     ['Think a clue. It sees offsets,'],
     ['distance and slope on send.'],
     ['Try “Reply between $2 and $3.”',blue],
-    ['References add weight.',plum],
+    ['References keep ink dark.',plum],
     ['Replies push down unless pinned.'],
-    ['Tab then P pins or releases.'],
+    ['Hover to read. Tab + P pins.'],
     ['/pin $2    /unpin $2',green],
     ['Tab finds a handle. Return'],
     ['opens it. Arrows visit turns.'],
@@ -128,18 +130,31 @@ function instructions(){
     const y=53+i*27+(i>=4?17:0)+(i>=11?17:0)+(i>=20?15:0)
     label(text,0,y,c||ink,Math.min(c?1:.91,304/width(text,1)))
   })
-  if(active.number && mode==='think' && paperBottom()>800*z+32){
-    const {x,y,nearby}=observation(active)
-    const h=nearby.find(h=>h.handle!==1)
-    line(0,714,294,715,'#bcb6a5',1.7)
-    label('Caret   x '+x+'   y '+y,0,730,blue,.92)
-    if(h)label('Nearest $'+h.handle+'   dx '+h.dx+'   dy '+h.dy,0,760,green,.84)
-  }
   ctx.restore()
+}
+function drawCoordinates(){
+  const z=guideScale()
+  if(active.number && mode==='think' && paperBottom()>800*z+92){
+    ctx.save()
+    ctx.translate(W+16,26)
+    ctx.scale(z,z)
+    guidePositions??=handlePositions(active)
+    const {x,y}=active.pen
+    let h,best=Infinity
+    for(const [handle,p] of guidePositions){
+      if(handle===1)continue
+      const dx=roundPaper(p.x-x),dy=roundPaper(p.y-y),d=dx*dx+dy*dy
+      if(d<best || (d===best && handle<h.handle)){best=d;h={handle,dx,dy}}
+    }
+    line(0,714,294,715,'#bcb6a5',1.7)
+    label('Caret   x '+roundPaper(x)+'   y '+roundPaper(y),0,730,blue,.92)
+    if(h)label('Nearest $'+h.handle+'   dx '+h.dx+'   dy '+h.dy,0,760,green,.84)
+    ctx.restore()
+  }
 }
 function drawComposer(){
   if(!active)return
-  if(guide)instructions()
+  if(guide)drawCoordinates()
   const [x,y]=screen(active,active.pen),unit=scale*active.factor
   const tag=(mode==='think'?'Think':mode==='human'?'Human':'Act')+' #'+(active.number||1)
   label(tag,390,H-88,blue,1.05)
@@ -213,4 +228,4 @@ function drawComposer(){
   }
   ctx.restore()
 }
-setInterval(()=>{if(document.hasFocus() && !picker)refresh()},500)
+setInterval(()=>{if(document.hasFocus() && !picker)refreshEditor()},500)

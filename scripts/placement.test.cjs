@@ -172,3 +172,78 @@ test('default reply pushes even cited rows down in order and skips pinned rows',
   setPin(s,3,true)
   assert.deepEqual(resolve(s,answer).map(p=>p.top),[100,200,460,300])
 })
+
+test('a blocked direct hit strikes the requested position and rebounds without moving a pin',()=>{
+  for(const fixed of [false,true]){
+    const blocker=note(16,1113.8,-729.9,665,981),next=note(7,2094.8,-480.1,450,169)
+    const parent=note(19,2303.9,722),s=session([blocker,next,parent])
+    parent.options.live=true
+    s.uses.set(16,2);s.uses.set(7,3)
+    if(fixed)setPin(s,16,true)
+    const env={active:s,scale:.3,X:420,Y:0,W:960,H:900,ownerAt:()=>s,
+      clamp:(n,a,b)=>Math.min(b,Math.max(a,n)),refresh:()=>{},matchMedia:()=>({matches:false})}
+    const {launchReply,flightOffset}=runInNewContext(
+      ['spatial','impact'].map(name=>readFileSync(join(__dirname,'../studio/Pencils/'+name+'.js'),'utf8')).join('\n')+
+      '\n;({launchReply,flightOffset})',env)
+    const e=reply(parent,{relative_to:'$16',x:0,y:0},1505)
+    Object.assign(e,{handle:20,span:665,start:0,duration:500})
+    const moves=settle(s,e,s.entries),dest=moves.get(e)
+    assert.equal(moves.size,1)
+    assert.equal(dest.top,next.end)
+    launchReply(s,e,moves)
+    const {strike,hit,bounce}=e.flight
+    assert.equal(bounce.fixed,fixed)
+    assert.equal(blocker.shake,fixed?undefined:strike)
+    assert.equal(dest.top+flightOffset(e,strike).y,blocker.top)
+    assert.ok(flightOffset(e,(strike+hit)/2).lift>0)
+    assert.equal(dest.top+flightOffset(e,hit+150).y,next.end)
+  }
+})
+
+test('working set protects recent ink and rewards references without hiding old notes',()=>{
+  const element={value:'2000',max:'6500',setAttribute(){}}
+  const {inkLevels,readingAge}=runInNewContext(
+    readFileSync(join(__dirname,'../studio/Pencils/fade.js'),'utf8')+'\n;({inkLevels,readingAge})',
+    {document:{querySelector:()=>element},localStorage:{},clamp:(n,a,b)=>Math.min(b,Math.max(a,n))})
+  const notes=[
+    {entry:'old',rank:readingAge(20,0),chars:500},
+    {entry:'middle',rank:readingAge(8,0),chars:300},
+    {entry:'cited',rank:readingAge(20,7),chars:500},
+    {entry:'protected',protected:true,rank:-1,chars:1200}
+  ]
+  const tight=inkLevels(notes,500),roomy=inkLevels(notes,3000)
+  assert.equal(tight.get('protected'),1)
+  assert.ok(tight.get('old')>=.28 && tight.get('old')<tight.get('cited'))
+  assert.ok(tight.get('middle')<roomy.get('middle'))
+  assert.ok([...inkLevels(notes,Infinity).values()].every(x=>x===1))
+})
+
+test('recent changes preserve attempted and settled locations and group pushes',()=>{
+  const {rememberPlacement,finishResize}=runInNewContext(
+    readFileSync(join(__dirname,'../studio/Pencils/spatial.js'),'utf8')+
+    '\n;({rememberPlacement,finishResize})')
+  const blocker=note(16,100),parent=note(19,900),s=session([blocker,parent])
+  s.uses.set(16,2)
+  const e=reply(parent,{relative_to:'$16',x:0,y:0})
+  e.handle=20
+  rememberPlacement(s,e,settle(s,e,s.entries))
+  const rejection=s.recent[0]
+  assert.equal(rejection.blocker,16)
+  assert.equal(rejection.attempt.y,100)
+  assert.equal(rejection.at.y,200)
+  const next=note(21,400),shifted=new Map([[next,next],[parent,{x:500,top:1000}]])
+  rememberPlacement(s,next,shifted)
+  parent.top=1000
+  assert.equal(s.recent.length,2)
+  assert.equal(s.recent[1].moved[0].from.y,900)
+  assert.equal(s.recent[1].moved[0].to.y,1000)
+  finishResize({target:{s},beforeResize:[[parent,{x:500,top:960}]]})
+  setPin(s,16,true)
+  setPin(s,16,true)
+  setPin(s,16,false)
+  assert.equal(s.recent.length,5)
+  const latest=note(22,500)
+  rememberPlacement(s,latest,new Map([[latest,latest]]))
+  assert.deepEqual(Array.from(s.recent,c=>c.kind),['user','resize','pin','unpin','user'])
+  assert.equal(session([]).recent,undefined)
+})

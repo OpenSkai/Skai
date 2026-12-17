@@ -74,7 +74,7 @@ func value(v any) string {
 
 // quote keeps content from closing or opening an element.
 func quote(s string) string {
-	for _, tag := range []string{"held", "state", "end", "reply"} {
+	for _, tag := range []string{"held", "state", "end", "reply", "locations"} {
 		s = strings.ReplaceAll(s, "</"+tag, "&lt;/"+tag)
 		s = strings.ReplaceAll(s, "<"+tag, "&lt;"+tag)
 	}

@@ -35,7 +35,11 @@ function observation(s,origin=s.pen,items=s.entries){
 
 function countUses(s,e){
   s.uses??=new Map()
-  const use=n=>s.uses.set(n,(s.uses.get(n)||0)+1)
+  s.lastUse??=new Map()
+  const use=n=>{
+    s.uses.set(n,(s.uses.get(n)||0)+1)
+    s.lastUse.set(n,s.entries.length)
+  }
   if(e.options.kind==='handle' && !e.options.failed)use(e.options.level)
   if(!['user','reply','preview'].includes(e.options.kind))return
   // Exclude the generated heading (which names the entry itself), code
@@ -46,12 +50,19 @@ function countUses(s,e){
   }
 }
 function setPin(s,n,on){
+  s.reading=null
   s.pins??=new Map()
-  if(!on)return s.pins.delete(n)
+  if(!on){
+    if(!s.pins.delete(n))return false
+    rememberChange(s,{kind:'unpin',handle:n})
+    return true
+  }
+  if(s.pins.has(n))return true
   const p=handlePositions(s).get(n)
   if(!p?.entry)return false
   if(s.entries.some(e=>e.flight))finishFlight(s)
   s.pins.set(n,p)
+  rememberChange(s,{kind:'pin',handle:n})
   p.entry.motion=null
   return true
 }
@@ -185,6 +196,19 @@ function settle(s,e,previous){
     mass(b.entry)-mass(a.entry) || Number(b===incoming)-Number(a===incoming) ||
     (target.between && Number(target.pressure.has(b.entry))-Number(target.pressure.has(a.entry))) ||
     distance(a,incoming)-distance(b,incoming))
+  // Keep the attempted position for the animator, even if only the
+  // newcomer moves. A resolved position is still the sole logical origin.
+  function result(moves){
+    const dest=moves.get(e)
+    if(e.options.placement && distance(dest,incoming)>.01){
+      const blocker=others.find(b=>target.pressure?.has(b.entry) && intersects(b,incoming))
+        || others.find(b=>intersects(b,incoming))
+      if(blocker || intersects(incoming,heading))
+        dest.rejection={x:incoming.x,top:incoming.top,blocker:blocker?.entry,
+          fixed:!blocker || mass(blocker.entry)===Infinity}
+    }
+    return moves
+  }
   const blocks=[heading],moves=new Map()
   for(const box of ordered){
     const item=box.entry
@@ -207,7 +231,7 @@ function settle(s,e,previous){
           // and place only the newcomer in a free gap.
           const fixed=[heading,...previous]
           const fallback=escapeBox(incoming,fixed,null,allowed)||sweep(incoming,fixed,axes[0])
-          return new Map([[e,fallback]])
+          return result(new Map([[e,fallback]]))
         }
         pos.push=direction(pos.x-box.x,pos.top-box.top)
       }
@@ -216,5 +240,45 @@ function settle(s,e,previous){
     blocks.push(pos)
     if(box===incoming || pos.x!==item.x || pos.top!==item.top)moves.set(item,pos)
   }
-  return moves
+  return result(moves)
+}
+
+// Store values, never entry references. A later collision must not rewrite
+// an earlier landing. Group all the shifts caused by one action together.
+const paperPoint=p=>({x:roundPaper(p.x),y:roundPaper(p.top)})
+function rememberChange(s,change){
+  s.recent??=[]
+  s.recent.push(change)
+  if(s.recent.length>5)s.recent.shift()
+}
+function recordShift(change,e,from,to){
+  if(!e.handle)return
+  const a=paperPoint(from),b=paperPoint(to)
+  if(a.x===b.x && a.y===b.y)return
+  change.moved??=[]
+  if(change.moved.length<5)change.moved.push({handle:e.handle,from:a,to:b})
+  else change.more=(change.more||0)+1
+}
+function rememberPlacement(s,e,moves){
+  const dest=moves.get(e)
+  const change={kind:'layout'}
+  if(e.handle){
+    Object.assign(change,{kind:e.options.kind,handle:e.handle,at:paperPoint(dest)})
+    if(e.parent?.handle)change.parent=e.parent.handle
+    if(dest.rejection){
+      change.attempt=paperPoint(dest.rejection)
+      change.blocker=dest.rejection.blocker?.handle||0
+      change.fixed=dest.rejection.fixed
+    }
+  }else if(e.options.kind==='handle' && !e.options.failed && e.options.level>0){
+    Object.assign(change,{kind:'inspect',handle:e.options.level,at:paperPoint(dest)})
+  }
+  for(const [other,pos] of moves)if(other!==e)recordShift(change,other,other,pos)
+  if(change.handle || change.moved)rememberChange(s,change)
+}
+function finishResize(d){
+  if(!d?.beforeResize)return
+  const change={kind:'resize'}
+  for(const [e,before] of d.beforeResize)recordShift(change,e,before,e)
+  if(change.moved)rememberChange(d.target.s,change)
 }

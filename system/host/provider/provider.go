@@ -13,6 +13,7 @@ import (
 type Claude struct {
 	Model     *ClaudeModel
 	Directory string
+	Paper     bool
 }
 
 // Exec is stateless between calls. Only a committed response supplies a
@@ -28,7 +29,9 @@ func (c Claude) Exec(ctx context.Context, x run.Execute) (run.Observation, error
 	s := ClaudeSession{Model: c.Model, Dir: c.Directory}
 	old := x.Conversation.Session
 	delta := render(x.Value)
-	if old.ID != "" && old.System == x.System && old.Directory == c.Directory && old.Model == c.Model.Model && old.Effort == c.Model.Effort {
+	if c.Paper {
+		delta = paperInput(x)
+	} else if old.ID != "" && old.System == x.System && old.Directory == c.Directory && old.Model == c.Model.Model && old.Effort == c.Model.Effort {
 		s.Resume(old.ID, old.System)
 	} else if x.Conversation.Context.Len() > 0 {
 		var history strings.Builder
@@ -37,7 +40,7 @@ func (c Claude) Exec(ctx context.Context, x run.Execute) (run.Observation, error
 		}
 		delta = "Committed conversation\n" + history.String() + "Continue from here.\n" + delta
 	}
-	reply, err := s.exchange(ctx, x.System, delta)
+	reply, err := s.exchange(ctx, x.System, delta, c.Paper)
 	if err != nil {
 		return o, err
 	}

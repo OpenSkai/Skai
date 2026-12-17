@@ -14,10 +14,15 @@ type ClaudeModel struct {
 func NewClaudeModel() *ClaudeModel {
 	return &ClaudeModel{Program: "claude", Model: "claude-opus-5-5", Effort: "high"}
 }
-func (m *ClaudeModel) sessionArgs(system, session string) []string {
-	args := []string{"-p", "--output-format", "json", "--model", m.Model, "--tools", "", "--disable-slash-commands",
+func (m *ClaudeModel) sessionArgs(system, session string, stream bool) []string {
+	args := []string{"-p", "--model", m.Model, "--tools", "", "--disable-slash-commands",
 		"--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--setting-sources", "user",
 		"--settings", `{"disableAllHooks":true,"switchModelsOnFlag":false}`, "--system-prompt", system}
+	if stream {
+		args = append(args, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose")
+	} else {
+		args = append(args, "--output-format", "json")
+	}
 	if m.Effort != "" {
 		args = append(args, "--effort", m.Effort)
 	}

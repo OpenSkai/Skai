@@ -23,8 +23,21 @@ type PaperNote struct {
 	Point
 	Nearby []Nearby `json:"nearby"`
 }
+type PaperMove struct {
+	Handle   int
+	From, To Point
+}
+type PaperChange struct {
+	Kind                    string
+	Handle, Parent, Blocker int
+	Fixed                   bool
+	At, Attempt             *Point
+	Moved                   []PaperMove
+	More                    int
+}
 type Paper struct {
-	Previous []PaperNote `json:"previous,omitempty"`
+	Recent   []PaperChange `json:"recent,omitempty"`
+	Previous []PaperNote   `json:"previous,omitempty"`
 	Point
 	Nearby []Nearby `json:"nearby"`
 }
@@ -66,9 +79,75 @@ func paperPacket(text string, paper *Paper) packet {
 		// Keep this in the journaled observation so existing conversations
 		// can use the new layout without changing their approved image.
 		view.WriteString("\nTo write between two handles, use placement.between as a pair of strings, e.g. [\"$2\",\"$3\"] instead of relative_to, x and y. Pencils opens the gap.")
+		appendRecent(&view, paper.Recent)
 		p.View = view.String()
 	}
 	return p
+}
+
+// Keep the bounded event list in the same replaceable tail as locations.
+// Only render known actions and numeric fields, never local prose or draft text.
+func appendRecent(view *strings.Builder, changes []PaperChange) {
+	started := false
+	for _, c := range changes[max(0, len(changes)-5):] {
+		var line strings.Builder
+		switch c.Kind {
+		case "user", "reply", "inspect":
+			if c.Handle <= 0 || c.At == nil {
+				continue
+			}
+			switch c.Kind {
+			case "user":
+				fmt.Fprintf(&line, "Human wrote $%d", c.Handle)
+			case "inspect":
+				fmt.Fprintf(&line, "Human inspected $%d", c.Handle)
+			case "reply":
+				fmt.Fprintf(&line, "Agent reply $%d", c.Handle)
+				if c.Parent > 0 {
+					fmt.Fprintf(&line, " to $%d", c.Parent)
+				}
+				if c.Attempt != nil {
+					fmt.Fprintf(&line, " rejected at (%g,%g)", c.Attempt.X, c.Attempt.Y)
+					if c.Blocker > 0 {
+						fmt.Fprintf(&line, " by $%d", c.Blocker)
+					}
+					if c.Fixed {
+						line.WriteString(" (fixed)")
+					}
+					line.WriteString(", landed")
+				}
+			}
+			fmt.Fprintf(&line, " at (%g,%g)", c.At.X, c.At.Y)
+		case "pin", "unpin":
+			if c.Handle <= 0 {
+				continue
+			}
+			verb := "pinned"
+			if c.Kind == "unpin" {
+				verb = "unpinned"
+			}
+			fmt.Fprintf(&line, "Human %s $%d", verb, c.Handle)
+		case "resize":
+			line.WriteString("Human resized paper")
+		case "layout":
+			line.WriteString("Layout changed")
+		default:
+			continue
+		}
+		for _, m := range c.Moved[:min(5, len(c.Moved))] {
+			if m.Handle > 0 {
+				fmt.Fprintf(&line, ", moved $%d (%g,%g) to (%g,%g)", m.Handle, m.From.X, m.From.Y, m.To.X, m.To.Y)
+			}
+		}
+		if c.More > 0 {
+			fmt.Fprintf(&line, ", plus %d more", c.More)
+		}
+		if !started {
+			view.WriteString("\nRecent changes (oldest first, absolute coordinates at the time, current map takes precedence):")
+			started = true
+		}
+		view.WriteString("\n- " + line.String())
+	}
 }
 
 func (b *Bridge) replayUsers(raw string) error {

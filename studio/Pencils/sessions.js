@@ -25,7 +25,7 @@ function place(session){
     }
   }
   if(others.length)reveal(0)
-  refresh(700)
+  animatePaper(700)
 }
 // Dividers split the paper into conversations. A short stroke extends both
 // ways along its direction until it meets another divider. The paper has no
@@ -73,7 +73,7 @@ function divide(){
   }
   region=side(1)
   newSession()
-  refresh(1200)
+  animatePaper(1200)
 }
 // Grow from the original stroke outward and visit only the stretch that
 // crosses the window, so an unbounded divider costs one screen of dabs.
@@ -122,6 +122,7 @@ function activate(id,initial){
   input.value=drafts.think||''
   switching=false; picker=null; busy=false
   arrowStart=performance.now()
+  animatePaper(400)
   if(!initial && !old)place(active)
   input.focus()
   refresh(500)
@@ -274,8 +275,8 @@ function pencilBorder(number,current,height,top,progress,unit,frameWidth){
   }
   ctx.restore()
 }
-function drawSession(s){
-  if(!s.number)return
+function drawSession(s,animated){
+  if(!s.number || (animated && !s.moving?.length))return
   const left=X+s.x*scale, top=Y+s.y*scale
   const unit=scale*s.factor, height=sessionHeight(s),frameWidth=s.width
 
@@ -284,22 +285,50 @@ function drawSession(s){
   ctx.save()
   ctx.translate(s.x,s.y)
   ctx.scale(s.factor,s.factor)
-  // Sessions opened by a divider are framed by the dividers themselves.
-  if(clickTool && !s.open)pencilBorder(s.number,current,height,top,progress,unit,frameWidth)
-  label('Think #'+s.number,0,-38,current?blue:ink,1.08,progress)
-  if(current)line(0,-12,98,-13,blue,1.9,progress)
   const start=links.length
-  if(!clickTool)links.push([left-20*unit,top-54*unit,148*unit,48*unit,()=>choose(s)])
-  for(const entry of s.entries){
+  if(!animated){
+    s.moving=[]
+    // Sessions opened by a divider are framed by the dividers themselves.
+    if(clickTool && !s.open)pencilBorder(s.number,current,height,top,progress,unit,frameWidth)
+    label('Think #'+s.number,0,-38,current?blue:ink,1.08,progress)
+    if(current)line(0,-12,98,-13,blue,1.9,progress)
+    if(!clickTool)links.push([left-20*unit,top-54*unit,148*unit,48*unit,()=>choose(s)])
+  }
+  for(const entry of animated?s.moving:s.entries){
+    const inMotion=entry.start+entry.duration>now || entry.animatingUntil>now ||
+      entry.shake+210>now || entry.motion?.time+340>now || entry.flight?.hit+dustTime>now
+    if(!animated && inMotion){
+      s.moving.push(entry)
+      moving=true
+      continue
+    }
+    // Transfer the finished entry and its targets back to paper next frame.
+    if(animated && !inMotion)dirty=true
     if(entry.flight && now>=entry.flight.hit+dustTime)entry.flight=null
     const offset=entry.flight?flightOffset(entry,now):motionOffset(entry,now)
+    if(entry.flight?.bounce)rejectionTrace(entry,left,top,unit)
+    if(entry.shake && now>=entry.shake){
+      const t=(now-entry.shake)/210
+      if(t>=1)entry.shake=null
+      else offset.x+=Math.sin(t*Math.PI*6)*4*(1-t)
+    }
     const x=entry.x+offset.x
     if(x*unit+left>W+16 || (x+entry.span)*unit+left<0)continue
     ctx.save()
     ctx.translate(x,offset.y)
-    if(offset.lift)liftInk(entry,offset.lift)
-    drawEntry(entry,left+x*unit,top+offset.y*unit,current && !offset.lift,unit)
-    if(entry.flight)graphite(entry,offset.age)
+    if(offset.lift || offset.squash)liftInk(entry,offset)
+    if(animated && (entry.flight || entry.start+entry.duration>now || entry.animatingUntil>now)){
+      drawEntry(entry,left+x*unit,top+offset.y*unit,current && !offset.lift && !offset.squash,unit)
+    }
+    else{
+      ctx.globalAlpha=inkOpacity(entry)
+      settledInk(entry,left+x*unit,top+offset.y*unit,current,unit)
+      ctx.globalAlpha=1
+    }
+    if(entry.flight){
+      const bounce=entry.flight.bounce
+      graphite(entry,offset.age,bounce ? (bounce.fixed ? .35 : .55) : 1)
+    }
     if(pinned(s,entry)){
       const y=entry.top+8
       line(-13,y,-19,y+14,red,2.4)
@@ -308,7 +337,9 @@ function drawSession(s){
     if(entry===exchangeFocus)line(-12,entry.top,-12,entry.top+24,red,3)
     ctx.restore()
   }
-  if(clickTool){
+  if(clickTool && animated){
+    for(let i=start;i<links.length;i++)links[i][6]={s}
+  }else if(clickTool){
     // Hit-test in screen pixels so the grips remain usable when zoomed out.
     const bounds=[left-30*unit,top-54*unit,frameWidth*unit,height*unit]
     const targets=[]

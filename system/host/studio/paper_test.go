@@ -94,3 +94,18 @@ func TestBatchOneTurnDistinctHandles(t *testing.T) {
 		t.Fatal(es)
 	}
 }
+
+func TestRecentChanges(t *testing.T) {
+	paper := &Paper{Recent: []PaperChange{
+		{Kind: "pin", Handle: 1},
+		{Kind: "user", Handle: 19, At: &Point{5, 7}},
+		{Kind: "reply", Handle: 20, Parent: 19, Attempt: &Point{-730, 1113.8}, Blocker: 16, At: &Point{-730, 2263.8}},
+		{Kind: "resize", Moved: []PaperMove{{Handle: 7, From: Point{50, 100}, To: Point{50, 150}}}},
+		{Kind: "pin", Handle: 7},
+		{Kind: "unpin", Handle: 7},
+	}}
+	v := paperPacket("hello", paper).View
+	if strings.Count(v, "\n- ") != 5 || strings.Contains(v, "pinned $1") || !strings.Contains(v, "Agent reply $20 to $19 rejected at (-730,1113.8) by $16, landed at (-730,2263.8)") || !strings.Contains(v, "moved $7 (50,100) to (50,150)") {
+		t.Fatal(v)
+	}
+}

@@ -367,7 +367,24 @@ struct PencilCanvas: NSViewRepresentable {
       true
       """#)
     try await check("entries.length===1 && entries[0].rows.some(r=>r.style.bold) && entries[0].rows.some(r=>r.style.literal && r.str==='    print(count)') && now>entries[0].start+entries[0].duration")
+    try await check("!moving && !dirty && inkCache.has(entries[0]) && pixels<=pixelBudget")
     try await capture("Markdown")
+    // Hover should retain both the ink and its targets. Changing a checkbox
+    // must invalidate the entry and return it to the motion layer.
+    _ = try await web.evaluateJavaScript(#"""
+      window.beforeHover=paperLinks
+      window.markdownInk=inkCache.get(entries[0])
+      aim(W/2,150)
+      true
+      """#)
+    try await check("!frame && paperLinks===beforeHover && inkCache.get(entries[0])===markdownInk")
+    _ = try await web.evaluateJavaScript(#"""
+      const checkbox=entries[0].rows.find(r=>r.style.paint && r.action)
+      links.find(target=>target[4]===checkbox.action)[4]()
+      true
+      """#)
+    try await check("!moving && !dirty && inkCache.has(entries[0]) && inkCache.get(entries[0])!==markdownInk && markdownInk.image.width===0")
+    print("Passed retained ink, hover targets and animated checkbox invalidation")
     // Exercise a delayed Think turn without invoking the model.
     _ = try await web.evaluateJavaScript(#"""
       function press(key,options={}){
@@ -430,13 +447,14 @@ struct PencilCanvas: NSViewRepresentable {
     #!/bin/sh
     delta=$(/bin/cat)
     case "$delta" in
+      *'Recent changes'*'Recent changes'*) exit 1 ;;
       *'Paper for $2 at x=0 y=0'*)
         printf '%s\n' '{"session_id":"test","result":"{\"message\":\"Here I am.\",\"placement\":{\"relative_to\":\"$2\",\"x\":320,\"y\":0}}"}' ;;
       *'Paper for $4 at x=320 y=160'*'$3 dx=0 dy=-160 distance=160.0 slope=vertical'*)
         printf '%s\n' '{"session_id":"test","result":"{\"message\":\"You are below $3.\"}"}' ;;
-      *'Paper for $6 '*)
+      *'Paper for $6 '*'Recent changes'*'Human pinned $4'*'Human wrote $6'*)
         printf '%s\n' '{"session_id":"test","result":"{\"message\":\"Room in the middle.\\n\\nThe lower note moves down.\\n\\nThe top one stays pinned.\",\"placement\":{\"between\":[\"$4\",\"$5\"]}}"}' ;;
-      *'Paper for $8 '*'Paper for $9 '*'First spot'*'Second spot'*)
+      *'First spot'*'Second spot'*'Paper for $8 '*'Paper for $9 '*'Recent changes'*'Agent reply $7 to $6'*'moved $5'*'Human unpinned $4'*'Human inspected $3'*'Human wrote $8'*'Human wrote $9'*)
         printf '%s\n' '{"session_id":"test","result":"{\"message\":\"I got both.\"}"}' ;;
       *) exit 1 ;;
     esac

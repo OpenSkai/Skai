@@ -4,11 +4,22 @@
 <style>
 body { margin:0; overflow:hidden; background:#fbf9f2; user-select:none; -webkit-user-select:none }
 canvas {position:absolute; inset:0; touch-action:none}
+#motion,#editor {pointer-events:none}
 #grain {pointer-events:none; position:absolute; inset:0; opacity:.27; mix-blend-mode:overlay}
 textarea {position:absolute; bottom:48px; left:27%; width:48%; height:42px; opacity:0; pointer-events:none}
+#working {position:absolute; bottom:128px; right:16px; width:calc(min(350px,30vw) - 32px);
+  color:#354152; font:14px 'Chalkboard SE',sans-serif}
+#amount {float:right;color:#2159b3}
+#budget {display:block;width:100%;margin:4px 0 0;accent-color:#2159b3}
 </style>
 <canvas id="paper" aria-label="Infinite sketchbook"></canvas>
+<canvas id="motion" aria-hidden="true"></canvas>
+<canvas id="editor" aria-hidden="true"></canvas>
 <div id="grain"></div>
+<label id="working" title="Keep recent and pinned notes dark. Hover to read faded ink.">
+Working set <output id="amount" for="budget"></output>
+<input id="budget" aria-label="Working set" type="range" min="500" max="6500" step="250">
+</label>
 <textarea aria-label="Message or slash command" spellcheck="false" autofocus></textarea>
 <script src="marked.umd.js"></script>
 <script src="markdown.js"></script>
@@ -17,4 +28,6 @@ textarea {position:absolute; bottom:48px; left:27%; width:48%; height:42px; opac
 <script src="spatial.js"></script>
 <script src="composer.js"></script>
 <script src="impact.js"></script>
+<script src="fade.js"></script>
+<script src="layers.js"></script>
 <script src="pencil.js"></script>

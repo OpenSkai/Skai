@@ -264,7 +264,7 @@ func (b *Bridge) open(p node.Program, a capabilities.Authority) error {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			return err
 		}
-		model = provider.Claude{Model: provider.NewClaudeModel(), Directory: dir}
+		model = provider.Claude{Model: provider.NewClaudeModel(), Directory: dir, Paper: b.def.Mode == "think"}
 	}
 	w, err := boot.Open(p, boot.Config{Workspace: b.workspace, Log: filepath.Join(b.dir, "run.jsonl"), Authority: a, Provider: model, Host: b})
 	if err != nil {

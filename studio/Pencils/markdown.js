@@ -1,7 +1,7 @@
 // Use the lexer only. No message is inserted into the DOM or interpreted as HTML.
 // Reuse tokens on reflow. Text, decorations and hit regions share the same
 // session-local coordinates and animation timeline as the rest of the paper.
-function markdownRows(tokens,base,top,row,right){
+function markdownRows(tokens,base,top,row,right,entry){
   function paint(y,draw,duration=6,bottom=y,x=0,action){
     row('',x,y,null,1,action,{paint:draw,duration,bottom})
   }
@@ -72,7 +72,13 @@ function markdownRows(tokens,base,top,row,right){
         const elapsed=Math.min(1,(now-changed)/175)
         const tick=checked?Math.min(elapsed,(t-.5)*2):1-elapsed
         stroke([[x+3,y+9],[x+9,y+16],[x+22,y-3]],green,3.8,tick)
-      },5,y+24,x,()=>{item.checked=checked=!checked;changed=performance.now();refresh(200)})
+      },5,y+24,x,()=>{
+        item.checked=checked=!checked
+        changed=performance.now()
+        discardInk(entry)
+        entry.animatingUntil=changed+175
+        refresh(200)
+      })
     }else if(number!==null){
       row(number+'.',x,y,blue,1)
     }else{
