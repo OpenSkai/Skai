@@ -82,7 +82,6 @@ function tick() {
 tick()
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-const flight = document.querySelector('.flight')
 const down = document.querySelector('.down')
 const clouds = document.querySelectorAll('.backdrop .sky i')
 const clamp = n => Math.max(0, Math.min(1, n))
@@ -108,9 +107,6 @@ function positionSky() {
   down.inert = progress > .1
   down.style.opacity = clamp(1 - progress * 10)
   city.style.transform = 'translateY(' + (reduced.matches ? 0 : (1-progress)*80) + 'vh)'
-
-  const pass = clamp(motion / .56)
-  flight.style.transform = 'translateX(' + innerWidth * pass + 'px)'
 
   const sign = reduced.matches ? Number(progress > .8) : clamp((progress - .87) / .11)
   billboard.style.clipPath = sign === 1 ? 'none' : 'inset(' + (1-sign)*100 + '% 0 0)'

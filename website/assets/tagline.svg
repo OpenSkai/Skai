@@ -1,26 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 255 22" fill="none" stroke="#252525" stroke-width="1.45" stroke-linejoin="round" stroke-linecap="round">
-<!-- Letterforms from studio/Pencils/letters.js -->
-  <path transform="translate(2 0)" d="M8 7C2 2 -2 15 3 15Q6 15 8 7Q7 14 9 15"/>
-  <path transform="translate(14 0)" d="M1 6C-1 19 7 17 8 6L9 15"/>
-  <path transform="translate(26 0)" d="M3 2Q1 19 7 14M0 7L7 6"/>
-  <path transform="translate(36 0)" d="M5 6C0 5 -2 15 4 15C10 16 11 6 5 6"/>
-  <path transform="translate(48 0)" d="M1 6L1 15C2 6 9 1 9 15"/>
-  <path transform="translate(60 0)" d="M5 6C0 5 -2 15 4 15C10 16 11 6 5 6"/>
-  <path transform="translate(72 0)" d="M1 6V15C2 5 8 2 7 15C8 5 14 2 13 15"/>
-  <path transform="translate(89 0)" d="M5 6C0 5 -2 15 4 15C10 16 11 6 5 6"/>
-  <path transform="translate(101 0)" d="M1 6C-1 19 7 17 8 6L9 15"/>
-  <path transform="translate(113 0)" d="M8 7C4 3 -3 9 4 10C13 12 6 18 0 14"/>
-  <path transform="translate(131 0)" d="M2 6L2 15M2 2V2.4"/>
-  <path transform="translate(137 0)" d="M1 6L1 15C2 6 9 1 9 15"/>
-  <path transform="translate(149 0)" d="M3 2Q1 19 7 14M0 7L7 6"/>
-  <path transform="translate(159 0)" d="M1 11Q11 10 7 6C0 3 -3 20 9 14"/>
-  <path transform="translate(171 0)" d="M2 0Q1 15 3 15"/>
-  <path transform="translate(177 0)" d="M2 0Q1 15 3 15"/>
-  <path transform="translate(183 0)" d="M2 6L2 15M2 2V2.4"/>
-  <path transform="translate(189 0)" d="M8 7C1 2 -3 18 4 14Q8 12 8 6Q10 26 0 19"/>
-  <path transform="translate(201 0)" d="M1 11Q11 10 7 6C0 3 -3 20 9 14"/>
-  <path transform="translate(213 0)" d="M1 6L1 15C2 6 9 1 9 15"/>
-  <path transform="translate(225 0)" d="M8 7C2 2 -4 19 8 14"/>
-  <path transform="translate(237 0)" d="M1 11Q11 10 7 6C0 3 -3 20 9 14"/>
-  <path transform="translate(249 0)" d="M2 14V15"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -3 214 27" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<defs>
+  <filter id="bristles" x="-5%" y="-15%" width="110%" height="130%">
+    <feTurbulence type="fractalNoise" baseFrequency=".48 .34" numOctaves="3" seed="7" result="noise"/>
+    <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.7" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+  <g id="lettering" transform="skewX(-4)">
+    <path transform="translate(4 -0.24) rotate(-1)" d="M5 1L4 16M0 8L10 6"/>
+    <path transform="translate(18 -0.24) rotate(1)" d="M2 0L1 16C3 9 10 0 11 16"/>
+    <path transform="translate(34 0.17) rotate(-2)" d="M2 6L2 16M2 1L2.3 1.3"/>
+    <path transform="translate(42 -0.29) rotate(-1)" d="M1 6L1 16C4 6 10 0 11 16"/>
+    <path transform="translate(58 0.32) rotate(0)" d="M2 0L1 16M12 6L2 11L13 16"/>
+    <path transform="translate(75 -0.12) rotate(2)" d="M4 14Q4 18 0 21"/>
+    <path transform="translate(96 0.29) rotate(-1)" d="M5 1L4 16M0 8L10 6"/>
+    <path transform="translate(110 -0.10) rotate(-2)" d="M2 0L1 16C3 9 10 0 11 16"/>
+    <path transform="translate(126 0.19) rotate(2)" d="M1 12C5 12 13 7 8 6C4 5 0 11 2 14Q4 18 11 13"/>
+    <path transform="translate(142 -0.25) rotate(-1)" d="M1 6L1 16C4 6 10 0 11 16"/>
+    <path transform="translate(168 0.25) rotate(1)" d="M11 8C7 2 -3 15 3 16Q6 17 11 7Q10 12 12 16"/>
+    <path transform="translate(185 -0.26) rotate(1)" d="M10 8C6 1 -3 16 4 16Q7 16 11 13"/>
+    <path transform="translate(200 0.32) rotate(0)" d="M5 1L4 16M0 8L10 6"/>
+  </g>
+</defs>
+<g stroke="#191918" filter="url(#bristles)">
+  <use href="#lettering" stroke-width="3.3" opacity=".21" stroke-linecap="butt"/>
+  <use href="#lettering" stroke-width="2.5" opacity=".68" stroke-linecap="square"/>
+  <use href="#lettering" stroke-width="1.94" opacity=".87"/>
+  <use href="#lettering" stroke-width=".48" transform="translate(-1.1 .2)" stroke-dasharray="7 1 4 3" opacity=".65"/>
+  <use href="#lettering" stroke-width=".35" transform="translate(1.2 -.3)" stroke-dasharray="8 2 3" opacity=".53"/>
+</g>
 </svg>
