@@ -40,7 +40,7 @@ Status: proposed, not implemented. This is the current direction.
 
 Builds on create-spec (`git show c10f617:ideas/create-spec.md`) and
 [dependencies as needs](dependencies-as-needs.md). Engine references are to
-[76](https://github.com/skyraOS/skyra/blob/4e60092717a1a61285ea4c836085188187a7b821/controller/apprentice/typesys-prototype/experiment/76-downloads-split/README.md).
+[76](https://github.com/OpenSkai/Skai/blob/4e60092717a1a61285ea4c836085188187a7b821/controller/apprentice/typesys-prototype/experiment/76-downloads-split/README.md).
 
 ## The phases
 
