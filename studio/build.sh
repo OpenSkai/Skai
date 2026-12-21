@@ -21,7 +21,7 @@ cp "$deps/node_modules/three/LICENSE" "$app/Resources/Three-LICENSE.txt"
 mkdir -p "$app/Resources/Pencils"
 cp Pencils/node_modules/marked/lib/marked.umd.js "$app/Resources/Pencils/"
 cp Pencils/node_modules/marked/LICENSE "$app/Resources/Marked-LICENSE.txt"
-cp Pencils/*.html Pencils/*.js "$app/Resources/Pencils/"
+cp Pencils/*.html Pencils/*.js ../website/doodles.js ../website/assets/wordmark.jpg "$app/Resources/Pencils/"
 (cd ../system && go build -o "$app/MacOS/skai-project" ./cmd/project)
 (cd ../system && go build -o "$app/MacOS/skai-supervisor" ./cmd/supervisor)
 (cd ../system && go build -o "$app/MacOS/skai-node" ./cmd/studio)

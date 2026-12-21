@@ -1,5 +1,6 @@
 // The original canvas receives pointer events. Two transparent layers above
 // it let moving ink and the editor repaint without disturbing settled ink.
+const cover=document.querySelector('#cover')
 const baseCanvas=document.querySelector('#paper')
 const motionCanvas=document.querySelector('#motion')
 const editorCanvas=document.querySelector('#editor')
@@ -18,7 +19,7 @@ function sizeLayers(d){
 }
 
 function refreshEditor(){
-  if(!frame)frame=requestAnimationFrame(render)
+  if((cover.inert || !chromeKey) && !frame)frame=requestAnimationFrame(render)
 }
 function refresh(ms=0){
   dirty=true
@@ -37,9 +38,12 @@ function world(animated){
   ctx.clip()
   ctx.translate(X,Y);ctx.scale(scale,scale)
   for(const s of sessions.values())drawSession(s,animated)
+  // Fresh pencil strokes stay visible ahead of the cover eraser.
+  const drawingOverCover=cover.inert && !cover.hidden && marks.length>0
+  if(drawingOverCover && !animated)moving=true
+  if(!animated)dividers.forEach(drawDivider)
+  if(animated===drawingOverCover)marks.forEach(m=>stroke(m.points,m.color,m.size))
   if(!animated){
-    dividers.forEach(drawDivider)
-    marks.forEach(m=>stroke(m.points,m.color,m.size))
     ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0)
     if(clickTool)drawContextArrow()
   }
@@ -49,7 +53,7 @@ function world(animated){
 function render(time){
   now=time;frame=null
   ctx=baseCanvas.getContext('2d')
-  const key=[color,size,clickTool,guide,now<650?now:'ready'].join('/')
+  const key=[color,size,clickTool,guide].join('/')
   if(key!==chromeKey){
     chromeKey=key
     ctx.clearRect(0,paperBottom(),innerWidth,118)

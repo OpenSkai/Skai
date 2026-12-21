@@ -21,6 +21,7 @@ function send(action,text='',notes=[]){
 function resize(){
   const d=devicePixelRatio
   const w=innerWidth-guideWidth()
+  document.body.style.setProperty('--guide-width',(innerWidth-w)+'px')
   X=X===undefined ? Math.max(55,w/2-345) : X+(w-W)/2
   Y=Y??90
   W=w; H=innerHeight
@@ -310,6 +311,7 @@ function drawEntry(e,left,origin,interactive,unit,targets=links,minY=0,maxY=H-11
 function receive(data){
   const s=data.session?sessions.get(data.session):active
   if(!s && !data.activate)return
+  if(data.kind || data.replay || (data.activate && !data.initial))openPaper()
   if(data.activate){
     activate(data.activate,data.initial)
   }else if(data.replay){
@@ -447,6 +449,11 @@ function submit(){
 }
 input.onkeydown=e=>{
   if(e.isComposing || !active)return
+  if(!cover.inert){
+    if(e.key==='Enter'){e.preventDefault();openPaper()}
+    if(e.key==='Tab'){e.preventDefault();document.querySelector('#begin').focus()}
+    return
+  }
   if(e.metaKey && e.shiftKey && e.code==='KeyI'){e.preventDefault();divide();return}
   if(picker){picker=null;refresh();if(e.key==='Escape')return}
   const direction=directions[e.key]
@@ -529,7 +536,7 @@ function pencil(x,y,c,i){
 }
 function dock(){
   const y=H-68
-  const t=now/650
+  const t=1
   colors.forEach((c,i)=>{
     const x=49+i*37
     pencil(x,H-(!clickTool&&color===c?104:79)+[2,-3,4,0,5,-1][i],c,i)
@@ -555,8 +562,13 @@ function hit(x,y){
 paper.onmousedown=e=>e.preventDefault()
 paper.onpointerdown=e=>{
   e.preventDefault()
+  const opening=!cover.inert
+  if(opening){
+    openPaper()
+    if(e.clientX>=W || e.clientY>=paperBottom())return
+  }
   input.focus({preventScroll:true})
-  if(frame){cancelAnimationFrame(frame);render(performance.now())}
+  if(frame && !opening){cancelAnimationFrame(frame);render(performance.now())}
   const {clientX:x,clientY:y}=e
   if(x>=W && y<paperBottom())return
   const button=e.altKey&&y<H-118?null:hit(x,y)
@@ -582,6 +594,7 @@ paper.onpointerdown=e=>{
 paper.oncontextmenu=e=>e.preventDefault()
 paper.onpointerleave=()=>revealInk(-Infinity,-Infinity)
 paper.onpointermove=e=>{
+  if(!cover.inert)return
   const {clientX:x,clientY:y}=e
   if(drag?.target){transformSession(drag,x,y);return}
   if(!drag)revealInk(x,y)
@@ -616,6 +629,7 @@ function zoom(x,y,next){
 }
 paper.addEventListener('wheel',e=>{
   e.preventDefault()
+  if(!cover.inert)return
   if(e.ctrlKey||e.metaKey)zoom(e.clientX,e.clientY,scale*Math.exp(-e.deltaY*.01))
   else {X-=e.deltaX;Y-=e.deltaY;refresh()}
 },{passive:false})

@@ -12,6 +12,9 @@ html { background:#151515 }
   --edge:clamp(16px,3.5vw,62px);
 }
 .dark .stage { filter:invert(1); --paper:#eaeaea }
+.doodles { position:absolute; inset:0; pointer-events:none }
+.doodles svg { position:absolute; stroke-width:2.1; opacity:.16 }
+.sketch .doodles { visibility:hidden }
 .backdrop::after {
   content:""; position:absolute; inset:0; pointer-events:none;
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='170' height='170'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.11'/%3E%3C/svg%3E");

@@ -95,7 +95,7 @@ struct PencilCanvas: NSViewRepresentable {
       ready = true
       webView.window?.makeFirstResponder(webView)
       sync()
-      if CommandLine.arguments.contains("--smoke") {
+      if CommandLine.arguments.contains("--smoke") || CommandLine.arguments.contains("--check-cover") {
         Task { await smokePencils(webView, s, view.book) }
       }
     }
@@ -246,8 +246,24 @@ struct PencilCanvas: NSViewRepresentable {
     try data.write(to: URL(fileURLWithPath: "Pencils-\(name).png"))
   }
   do {
-    try await check("typeof receive === 'function' && controls.length >= 10 && now > 650")
-    try await capture("Paper")
+    let profile = CommandLine.arguments.contains("--check-cover")
+    if profile {
+      NSApp.activate(ignoringOtherApps: true)
+      _ = try await web.evaluateJavaScript("""
+        window.samples = {title:[], erase:[], draw:[]}
+        requestAnimationFrame(function measure(){
+          const phase = cover.hidden ? 'draw' : cover.inert ? 'erase' : 'title'
+          samples[phase].push(performance.now())
+          requestAnimationFrame(measure)
+        }); true
+        """)
+    }
+    try await check("typeof receive === 'function' && controls.length >= 10 && active && (cover.inert || stillCover.matches || !cover.querySelector('.doodles').hidden)")
+    if !profile {
+      _ = try await web.evaluateJavaScript("openPaper(); true")
+      try await check("cover.hidden")
+      try await capture("Paper")
+    }
     let paperWidth = try await web.evaluateJavaScript("W") as! Double
     guard let window = web.window else { exit(1) }
     window.makeKeyAndOrderFront(nil)
@@ -268,6 +284,22 @@ struct PencilCanvas: NSViewRepresentable {
       mouse(.leftMouseUp, x, y)
     }
     mouse(.leftMouseDown, 80, 135)
+    if profile {
+      for step in 1...125 {
+        try await Task.sleep(for: .milliseconds(10))
+        mouse(.leftMouseDragged, 80 + CGFloat(step) * 3, 135 + CGFloat(step))
+      }
+      mouse(.leftMouseUp, 455, 260)
+      try await check("cover.hidden && marks.length === 1 && marks[0].points.length > 5")
+      let report = try await web.evaluateJavaScript("""
+        JSON.stringify(Object.fromEntries(Object.entries(samples).map(([phase, times]) => {
+          const gaps = times.slice(1).map((v,i) => v-times[i]).sort((a,b)=>a-b)
+          return [phase,{frames:times.length,median:gaps[Math.floor(gaps.length/2)],slow:gaps.filter(t=>t>25)}]
+        })))
+        """)
+      print("Pencils frame intervals (ms)", report)
+      exit(0)
+    }
     mouse(.leftMouseDragged, 100, 165)
     mouse(.leftMouseUp, 100, 165)
     try await check("marks.length === 1 && document.activeElement === input")
