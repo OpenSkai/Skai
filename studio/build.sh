@@ -25,6 +25,7 @@ cp Pencils/*.html Pencils/*.js ../website/doodles.js ../website/assets/wordmark.
 (cd ../system && go build -o "$app/MacOS/skai-project" ./cmd/project)
 (cd ../system && go build -o "$app/MacOS/skai-supervisor" ./cmd/supervisor)
 (cd ../system && go build -o "$app/MacOS/skai-node" ./cmd/studio)
+(cd ../skai3 && go build -o "$app/MacOS/skai3" .)
 swift build -c release
 cp .build/release/Studio "$app/MacOS/Studio"
 cp -R Sample "$app/Resources/"

@@ -54,7 +54,7 @@ function divide(){
     return best
   }
   const back=ray(-1), ahead=ray(1)
-  marks.pop()
+  dropMark()
   dividers.push({from:[mid[0]-d[0]*back,mid[1]-d[1]*back],to:[mid[0]+d[0]*ahead,mid[1]+d[1]*ahead],
     origin:back,color:mark.color,start:performance.now()})
   // The new conversation takes the side away from the current one, clear of
