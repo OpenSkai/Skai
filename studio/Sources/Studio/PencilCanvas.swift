@@ -241,8 +241,13 @@ struct PencilCanvas: NSViewRepresentable {
   s.folder = Bundle.main.resourceURL!.appendingPathComponent("Sample")
   func check(_ condition: String) async throws {
     for _ in 0..<80 {
-      if try await web.evaluateJavaScript(condition) as? Bool == true { return }
+      // A pending event can leave a predicate undefined. WebKit's async Any
+      // bridge traps on nil, so return an explicit Boolean on every poll.
+      if try await web.evaluateJavaScript("(\(condition)) === true") as? Bool == true { return }
       try await Task.sleep(for: .milliseconds(100))
+    }
+    if Ink.checking {
+      print("Ink state", try await web.evaluateJavaScript("JSON.stringify({inkFrame,inkFailed,pending:pendingInk.length,status:document.querySelector('#ink-status').textContent})"))
     }
     print("Pencils check failed", condition, try await web.evaluateJavaScript("[marks.length,document.activeElement.tagName,input.value,input.selectionStart,W,H,active.number,entries.length,entries.at(-1)?.text||0,JSON.stringify(active.pen),X,Y]"))
     exit(1)

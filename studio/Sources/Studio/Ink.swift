@@ -55,7 +55,9 @@ final class Ink: NSObject, WKScriptMessageHandlerWithReply {
     try input.fileHandleForWriting.write(contentsOf: request + Data([10]))
     var reply = Data()
     repeat {
-      guard let chunk = try output.fileHandleForReading.read(upToCount: 65536), !chunk.isEmpty else {
+      // Replies are newline framed. The child keeps stdout open between requests.
+      let chunk = output.fileHandleForReading.availableData
+      guard !chunk.isEmpty else {
         throw CocoaError(.fileReadUnknown)
       }
       reply.append(chunk)
