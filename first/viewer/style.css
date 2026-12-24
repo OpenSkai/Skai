@@ -1,0 +1,31 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f6f6f0;color:#1c302e;font:15px/1.5 system-ui}
+header,.bar,nav,.links{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{background:#14332f;color:white;padding:18px 4%;justify-content:space-between;font-size:20px}
+header span{color:#9cd1bd;font-weight:400}
+button,.button,input,select{font:inherit;font-size:14px;color:inherit;padding:8px 13px;cursor:pointer;border-radius:7px;background:white;border:1px solid #cad7cf;max-width:100%}
+nav button{background:transparent;border-color:#598079}
+button:hover,.button:hover,.current,.selected{background:#d6f4df;color:#134e3d;border-color:#529778}
+button:disabled{opacity:.45}
+main,section{max-width:1500px;margin:auto;padding:24px 4%}
+.grid{display:grid;grid-template-columns:minmax(255px,29%) 1fr;gap:24px;margin-top:20px}
+aside{position:sticky;top:16px;align-self:start}
+#list{height:calc(100vh - 220px);overflow:auto;padding-right:6px}
+aside button,aside input{width:100%;text-align:left;margin-bottom:6px;overflow-wrap:anywhere}
+small,.label,#position,#summary{color:#526c67;font-size:12px;font-weight:500}
+.label{text-transform:uppercase;letter-spacing:.12em}
+article{min-width:0}
+#source,#summary{margin-left:auto}
+h1{font-size:clamp(22px,3vw,34px);letter-spacing:-.035em;margin:14px 0;overflow-wrap:anywhere}
+details,#graph,.node{background:white;padding:15px;border:1px solid #dae1d9;border-radius:10px;margin:10px 0}
+summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+pre,code{font:13px/1.55 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+pre{max-height:42vh;overflow:auto}
+.links{margin:10px 0}
+#warning,.bad{color:#97351d;background:#ffead8;padding:3px 6px;border-radius:4px}
+#tree{max-width:900px;margin:auto}
+.node{display:block;color:inherit;text-decoration:none;border-left:4px solid #728b84}
+.node:hover,.node.selected{background:#d6f4df;border-color:#19805d}
+.node b{display:block}
+.branch{margin-left:6%;border-left:1px dashed #799b8d;padding-left:4%}
+@media(max-width:740px){.grid{display:block}aside{position:static}#list{height:24vh;margin-bottom:16px}}

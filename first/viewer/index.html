@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skai · Relations</title>
+<link rel="stylesheet" href="style.css">
+<header><b>Skai <span>/ Relations</span></b>
+<nav><button id="history">Execution</button><button id="map">Architecture</button></nav></header>
+<section id="context" hidden>
+<p class="label">Static guide · select a component to open its source</p>
+<h1>From gesture to recorded ink</h1>
+<div id="tree"></div>
+</section>
+<main>
+<div class="bar"><select id="cases" aria-label="Saved execution"></select>
+<label class="button">Open journal<input hidden type="file" id="file"></label>
+<span id="summary"></span></div>
+<p id="warning" role="alert" hidden></p>
+<div class="grid">
+<aside><input type="search" placeholder="Filter function, status or ID" id="filter">
+<div id="list"></div></aside>
+<article hidden>
+<div class="bar"><button id="back">←</button><button id="next">→</button>
+<span id="position"></span><button id="source">Locate in architecture ↗</button></div>
+<h1 id="title"></h1>
+<div id="graph"></div>
+<div id="values"></div>
+<details><summary>Recorded batch · raw JSON</summary><pre id="raw"></pre></details>
+</article>
+</div>
+</main>
+<script src="log.js"></script>
+<script src="view.js"></script>
+</html>
