@@ -49,6 +49,7 @@ function links(name, numbers) {
   if (box.children.length===1) add(box,'small','—')
 }
 function inspect(parent,name,h,open=false) {
+  if (!h) return
   const d=add(parent,'details','')
   d.open=open
   add(d,'summary',name+' · '+JSON.stringify(h.value).slice(0,68))
@@ -57,9 +58,9 @@ function inspect(parent,name,h,open=false) {
 }
 function select(n) {
   const {rows,forward}=journal
-  const {c,batch,line}=rows[n-1]
+  const {c,batch,line,key,raw}=rows[n-1]
   current=n
-  $('.selected')?.classList.remove('selected')
+  $('#list .selected')?.classList.remove('selected')
   const item=$('#r'+n)
   if(item) {
     item.classList.add('selected')
@@ -74,13 +75,12 @@ function select(n) {
   links('Incoming →',parents(c))
   add($('#graph'),'code','#'+n+'  '+label(c)+' (input) → '+(c.output?'output':'no recorded output here'))
   links('→ Outgoing',forward.get(n)||[])
-  const key=JSON.stringify([c.fn,c.input])
-  links('Same function & input',rows.filter(r=>r.c.n!==n && JSON.stringify([r.c.fn,r.c.input])===key).map(r=>r.c.n))
+  if(key) links('Same function & input',rows.filter(r=>r.c.n!==n && r.key===key).map(r=>r.c.n))
   const values=$('#values')
   values.replaceChildren()
   inspect(values,'Function',c.fn)
-  inspect(values,'Input',c.input,true)
-  if(c.output) inspect(values,'Output',c.output,true)
+  inspect(values,'Input',raw?.input || c.input,true)
+  if(c.output) inspect(values,'Output',raw?.output || c.output,true)
   else add(values,'p',rows.some(r=>r.c.of===n)?'See linked completion.':'Unresolved in this log.').className='bad'
   const frame=batch.request.Frame
   if(frame>0 && frame<batch.seq){
@@ -135,5 +135,8 @@ $('#file').onchange=e=>{
 if(location.protocol!=='file:') fetch('../logs/').then(r=>r.text()).then(text=>{
   const dir=new DOMParser().parseFromString(text,'text/html')
   for(const a of dir.links) if(a.textContent.endsWith('.jsonl')) cases.add(new Option(a.textContent,a.textContent))
-  if(cases.length && !generation) cases.onchange()
+  if(cases.length && !generation) {
+    if([...cases.options].some(o=>o.value==='origins.jsonl')) cases.value='origins.jsonl'
+    cases.onchange()
+  }
 })

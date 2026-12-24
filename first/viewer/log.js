@@ -7,6 +7,10 @@ async function readLog(text) {
   for (const line of lines) {
     try {
       const batch = JSON.parse(line)
+      // Keep original number tokens for equality. JS Numbers alone collapse
+      // 1 and 1.0, and integers larger than the safe range.
+      const exact = JSON.rawJSON && JSON.parse(line, (_, v, ctx) =>
+        typeof v === 'number' ? JSON.rawJSON(ctx.source) : v)
       const body = line.slice(0, line.lastIndexOf(',"sha256":')) + '}'
       const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body))
       const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('')
@@ -20,8 +24,10 @@ async function readLog(text) {
       })
       prev = digest
       batches.push({batch,line})
-      for (const c of batch.crossings) {
-        rows.push({c,batch,line})
+      for (const [i,c] of batch.crossings.entries()) {
+        const raw = exact?.crossings[i]
+        const key = raw && JSON.stringify([raw.fn,raw.input])
+        rows.push({c,batch,line,key,raw})
         for (const n of parents(c)) {
           if (!forward.has(n)) forward.set(n,[])
           forward.get(n).push(c.n)
