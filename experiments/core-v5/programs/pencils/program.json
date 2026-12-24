@@ -1,0 +1,3 @@
+{"name":"pencils","version":1,
+ "operations":["stroke","open","note","move","pin","strike","ask"],"internal":["answered"],
+ "needs":{"think":"think"},"creates":["strokes","notes"]}
