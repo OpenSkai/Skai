@@ -16,7 +16,7 @@ async function readLog(text) {
       const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,'0')).join('')
       if (batch.seq !== batches.length + 1 || batch.prev !== prev || digest !== batch.sha256)
         throw Error('Broken sequence or checksum')
-      if (!batch.crossings.length) throw Error('Empty batch')
+      if (!batch.request || !batch.reply || !batch.crossings.length) throw Error('Empty batch')
       batch.crossings.forEach((c,i) => {
         if (c.n !== rows.length+i+1 || !c.fn || !c.input ||
             [...(c.deps||[]), ...(c.of ? [c.of] : [])].some(n => !Number.isInteger(n) || n < 1 || n >= c.n))

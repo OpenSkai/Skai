@@ -76,6 +76,11 @@ function select(n) {
   add($('#graph'),'code','#'+n+'  '+label(c)+' (input) → '+(c.output?'output':'no recorded output here'))
   links('→ Outgoing',forward.get(n)||[])
   if(key) links('Same function & input',rows.filter(r=>r.c.n!==n && r.key===key).map(r=>r.c.n))
+  if(raw?.output) {
+    const value=JSON.stringify(raw.output)
+    const matches=rows.filter(r=>r.c.n!==n && JSON.stringify(r.raw.output)===value)
+    if(matches.length) links('Equal output · comparison only',matches.map(r=>r.c.n))
+  }
   const values=$('#values')
   values.replaceChildren()
   inspect(values,'Function',c.fn)
@@ -113,26 +118,34 @@ $('#filter').oninput=list
 $('#back').onclick=()=>select(current-1)
 $('#next').onclick=()=>select(current+1)
 $('#source').onclick=()=>context(true)
-async function load(input) {
+async function load(input,name) {
   const id=++generation
-  const log=await readLog(await input)
+  let log
+  try { log=await readLog(await input) }
+  catch(error) { log={rows:[],batches:[],warning:String(error)} }
   if(id!==generation)return
   journal=log
   current=0
   $('#filter').value=''
   $('#warning').hidden=!log.warning
   $('#warning').textContent=log.warning
-  $('#summary').textContent=log.batches.length+' batches · '+log.rows.length+' occurrences'
+  $('#summary').textContent=(name ? name+' · ' : '')+log.batches.length+' batches · '+log.rows.length+' occurrences'
   list()
   $('article').hidden=!log.rows.length
+  nodes.forEach(a=>a.classList.remove('selected'))
   if(log.rows.length)select(1)
+  else for(const selector of ['#graph','#values','#raw','#title','#position']) $(selector).replaceChildren()
 }
 const cases=$('#cases')
 cases.onchange=()=>load(fetch('../logs/'+encodeURIComponent(cases.value)).then(r=>r.text()))
 $('#file').onchange=e=>{
-  if(e.target.files.length){cases.selectedIndex=-1; load(e.target.files[0].text())}
+  const file=e.target.files[0]
+  if(file){cases.selectedIndex=-1; load(file.text(),file.name); e.target.value=''}
 }
-if(location.protocol!=='file:') fetch('../logs/').then(r=>r.text()).then(text=>{
+if(location.protocol==='file:'){
+  cases.hidden=true
+  $('#summary').textContent='Choose a .jsonl file from first/logs'
+} else fetch('../logs/').then(r=>r.text()).then(text=>{
   const dir=new DOMParser().parseFromString(text,'text/html')
   for(const a of dir.links) if(a.textContent.endsWith('.jsonl')) cases.add(new Option(a.textContent,a.textContent))
   if(cases.length && !generation) {

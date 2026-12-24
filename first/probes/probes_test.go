@@ -117,3 +117,28 @@ func TestNumericIdentity(t *testing.T) {
 		t.Fatal("lost repeated frame")
 	}
 }
+
+// Both actors have the same base. One loses a shared name yet can still
+// submit an unrelated stroke from that very same frame.
+func TestSharedFrame(t *testing.T) {
+	path := journal(t)
+	s := open(t, path, canvas.Config())
+	body := first.New(canvas.Mark{Color: "#118375", Size: 7, Points: [][]float64{{.1, .2}}})
+	q := first.Request{Actor: "left", ID: "1", Core: "mark/1", Body: body, Keys: []string{"shared"}}
+	submit(t, s, q, "ok")
+	q.Actor = "right"
+	lost := submit(t, s, q, "conflict")
+	q.ID = "2"
+	q.Keys = []string{"independent"}
+	submit(t, s, q, "ok")
+	if len(canvas.Marks(s.Snapshot(3))) != 2 {
+		t.Fatal("unrelated creation lost")
+	}
+	s.Close()
+	s = open(t, path, canvas.Config())
+	q.ID = "1"
+	q.Keys = []string{"shared"}
+	if submit(t, s, q, "conflict") != lost {
+		t.Fatal("loser cannot recover reply")
+	}
+}
