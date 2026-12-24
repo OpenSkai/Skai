@@ -104,6 +104,9 @@ struct PencilCanvas: NSViewRepresentable {
             if case .failure(let error) = result { NSLog("Skai3 %@", error.localizedDescription) }
           }
         }
+        if let stage = UserDefaults.standard.string(forKey: "Skai3Check") {
+          Task { await checkStrokes(webView, stage) }
+        }
       }
       webView.window?.makeFirstResponder(webView)
       sync()
