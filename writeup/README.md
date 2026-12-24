@@ -14,6 +14,8 @@ Each topic was written twice, without either side seeing the other.
 | [reflection](reflection) | How the work was done |
 | [excited](excited) | One idea worth being excited about |
 
-`C:n` is a line in the exported conversation, which is not published. Nothing was edited
-after the two sides were compared. Where they disagree, `iso.md` was usually the better
+[REFLECTION.md](REFLECTION.md) came last, by the assistant, after reading both sides.
+
+`C:n` is a line in the exported conversation, which is not published. None of the eight
+was edited after the two sides were compared. Where they disagree, `iso.md` was usually the better
 checked: it found that `SKAI-STATE.md` and the present kernel already held parts of this.
