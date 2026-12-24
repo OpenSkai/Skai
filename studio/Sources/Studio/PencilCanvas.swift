@@ -102,7 +102,7 @@ struct PencilCanvas: NSViewRepresentable {
       ready = true
       webView.window?.makeFirstResponder(webView)
       sync()
-      if CommandLine.arguments.contains("--smoke") || CommandLine.arguments.contains("--check-cover") {
+      if Ink.checking || CommandLine.arguments.contains("--smoke") || CommandLine.arguments.contains("--check-cover") {
         Task { await smokePencils(webView, s, view.book) }
       }
     }
@@ -266,14 +266,14 @@ struct PencilCanvas: NSViewRepresentable {
         """)
     }
     try await check("typeof receive === 'function' && controls.length >= 10 && active && (cover.inert || stillCover.matches || !cover.querySelector('.doodles').hidden)")
-    if !profile {
+    if !profile && !Ink.checking {
       _ = try await web.evaluateJavaScript("openPaper(); true")
       try await check("cover.hidden")
       try await capture("Paper")
     }
     let paperWidth = try await web.evaluateJavaScript("W") as! Double
     guard let window = web.window else { exit(1) }
-    window.makeKeyAndOrderFront(nil)
+    if !Ink.checking { window.makeKeyAndOrderFront(nil) }
     window.makeFirstResponder(web)
     func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) {
       let point = web.convert(NSPoint(x: x, y: web.isFlipped ? y : web.bounds.height - y), to: nil)
@@ -289,6 +289,104 @@ struct PencilCanvas: NSViewRepresentable {
     func click(_ x: CGFloat, _ y: CGFloat) {
       mouse(.leftMouseDown, x, y)
       mouse(.leftMouseUp, x, y)
+    }
+    if Ink.checking {
+      // Deliver events to this WebKit view only. Compare the entire acknowledged
+      // value across launches, independently of the on-screen image.
+      try await check("journal && inkFrame!==undefined && !inkFailed")
+      _ = try await web.evaluateJavaScript("openPaper();true")
+      try await check("cover.hidden")
+      let fixture = URL(fileURLWithPath: "First-mark.json")
+      if CommandLine.arguments.contains("--first-draw") {
+        try await check("inkFrame===0 && !marks.length")
+        _ = try await web.evaluateJavaScript("""
+          color=green;size=7
+          window.inkOrigin=[X,Y]
+          paper.dispatchEvent(new WheelEvent('wheel',{deltaX:19,deltaY:-7}))
+          zoom(160,200,1.25)
+          window.inkFrames=[]
+          requestAnimationFrame(function sample(t){
+            inkFrames.push(t)
+            if(!inkFrame)requestAnimationFrame(sample)
+          })
+          true
+          """)
+        try await check("scale===1.25 && X===160-(160-inkOrigin[0]+19)*1.25 && Y===200-(200-inkOrigin[1]-7)*1.25")
+        mouse(.leftMouseDown, 100, 220)
+        for i in 1...80 {
+          try await Task.sleep(for: .milliseconds(10))
+          mouse(.leftMouseDragged, 100+CGFloat(i)*5, 220-65*sin(CGFloat(i)*0.1))
+        }
+        try await check("drag?.mark && marks.length===1 && marks[0].points.length>5 && !pendingInk.length")
+        _ = try await web.evaluateJavaScript("""
+          window.preview=JSON.stringify(marks[0])
+          paper.addEventListener('pointerup',()=>{
+            const start=performance.now()
+            new MutationObserver((_,observer)=>{
+              if(!pendingInk.length){
+                window.ack=performance.now()-start
+                observer.disconnect()
+              }
+            }).observe(document.querySelector('#ink-status'),{childList:true})
+          },{once:true})
+          true
+          """)
+        mouse(.leftMouseUp, 500, 156)
+        try await check("""
+          inkFrame===1 && !inkFailed && !pendingInk.length && window.ack!==undefined &&
+          marks.length===1 && marks[0].id && marks[0].color===green && marks[0].size===7 &&
+          JSON.stringify(({color:marks[0].color,size:marks[0].size,points:marks[0].points}))===preview
+          """)
+        let report = try await web.evaluateJavaScript("""
+          JSON.stringify({points:marks[0].points.length,releaseToAckMS:ack,
+            frameGapsMS:inkFrames.slice(1).map((v,i)=>v-inkFrames[i])})
+          """)
+        print("First ink",report)
+        let saved = try await web.evaluateJavaScript("JSON.stringify(marks)") as! String
+        try saved.write(to: fixture, atomically: true, encoding: .utf8)
+        // A canceled preview leaves no mutation. A tap retains its tiny second
+        // point and undo targets it even when submitted immediately.
+        mouse(.leftMouseDown, 210, 280)
+        try await check("marks.length===2 && drag?.mark!==undefined")
+        _ = try await web.evaluateJavaScript("""
+          paper.dispatchEvent(new PointerEvent('pointercancel',{pointerId:drag.id}))
+          true
+          """)
+        mouse(.leftMouseUp, 210, 280)
+        try await check("marks.length===1 && !drag && !pendingInk.length && inkFrame===1")
+        _ = try await web.evaluateJavaScript("""
+          paper.addEventListener('pointerup',()=>{
+            const p=marks.at(-1).points
+            window.tap=p.length===2 && p[1][0]===p[0][0]+.1 && p[0][1]===p[1][1]
+            command('/undo')
+          },{once:true})
+          true
+          """)
+        click(230,290)
+        try await check("window.tap && inkFrame===3 && marks.length===1 && !pendingInk.length && !inkFailed")
+        _ = try await web.evaluateJavaScript("""
+          zoom(160,200,1)
+          paper.dispatchEvent(new WheelEvent('wheel',{deltaX:-19,deltaY:7}))
+          true
+          """)
+        try await check("!dirty")
+        try await capture("First-Draw")
+      } else if CommandLine.arguments.contains("--first-undo") {
+        try await check("marks.length===1 && inkFrame===3 && !dirty")
+        let loaded = try await web.evaluateJavaScript("JSON.stringify(marks)") as! String
+        guard try String(contentsOf: fixture, encoding: .utf8) == loaded else {
+          print("Stroke changed across restart")
+          exit(1)
+        }
+        try await capture("First-Restored")
+        _ = try await web.evaluateJavaScript("command('/undo');true")
+        try await check("inkFrame===4 && !marks.length && !pendingInk.length && !inkFailed && !dirty")
+        try await capture("First-Undo")
+      } else {
+        try await check("inkFrame===4 && !marks.length && !pendingInk.length && !inkFailed")
+      }
+      print("First ink check passed",CommandLine.arguments)
+      exit(0)
     }
     mouse(.leftMouseDown, 80, 135)
     if profile {
