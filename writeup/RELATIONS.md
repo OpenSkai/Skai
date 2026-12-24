@@ -42,6 +42,23 @@ this example.
 So these are not three kinds of thing. They are one kind, and the question is what has to
 be known before the output is settled. For a person, we never have all of it.
 
+## The tick
+
+*A proposal from the end of the night. Not tested.*
+
+The tick is a crossing that changes something.
+
+- Nothing runs: no tick.
+- Something runs and changes nothing: a line in the log, and no place is older.
+- Something changes a place: that place ticks, and only that one.
+
+So there is no single Skai tick. Each place has its own, and the log gives the order. Time
+is the gap between an observer and a place: its ticks since they last looked. Looking
+closes the gap. "When something references something. its time is 0."
+
+Read next: Leslie Lamport, *Time, Clocks, and the Ordering of Events in a Distributed
+System* (1978). See what is solved there already, and what trust adds, if anything.
+
 ## Be careful
 
 **The cheap version is empty.** Use the position in the whole log as t, and everything is a
