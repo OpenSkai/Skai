@@ -1,0 +1,68 @@
+?   	first	[no test files]
+=== RUN   TestOrigins
+--- PASS: TestOrigins (0.08s)
+=== RUN   TestRejectedMarks
+--- PASS: TestRejectedMarks (0.03s)
+=== RUN   TestInterrupt
+=== RUN   TestInterrupt/fill-before-write-1
+=== RUN   TestInterrupt/fill-after-write-1
+=== RUN   TestInterrupt/fill-loss-1
+=== RUN   TestInterrupt/fill-after-sync-1
+=== RUN   TestInterrupt/observe-before-write-1
+=== RUN   TestInterrupt/observe-before-write-2
+=== RUN   TestInterrupt/observe-after-write-1
+=== RUN   TestInterrupt/observe-loss-1
+=== RUN   TestInterrupt/observe-after-write-2
+=== RUN   TestInterrupt/observe-loss-2
+=== RUN   TestInterrupt/observe-after-sync-1
+=== RUN   TestInterrupt/observe-after-sync-2
+=== RUN   TestInterrupt/observe-before-effect-1
+=== RUN   TestInterrupt/observe-after-effect-1
+--- PASS: TestInterrupt (0.73s)
+    --- PASS: TestInterrupt/fill-before-write-1 (0.05s)
+    --- PASS: TestInterrupt/fill-after-write-1 (0.03s)
+    --- PASS: TestInterrupt/fill-loss-1 (0.06s)
+    --- PASS: TestInterrupt/fill-after-sync-1 (0.05s)
+    --- PASS: TestInterrupt/observe-before-write-1 (0.07s)
+    --- PASS: TestInterrupt/observe-before-write-2 (0.08s)
+    --- PASS: TestInterrupt/observe-after-write-1 (0.03s)
+    --- PASS: TestInterrupt/observe-loss-1 (0.05s)
+    --- PASS: TestInterrupt/observe-after-write-2 (0.05s)
+    --- PASS: TestInterrupt/observe-loss-2 (0.05s)
+    --- PASS: TestInterrupt/observe-after-sync-1 (0.04s)
+    --- PASS: TestInterrupt/observe-after-sync-2 (0.05s)
+    --- PASS: TestInterrupt/observe-before-effect-1 (0.06s)
+    --- PASS: TestInterrupt/observe-after-effect-1 (0.05s)
+=== RUN   TestJournal
+--- PASS: TestJournal (0.02s)
+=== RUN   TestAuthority
+--- PASS: TestAuthority (0.03s)
+=== RUN   TestEffectConflict
+--- PASS: TestEffectConflict (0.03s)
+=== RUN   TestUnknown
+--- PASS: TestUnknown (0.03s)
+=== RUN   TestConflict
+--- PASS: TestConflict (0.05s)
+=== RUN   TestAtomic
+--- PASS: TestAtomic (0.05s)
+=== RUN   TestReplayAndVerify
+--- PASS: TestReplayAndVerify (0.03s)
+=== RUN   TestModel
+--- PASS: TestModel (0.70s)
+PASS
+ok  	first/acceptance	2.966s
+?   	first/canvas	[no test files]
+?   	first/cmd/skai-first	[no test files]
+=== RUN   TestCost
+    cost_test.go:17: set SKAI_COST=1
+--- SKIP: TestCost (0.00s)
+=== RUN   TestInkAfterUndo
+--- PASS: TestInkAfterUndo (0.07s)
+=== RUN   TestEffectABA
+--- PASS: TestEffectABA (0.05s)
+=== RUN   TestNumericIdentity
+--- PASS: TestNumericIdentity (0.04s)
+=== RUN   TestSharedFrame
+--- PASS: TestSharedFrame (0.06s)
+PASS
+ok  	first/probes	1.392s

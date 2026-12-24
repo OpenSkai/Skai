@@ -1,0 +1,8 @@
+=== RUN   TestCost
+    cost_test.go:58: marks=10 syncs=10 bytes=126434 save p50=6.908625ms p95=13.848958ms reopen=15.9275ms projection=16.3355ms wireMarks=10521
+    cost_test.go:58: marks=100 syncs=100 bytes=1265902 save p50=6.908625ms p95=14.618875ms reopen=65.92175ms projection=4.744375ms wireMarks=105201
+    cost_test.go:58: marks=1000 syncs=1000 bytes=12670440 save p50=6.177958ms p95=12.776083ms reopen=381.860584ms projection=49.793542ms wireMarks=1052001
+    cost_test.go:58: marks=2000 syncs=2000 bytes=25349440 save p50=6.773208ms p95=11.662ms reopen=732.821458ms projection=87.973958ms wireMarks=2104001
+--- PASS: TestCost (15.52s)
+PASS
+ok  	first/probes	15.723s
