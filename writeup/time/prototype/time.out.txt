@@ -1,0 +1,16 @@
+text, any crossings between
+   a <30    100.0% same of 228
+   b <100   100.0% same of 1789
+   c <300   100.0% same of 1549
+   d 300+   100.0% same of 1563
+open, any crossings between
+   a <30    77.1% same of 2345
+   b <100   67.5% same of 11029
+   c <300   45.6% same of 25225
+   d 300+   25.9% same of 34819
+open, writes to that place between
+   0        100.0% same of 26056
+   1        7.4% same of 18644
+   2        13.3% same of 11175
+   3        8.0% same of 6236
+   4+       3.2% same of 11307

@@ -1,0 +1,18 @@
+race: first / second                           {"gone":"ai"} / {"at":"m14","why":"it changed after you looked"}
+replayed: what the human was shown is the same true
+X now                                          {"by":"ai","path":[[5,5]]}
+whole replay same, complaints                  true, 0
+crashes at every line: cuts / wrong            11044 / 0   (20 games, 21 with a loser)
+a core that drifts                             [[1,"drifts did not repeat"],[3,"drifts did not repeat"]]
+a person labelled as repeating                 [[15,"human did not repeat"],[16,"went another way"],[20,"went another way"],[21,"arrive did not repeat"],[22,"went another way"],[24,"went another way"],[28,"went another way"],[32,"went another way"]] page: {"m14":{"by":"human"},"page":["m14"]}
+┌─────────┬─────────┬─────────┬─────────────────┐
+│ (index) │ crossed │ repeats │ same y, other z │
+├─────────┼─────────┼─────────┼─────────────────┤
+│ text    │ 445     │ 171     │ 0               │
+│ open    │ 459     │ 441     │ 17              │
+│ ai      │ 14      │ 3       │ 3               │
+│ arrive  │ 119     │ 0       │ 0               │
+│ put     │ 45      │ 1       │ 0               │
+│ human   │ 15      │ 2       │ 1               │
+│ drifts  │ 2       │ 1       │ 1               │
+└─────────┴─────────┴─────────┴─────────────────┘
