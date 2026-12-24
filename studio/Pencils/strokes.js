@@ -45,13 +45,13 @@ function fromSkai(line){
     if(error)strokeTrouble(error)
     else shown(answer)
   }else if(a && error && !a.again){
-    // A look that was never synced can go with the power. Look and send once more.
+    // Another frame may do, if this one is not in the log. Look and send once more.
     a.again=true
     a.frame=null
     look(()=>sendAct(a))
   }else if(a){
     skai3.acts.delete(id)
-    if(answer.state)skai3.frame=answer.state
+    if(answer.frame)skai3.frame=answer.frame
     a.answered(answer)
   }
 }
@@ -61,10 +61,11 @@ function marksIn(handle,handles){
   if(value?.points)return [value]
   return value?.of ? parts.flatMap(part=>marksIn(part,handles)) : []
 }
-function showCanvas({state,places,handles}){
+// Place #17 holds what act 17 put there, so its name says what to undo.
+function showCanvas({state,places,mine,handles}){
   skai3.frame=state
   const sent=[...skai3.acts.values()].flatMap(a=>a.mark && !a.mark.dropped ? [a.mark] : [])
-  const held=places.flatMap(([place,handle])=>marksIn(handle,handles).map(({points,color,size})=>({points,color,size,place})))
+  const held=places.flatMap(([place,handle])=>marksIn(handle,handles).map(({points,color,size})=>({points,color,size,act:mine.find(n=>'#'+n===place)})))
   marks=[...held,...sent,...skai3.live?[skai3.live]:[]]
   refresh()
 }
@@ -82,8 +83,7 @@ function finishMark(){
   skai3.live=null
   const {points,color,size}=mark
   mark.saved=act({points,color,size},mark).then(answer=>{
-    mark.place=answer.done?.landed
-    if(mark.place)return
+    if(answer.done?.landed){mark.act=answer.act;return}
     marks=marks.filter(m=>m!==mark)
     strokeTrouble(problem(answer))
     refresh()
@@ -95,14 +95,14 @@ function cancelMark(){
   skai3.live=null
   refresh()
 }
-// Undo, and a line that becomes a divider. A place is named after the act that filled it.
+// Undo, and a line that becomes a divider.
 async function dropMark(){
   const mark=marks.pop()
   if(!skai3 || !mark)return
   mark.dropped=true
   await mark.saved
-  if(!mark.place)return
-  const answer=await act({undo:+mark.place})
+  if(!mark.act)return
+  const answer=await act({undo:mark.act})
   if(answer.done?.undone===undefined)strokeTrouble(problem(answer))
   look()
 }
