@@ -35,8 +35,8 @@ It is **wrong** if any of these turn out true:
 canonical JSON, which is RFC 8785: keys sorted by UTF-16 code units, numbers and strings
 written as ECMAScript's `JSON.stringify` does. Numbers are finite binary64. Every part names
 a handle recorded earlier. A handle has no owner: equal handles are the same
-handle, whoever made them. `-0` is `0`. Text that is not valid Unicode, and a number that a
-binary64 cannot give back (`0.1` it can, `9007199254740993` it cannot), values nested more than 1,000 deep, have no canonical form: an error from the host, `failed` from a core.
+handle, whoever made them. `-0` is `0`. Text that is not valid Unicode, a number that a
+binary64 cannot give back (`0.1` it can, `9007199254740993` it cannot), and values nested more than 1,000 deep, have no canonical form: an error from the host, `failed` from a core.
 
 Where a handle below lists contents, `parts` never repeats one: they are in order of first
 use, going through places in canonical key order, `was` before `now`.
@@ -110,7 +110,6 @@ Nothing in it says what `n` or which request this is. It returns one of
 
 `held` is an index or `None`, and then this act left it so; or `[index or None, act]`, to
 say that an earlier act did, which is how an undo restores exactly what was.
-
 
 A part is the name of something in its input, at either level, or a new
 `{"value", "parts"}`. `put` may be left out. Numbers that are whole arrive as integers.
