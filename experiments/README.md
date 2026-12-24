@@ -11,6 +11,7 @@ spec. `SEAMS.md` is the builder's own account of where the design resisted.
 | [core-v4](core-v4) | The program decides when to flush. A program is a folder. | One sync per saved stroke, down from ten. Programs could not use each other's state. |
 | [core-v5](core-v5) | Programs made of other programs, one save per action. | All or nothing holds at every kill step, and drawing continues while Think works. The split was wrong: a process for every piece, and conversations owning notes. |
 | [core-v6](core-v6) | A canvas as small cores in one process: `mark → char → word → canvas`. | It held, with less than half the supervisor. A handle is the hash of how it was made, so nobody assigns them. |
+| [core-v7](core-v7) | Time and mass worked out from how handles were made. | **The rule failed.** The build works, but mass ranks things wrongly and is being dropped. Three checks fail on purpose. |
 
 Start with each `LEARNED.md`, then `SPEC.md`. `SEAMS.md` has the details. In V6,
 `apps/canvas/cores/` is the canvas itself and `cmd/skai/` is the supervisor.
