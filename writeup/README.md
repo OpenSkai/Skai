@@ -1,5 +1,7 @@
 # Writeups, December 23, 2026
 
+**Start with [RELATIONS.md](RELATIONS.md)**, the finding to carry forward.
+
 Each topic was written twice, without either side seeing the other.
 
 - `u.md` is by the assistant who was in the conversation.
