@@ -42,7 +42,7 @@ func (l *Log) next(n int, choose Choices) (f, x *Handle, err error) {
 		switch {
 		case err != nil:
 			return nil, nil, err
-		case out.ask != "":
+		case out.request != "": // a name may be empty, and nobody answers to it
 			f, x = l.answerer(n, out, state.now(), choose)
 			return f, x, nil
 		case len(out.put) > 0:

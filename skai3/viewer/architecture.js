@@ -1,11 +1,10 @@
 // The static view. Written by hand from SPEC.md, before the implementation was seen:
-// it explains, and proves nothing. Nothing here is checked against a log or the code.
+// it explains, and proves nothing. The sources were compared with the code afterwards.
 //
-// Set `sourcesChecked` to true once every `source` has been compared with the repository.
 // `acts` ties a component to functions in a log, by kind and name. A component with `rest`
 // takes the functions of that kind that no other component names.
 globalThis.SkaiArchitecture = {
-  sourcesChecked: false,
+  sourcesChecked: true,
 
   components: [
     { id: 'human', title: 'Human', group: 'outside', col: 0, row: 0,
@@ -27,24 +26,24 @@ globalThis.SkaiArchitecture = {
     { id: 'host', title: 'Host protocol', group: 'supervisor', col: 2, row: 0,
       does: 'Reads JSON lines from stdin and writes answers to stdout: look, act, stats. Works out the answer to a retry from the log.',
       owns: 'Nothing kept. An error here is told to the host and is not a crossing.',
-      source: ['skai3/host.go'], calls: ['loop'] },
+      source: ['skai3/supervisor.go', 'skai3/view.go'], calls: ['loop'] },
     { id: 'loop', title: 'Supervisor loop', group: 'supervisor', col: 3, row: 0,
       does: 'Takes one action from the act to its end: tells the core, runs what it asks for, tells it the answer, until it is done.',
       owns: 'The order of crossings, and which entry they belong to.',
-      source: ['skai3/supervisor.go'], calls: ['authority', 'operations', 'runner', 'log', 'commands'] },
+      source: ['skai3/supervisor.go', 'skai3/follow.go'], calls: ['authority', 'operations', 'runner', 'log', 'commands'] },
     { id: 'authority', title: 'Authority', group: 'supervisor', col: 2, row: 1,
       does: 'Decides whether an actor may have what a core asked for. Answers anything not granted, and the 101st ask.',
       owns: 'The grants: which actor may run which command.',
-      source: ['skai3/supervisor.go'], calls: [], acts: [{ kind: 'supervisor', name: 'authority' }] },
+      source: ['skai3/follow.go', 'skai3/command.go'], calls: [], acts: [{ kind: 'supervisor', name: 'authority' }] },
     { id: 'operations', title: 'look, read, change, put', group: 'supervisor', col: 3, row: 1,
       does: 'The supervisor’s own functions. put makes the next state, and is the only way anything changes.',
       owns: 'The rule that a place that was read still holds what was read.',
-      source: ['skai3/supervisor.go'], calls: ['state'],
+      source: ['skai3/operations.go'], calls: ['state'],
       acts: ['look', 'read', 'change', 'put'].map(name => ({ kind: 'supervisor', name })) },
     { id: 'state', title: 'State fold', group: 'supervisor', col: 2, row: 2,
       does: 'Adds up the outputs of put, in order: which handle each place holds. The same way live and on opening.',
       owns: 'Nothing that the log does not. It can be thrown away and made again.',
-      source: ['skai3/state.go'], calls: ['log'] },
+      source: ['skai3/log.go'], calls: ['log'] },
     { id: 'runner', title: 'Core runner', group: 'supervisor', col: 3, row: 2,
       does: 'Runs a core’s Starlark source on one input with a step limit, and checks the form of what it returns.',
       owns: 'The step limit. No clock, files, network or chance can be reached from inside.',
@@ -60,7 +59,7 @@ globalThis.SkaiArchitecture = {
     { id: 'log', title: 'Log', group: 'disk', col: 4, row: 0,
       does: 'One checksummed line per entry, synced before the next is written and before anyone is answered.',
       owns: 'Everything that is authoritative.',
-      source: ['skai3/log.go'], calls: [] },
+      source: ['skai3/file.go', 'skai3/entry.go', 'skai3/handle.go', 'skai3/json.go'], calls: [] },
     { id: 'verify', title: 'verify and index', group: 'readers', col: 4, row: 1,
       does: 'Runs every core and supervisor operation in a log again and reports what differs. Lists what was observed of each function and input.',
       owns: 'Nothing. It changes nothing.',
@@ -72,7 +71,7 @@ globalThis.SkaiArchitecture = {
     { id: 'commands', title: 'Commands', group: 'children', col: 4, row: 3,
       does: 'Granted programs on this machine. Started only after the entry that says so is synced, once for each crossing.',
       owns: 'Whatever they do outside. The log has their exit code, output and stderr.',
-      source: ['skai3/supervisor.go'], calls: [], acts: [{ kind: 'command', rest: true }] },
+      source: ['skai3/command.go'], calls: [], acts: [{ kind: 'command', rest: true }] },
   ],
 
   // Process boundaries: always drawn, as the boxes the components stand in.

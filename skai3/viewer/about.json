@@ -1,0 +1,17 @@
+{
+  "studio-strokes": "The real Studio window, launched four times: 24 strokes with pans, zooms, three brushes and a tap, then two undos. The canceled gesture is not here.",
+  "built-s13-the-whole-story": "The run that is killed at every step in the crash test, here left alone.",
+  "built-s13-killed-at-step-40-lose-true": "Killed at step 40, and everything not synced was lost.",
+  "built-ask-for-a-nameless-function": "A core asked for \"\". The first build ended the action without a word.",
+  "reserved-combine-across-actors-then-undo": "The AI combines a human's stroke with its own. The human's undo then loses, the AI's undo splits them again, and the human's lands.",
+  "reserved-two-commands-overlap": "Two commands at once: the second to start ends first. Each answer finds its own action.",
+  "reserved-killed-in-a-command": "The supervisor is killed while a command runs. It ran once, its outcome is not known, and it is not run again.",
+  "reserved-two-losses-are-told-apart": "An actor loses two races. Each loss has a place of its own and is undone by itself.",
+  "reserved-toggle-across-restarts": "Undo of an undo of an undo, with a restart before each.",
+  "reserved-odd-numbers-and-text": "Numbers and text where canonical JSON goes wrong most easily.",
+  "reserved-core-replaced-between-runs": "The core's source changes between two runs. Its places stay, and each act says which source ran.",
+  "reserved-a-state-never-shown-is-no-frame": "An actor may not act on a state it was never shown.",
+  "reserved-one-writer": "A second supervisor is refused.",
+  "reserved-a-very-long-gesture": "A stroke of 20,000 points.",
+  "reserved-a-counter-reads-a-stored-value": "A core that has to know what a stored value is, and not only its name."
+}

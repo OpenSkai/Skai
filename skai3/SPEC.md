@@ -35,8 +35,8 @@ It is **wrong** if any of these turn out true:
 canonical JSON, which is RFC 8785: keys sorted by UTF-16 code units, numbers and strings
 written as ECMAScript's `JSON.stringify` does. Numbers are finite binary64. Every part names
 a handle recorded earlier. A handle has no owner: equal handles are the same
-handle, whoever made them. `-0` is `0`. Text that is not valid Unicode, and a number that is not exactly
-a binary64, have no canonical form: an error from the host, `failed` from a core.
+handle, whoever made them. `-0` is `0`. Text that is not valid Unicode, and a number that a
+binary64 cannot give back (`0.1` it can, `9007199254740993` it cannot), values nested more than 1,000 deep, have no canonical form: an error from the host, `failed` from a core.
 
 Where a handle below lists contents, `parts` never repeats one: they are in order of first
 use, going through places in canonical key order, `was` before `now`.
@@ -117,9 +117,9 @@ A part is the name of something in its input, at either level, or a new
 
 A core that throws, runs too long, or returns anything else (an index out of range too) has made
 `{"value": {"failed": why, "returned": it}, "parts": []}`. `returned` is JSON if it can be,
-else Starlark's text for it, and is left out if nothing was returned.
+else Starlark's text for it. It is left out if the core did not get to return.
 
-**An action ends** with a core that is done and puts nothing, with a `put`, or with an output
+**An action ends** with a core that is done and puts nothing (`{}` is nothing), with a `put`, or with an output
 of the form `{"failed": why, …}` from a core, from `put` or from `authority`. Then nothing changes.
 
 ## An action
@@ -142,7 +142,7 @@ of the form `{"failed": why, …}` from a core, from `put` or from `authority`. 
 action in order…]}, next state)`. (Here a repeated answer is repeated.) The next state is the only way anything changes.
 Its output is `{"value": {"failed": why}, "parts": []}` instead if
 
-- a place that was read no longer holds what the last read of it said (only possible after a command);
+- a place that was read no longer holds what the last read of it said, the same handle left by the same act (only possible after a command);
 - a new place is badly named, or two names come out the same. In the name of a place, `*`
   stands for `#` and the act's `n`: act 17 puts `*` in `#17` and `lost/*` in `lost/#17`. No other *new* place may have `#` in
   its name. A name as the core gives it is 1 to 100 characters;
@@ -223,7 +223,7 @@ the paper, so its name leads to the gesture. `made` is one of
 |---|---|---|
 | `{"points":[[x,y],…],"color","size"}` | | a mark. At least two points, a color of `#` and 6 hex digits, a size above 0. It goes in `*` |
 | `{"erase":[places]}` | what the actor saw in each | they become empty |
-| `{"combine":[places],"as": any}` | what the actor saw in each | they become empty, and `*` gets `{"value":{"as","of":[places]},"parts":[what was there]}` |
+| `{"combine":[places],"as": any}` | what the actor saw in each | they become empty, and `*` gets `{"value":{"as","of":[places]},"parts":[what was there, one for each place]}` |
 | `{"undo": n}` | | put back exactly what each place that act `n` changed held before it, and as whose |
 
 Points are kept as sent, in the paper's own coordinates. `done` is one of

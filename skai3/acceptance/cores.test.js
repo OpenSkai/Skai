@@ -30,7 +30,7 @@ check('replaced-core', 'A core keeps its places whatever its source is, and -cor
 })
 check('failing-cores', '11. A core that throws, loops, or puts a wrong index: nothing is put, and the log shows why', async w => {
   const s = w.use('odd', 'lab').open(), f = (await s.look('human', 'odd')).state, g = (await s.look('human', 'lab')).state, acts = []
-  const none = ['throw', 'divide', 'loop', 'nothing'], some = ['function', 'cycle', 'infinite', 'nan', 'big', 'half']
+  const none = ['throw', 'divide', 'loop'], some = ['nothing', 'function', 'cycle', 'infinite', 'nan', 'big', 'half']
   for (const k of [...none, ...some]) acts.push([k, await s.fails('human', { value: { odd: k } }, { core: 'odd', frame: f })])
   const N = { value: 1, parts: [] }, D = (put, parts = [N]) => ({ value: { done: 1, put }, parts })
   const wrong = [5, 'x', true, [], {}, { value: {} }, { value: null, parts: [] }, { value: 'done', parts: [] }, { value: { ask: 'read' }, parts: [] }, { value: { ask: 'read' }, parts: [N] }, { value: { ask: 'read' }, parts: [N, N, N] },

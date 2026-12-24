@@ -29,3 +29,8 @@ What each check accepts. "Noted" means the run prints which reading was met and 
 - `frame` in an answer is as of the act. Being shown the earlier state afterwards does not change a retry's answer.
 - "First ever filled": a place an act left empty has not been filled.
 - `changed nothing` includes an act that is a look, does not exist, is another core's, or was refused.
+
+## Changed by the orchestrator after the first run on the real build
+
+- `failing-cores`: "left out if nothing was returned". The check took a core returning `None` as
+  nothing, the build as `"returned": null`. The spec was unclear. It now says "if the core did not get to return", and the check follows.

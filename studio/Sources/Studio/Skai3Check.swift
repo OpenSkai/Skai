@@ -9,7 +9,7 @@ import WebKit
   func js(_ source: String) async throws -> Any? { try await web.evaluateJavaScript(source) }
   func until(_ condition: String) async throws {
     for _ in 0..<200 {
-      if try await js(condition) as? Bool == true { return }
+      if try await js("!!(\(condition))") as? Bool == true { return }
       try await Task.sleep(for: .milliseconds(25))
     }
     print("Failed", stage, condition, try await js("JSON.stringify({marks,acts:[...skai3.acts.keys()],frame:skai3.frame,entries:entries.map(e=>e.text)})") ?? "")
@@ -41,9 +41,10 @@ import WebKit
       return (x + t * 5.25, y + 28 * sin(t / 4))
     }
   }
-  // The same view of the paper in every launch, without the texture, which is random.
+  // The same view and the same pencil in every launch, since the tray is on the canvas too.
+  // The texture, which is random, is not.
   func save(_ name: String) async throws {
-    _ = try await js("X=211.5;Y=97.25;scale=1.37;refresh();true")
+    _ = try await js("X=211.5;Y=97.25;scale=1.37;color=blue;size=4;refresh();true")
     try await until("!dirty && !frame")
     let marks = try await js("JSON.stringify(marks.map(({points,color,size})=>({points,color,size})))") as! String
     let pixels = try await js("baseCanvas.toDataURL()") as! String
@@ -55,6 +56,8 @@ import WebKit
   }
   do {
     try await until("skai3 && skai3.frame && active")
+    // A covered window gets no animation frames.
+    web.window?.orderFrontRegardless()
     _ = try await js("openPaper();true")
     try await until("cover.hidden")
     let settled = "!skai3.acts.size && !skai3.live"

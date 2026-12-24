@@ -462,3 +462,22 @@ func TestS20PutAfterACommand(t *testing.T) {
 	w.stop()
 	w.verifies()
 }
+
+// Found by the independent checks: an ask for "" ended the action without a word.
+func TestAskingForANamelessFunction(t *testing.T) {
+	const core = `
+def run(input):
+    if "actor" in input["parts"][1]["value"]:
+        n = {"value": None, "parts": []}
+        return {"value": {"ask": ""}, "parts": [n, n]}
+    return {"value": {"done": input["parts"][3]["value"]}, "parts": []}
+`
+	w := start(t, "ask-for-a-nameless-function", "-cores", folder(t, map[string]string{"nameless.star": core}))
+	frame := w.lookAt("ai", "nameless", nil).State
+	answer := w.do(act("ai", "nameless", frame, nil))
+	if done, _ := answer["done"].(object); done["denied"] == nil {
+		t.Fatalf("%v", answer)
+	}
+	w.stop()
+	w.verifies()
+}
