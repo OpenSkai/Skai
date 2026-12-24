@@ -13,6 +13,12 @@ import SwiftUI
   }
 }
 final class AppDelegate: NSObject, NSApplicationDelegate {
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    guard Ink.path != nil else { return .terminateNow }
+    // Drain already submitted releases before terminating the worker.
+    Ink.queue.async { DispatchQueue.main.async { sender.reply(toApplicationShouldTerminate: true) } }
+    return .terminateLater
+  }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 

@@ -39,6 +39,8 @@ textarea {position:absolute; bottom:48px; left:27%; width:48%; height:42px; opac
   font:14px 'Chalkboard SE',system-ui; color:#69665f }
 #cover:not([hidden]) ~ #working { opacity:0; visibility:hidden }
 #working { transition:opacity .16s }
+#ink-status {position:absolute; top:32px; right:20px; color:#354152;
+  pointer-events:none; font:14px system-ui; z-index:2}
 </style>
 <canvas id="paper" aria-label="Infinite sketchbook"></canvas>
 <canvas id="motion" aria-hidden="true"></canvas>
@@ -61,6 +63,7 @@ Working set <output id="amount" for="budget"></output>
 <input id="budget" aria-label="Working set" type="range" min="500" max="6500" step="250">
 </label>
 <textarea aria-label="Message or slash command" spellcheck="false" autofocus></textarea>
+<output id="ink-status" role="status"></output>
 <script src="marked.umd.js"></script>
 <script src="markdown.js"></script>
 <script src="letters.js"></script>
@@ -73,3 +76,4 @@ Working set <output id="amount" for="budget"></output>
 <script src="pencil.js"></script>
 <script src="doodles.js"></script>
 <script src="cover.js"></script>
+<script src="journal.js"></script>

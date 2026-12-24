@@ -405,7 +405,7 @@ function command(raw){
       if(+arg>=2 && +arg<=14) localStorage.width=size=+arg
       else add('Pencil','Choose /size 2 through /size 14.',red)
       break
-    case 'undo':marks.pop();break
+    case 'undo':undoMark();break
     case 'home':scale=1;home();break
     case 'help':case '':add('Sketchbook',help,ink);break
     default:add('Unknown command',raw+'   Try /help.',red)
@@ -561,6 +561,7 @@ function hit(x,y){
 // Suppress WebKit's default mouse focus transfer after pointerdown.
 paper.onmousedown=e=>e.preventDefault()
 paper.onpointerdown=e=>{
+  if(journal && drag)return
   e.preventDefault()
   const opening=!cover.inert
   if(opening){
@@ -583,17 +584,22 @@ paper.onpointerdown=e=>{
   if(button){button[4](x,y);return}
   if(picker){picker=null;refresh();return}
   if(y>H-118)return
+  const pan=clickTool||e.button!==0||e.altKey
+  if(journal && !pan && (inkFrame===undefined || inkFailed))return
   paper.setPointerCapture(e.pointerId)
-  drag={x,y,pan:clickTool||e.button!==0||e.altKey}
+  drag={x,y,pan,id:e.pointerId}
   if(!drag.pan){
     const a=(x-X)/scale,b=(y-Y)/scale
-    marks.push({color,size,points:[[a,b],[a+.1,b]]})
+    const mark={color,size,points:[[a,b],[a+.1,b]]}
+    if(journal)Object.assign(drag,{mark,frame:inkFrame})
+    marks.push(mark)
   }
   refresh()
 }
 paper.oncontextmenu=e=>e.preventDefault()
 paper.onpointerleave=()=>revealInk(-Infinity,-Infinity)
 paper.onpointermove=e=>{
+  if(journal && drag?.id!==undefined && drag.id!==e.pointerId)return
   if(!cover.inert)return
   const {clientX:x,clientY:y}=e
   if(drag?.target){transformSession(drag,x,y);return}
@@ -610,7 +616,9 @@ paper.onpointermove=e=>{
 }
 paper.onpointerup=e=>{
   const d=drag
+  if(journal && d?.id!==undefined && d.id!==e.pointerId)return
   drag=null
+  if(d?.mark)requestInk({op:'draw',frame:d.frame,mark:d.mark})
   if(!d?.target)return
   transformSession(d,e.clientX,e.clientY)
   finishResize(d)
@@ -618,7 +626,12 @@ paper.onpointerup=e=>{
   paper.style.cursor='grab'
   refresh()
 }
-paper.onlostpointercapture=paper.onpointercancel=()=>{finishResize(drag);drag=null}
+paper.onlostpointercapture=paper.onpointercancel=e=>{
+  if(journal && drag?.id!==undefined && drag.id!==e.pointerId)return
+  if(drag?.mark){marks.pop();refresh()}
+  finishResize(drag)
+  drag=null
+}
 function zoom(x,y,next){
   next=Math.max(.18,Math.min(5,next))
   X=x-(x-X)*next/scale;Y=y-(y-Y)*next/scale;scale=next

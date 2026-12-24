@@ -25,7 +25,10 @@ cp Pencils/*.html Pencils/*.js ../website/doodles.js ../website/assets/wordmark.
 (cd ../system && go build -o "$app/MacOS/skai-project" ./cmd/project)
 (cd ../system && go build -o "$app/MacOS/skai-supervisor" ./cmd/supervisor)
 (cd ../system && go build -o "$app/MacOS/skai-node" ./cmd/studio)
-swift build -c release
+if [ "${SKAI_BUILD_FIRST:-}" = 1 ]; then
+  (cd ../first && go build -o "$app/MacOS/skai-first" ./cmd/skai-first)
+fi
+swift build -c release -j 2
 cp .build/release/Studio "$app/MacOS/Studio"
 cp -R Sample "$app/Resources/"
 swift Icon/make-icon.swift "$base/Studio.iconset"

@@ -61,6 +61,10 @@ struct PencilCanvas: NSViewRepresentable {
     let config = WKWebViewConfiguration()
     let bridge = context.coordinator
     config.userContentController.add(bridge, name: "studio")
+    if let ink = bridge.ink {
+      config.userContentController.addScriptMessageHandler(ink, contentWorld: .page, name: "first")
+      if Ink.checking { config.websiteDataStore = .nonPersistent() }
+    }
     let web = WKWebView(frame: .zero, configuration: config)
     web.underPageBackgroundColor = NSColor(white: 0.98, alpha: 1)
     web.navigationDelegate = bridge
@@ -75,9 +79,12 @@ struct PencilCanvas: NSViewRepresentable {
   }
   static func dismantleNSView(_ web: WKWebView, coordinator: Bridge) {
     web.configuration.userContentController.removeScriptMessageHandler(forName: "studio")
+    web.configuration.userContentController.removeScriptMessageHandler(forName: "first")
+    coordinator.ink?.close()
   }
 
   @MainActor final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    let ink = Ink.path == nil ? nil : Ink()
     var view: PencilCanvas
     weak var web: WKWebView?
     var ready = false

@@ -33,7 +33,7 @@ function place(session){
 const dividers=[], reach=1e6
 const cross=(a,b)=>a[0]*b[1]-a[1]*b[0]
 function divide(){
-  if(switching || !active)return
+  if(switching || !active || (journal && (inkFailed || drag?.mark)))return
   const mark=marks.at(-1), p=mark?.points||[]
   const a=p[0], b=p.at(-1)
   const length=a ? Math.hypot(b[0]-a[0],b[1]-a[1]) : 0
@@ -54,7 +54,7 @@ function divide(){
     return best
   }
   const back=ray(-1), ahead=ray(1)
-  marks.pop()
+  undoMark()
   dividers.push({from:[mid[0]-d[0]*back,mid[1]-d[1]*back],to:[mid[0]+d[0]*ahead,mid[1]+d[1]*ahead],
     origin:back,color:mark.color,start:performance.now()})
   // The new conversation takes the side away from the current one, clear of
