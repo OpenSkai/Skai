@@ -57,6 +57,7 @@ func commandHandle(name string, command []string) (*Handle, error) {
 // The supervisor's own operations are functions too.
 var (
 	look      = handle(object{"supervisor": "look"})
+	seen      = handle(object{"supervisor": "seen"})
 	read      = handle(object{"supervisor": "read"})
 	change    = handle(object{"supervisor": "change"})
 	put       = handle(object{"supervisor": "put"})

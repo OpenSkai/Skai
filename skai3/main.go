@@ -12,6 +12,9 @@ import (
 )
 
 func main() {
+	if diagnosticPath != "" || (len(os.Args) > 1 && os.Args[1] == "studio") {
+		os.Exit(studioMain(os.Args[1:]))
+	}
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "skai3:", err)
 		os.Exit(1)
@@ -63,6 +66,7 @@ func run(args []string) error {
 	}
 	s := &Supervisor{log: l, file: file, cores: cores, grants: grants, finished: make(chan finished), out: os.Stdout}
 
+	defer s.meter.worker.Close()
 	requests := make(chan []byte)
 	var readErr error
 	go func() {

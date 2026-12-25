@@ -9,6 +9,7 @@ import (
 // Log is the crossings in order, and what can be worked out from them. Nothing here
 // runs a function: it is built in one way, whether a crossing just happened or was read.
 type Log struct {
+	v2        *evidence
 	entries   int
 	handles   map[string]*Handle
 	crossings []Crossing
@@ -117,11 +118,21 @@ func (l *Log) know(e *Entry) error {
 		}
 	}
 	l.entries++
-	return nil
+	return l.beginEntry(e)
 }
 
 // take adds a crossing whose handles are known, and works out what it changes.
 func (l *Log) take(c Crossing) error {
+	if _, err := l.stopped(c); err != nil {
+		return err
+	}
+	if l.v2 != nil {
+		if err := l.validateCrossing(c); err != nil {
+			return err
+		}
+	} else if c.Session != "" || c.Receiving != "" || c.Delivery != 0 || c.Dependencies != nil || c.OmittedParts {
+		return errors.New("v2 metadata in v1")
+	}
 	l.crossings = append(l.crossings, c)
 	if c.Of != 0 {
 		if l.outputName(c.Of) != "" || l.at(c.Of).F == "" {
@@ -137,7 +148,7 @@ func (l *Log) take(c Crossing) error {
 		l.follower[c.After] = c.N
 	}
 	f, x, z := l.handles[c.F], l.handles[c.X], l.handles[c.Z]
-	if (kind(f) == "command") != (z == nil) {
+	if (kind(f) == "command" || l.v2 != nil && isProcess(c.F)) != (z == nil) {
 		return errors.New("a command, and only that, is recorded before it is run")
 	}
 	switch kind(f) {

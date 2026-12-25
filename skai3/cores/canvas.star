@@ -6,14 +6,16 @@ NUMBER = ["int", "float"]
 def run(input):
     memory, f, x, z = input["parts"]
     if memory["value"] == None:
-        return begin(f["value"]["actor"], z)
+        return begin(f["value"]["actor"], z, "scene" in x["value"])
+    if f["value"].get("supervisor") == "seen":
+        return check_scene(memory, z)
     if "undo" in memory["value"] and "put" not in memory["value"]:
         return found(memory, z)
     return compare(memory, z)
 
 # The first step: does what was made make sense?
 
-def begin(actor, made):
+def begin(actor, made, scene):
     v, parts = made["value"], made["parts"]
     if type(v) != "dict":
         return refused("this is not a gesture")
@@ -36,7 +38,16 @@ def begin(actor, made):
     if why:
         return refused(why)
     doing.update(by = actor, places = places)
-    return ask("read", places, doing, [made["handle"]] + parts)
+    # A v1 input carries the state directly and only supports read.
+    return ask("seen" if scene else "read", places, doing, [made["handle"]] + parts)
+
+def check_scene(memory, answer):
+    places = memory["value"]["places"]
+    for i, place in enumerate(places):
+        index, _ = answer["value"][place]
+        if index == None or answer["parts"][index] != memory["parts"][i + 1]:
+            return refused("%s did not hold that in the scene" % place)
+    return ask("read", places, memory["value"], memory["parts"])
 
 def wrong_mark(v):
     points, color, size = v["points"], v["color"], v["size"]

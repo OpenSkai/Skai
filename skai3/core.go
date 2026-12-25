@@ -56,6 +56,14 @@ func (o Opened) names() map[string]bool {
 // run gives a core its input. Whatever it does, a handle comes out: the last one, after
 // its new parts.
 func (p *Programs) run(core *Handle, input Opened) []*Handle {
+	made, stop := p.invoke(core, input)
+	if stop != nil {
+		return []*Handle{failed(stop.Error())}
+	}
+	return made
+}
+
+func (p *Programs) invoke(core *Handle, input Opened) ([]*Handle, error) {
 	program := p.byHandle[core.Name]
 	if program == nil {
 		program = compile(core.str("core"), core.str("source"))
@@ -66,9 +74,19 @@ func (p *Programs) run(core *Handle, input Opened) []*Handle {
 	}
 	returned, err := program(input.starlark())
 	if err != nil {
-		return []*Handle{failed(clean(err.Error()))}
+		if err == errWorkerSteps {
+			return nil, err
+		}
+		if len(err.Error()) > workerFrameLimit {
+			return nil, errWorkerLimit
+		}
+		return []*Handle{failed(clean(err.Error()))}, nil
 	}
-	value, notJSON := fromStarlark(returned, 0)
+	remaining := workerFrameLimit
+	value, notJSON := fromStarlark(returned, 0, &remaining)
+	if notJSON == errWorkerLimit || notJSON == errWorkerDepth {
+		return nil, notJSON
+	}
 	err = notJSON
 	if err == nil {
 		var made []*Handle
@@ -76,7 +94,7 @@ func (p *Programs) run(core *Handle, input Opened) []*Handle {
 			var out Output
 			out, err = readOutput(made[len(made)-1])
 			if err == nil && !out.failed {
-				return made
+				return made, nil
 			}
 			if err == nil {
 				err = errors.New("it neither asks nor is done")
@@ -86,10 +104,10 @@ func (p *Programs) run(core *Handle, input Opened) []*Handle {
 	why := clean(err.Error())
 	if notJSON == nil {
 		if h, err := newHandle(object{"failed": why, "returned": value}); err == nil {
-			return []*Handle{h}
+			return []*Handle{h}, nil
 		}
 	}
-	return []*Handle{handle(object{"failed": why, "returned": clean(returned.String())})}
+	return []*Handle{handle(object{"failed": why, "returned": clean(returned.String())})}, nil
 }
 
 func clean(s string) string { return strings.ToValidUTF8(s, "\uFFFD") }
@@ -99,6 +117,9 @@ func clean(s string) string { return strings.ToValidUTF8(s, "\uFFFD") }
 func compile(name, source string) Program {
 	file := newThread(name, 0)
 	globals, err := starlark.ExecFileOptions(&syntax.FileOptions{}, file, name+".star", source, nil)
+	if file.ExecutionSteps() > maxSteps {
+		err = errWorkerSteps
+	}
 	run, _ := globals["run"].(starlark.Callable)
 	if err == nil && run == nil {
 		err = errors.New("it does not define run(input)")
@@ -107,7 +128,12 @@ func compile(name, source string) Program {
 		if err != nil {
 			return nil, err
 		}
-		return starlark.Call(newThread(name, file.ExecutionSteps()), run, starlark.Tuple{input}, nil)
+		thread := newThread(name, file.ExecutionSteps())
+		result, err := starlark.Call(thread, run, starlark.Tuple{input}, nil)
+		if thread.ExecutionSteps() > maxSteps {
+			return nil, errWorkerSteps
+		}
+		return result, err
 	}
 }
 
@@ -177,10 +203,33 @@ func toStarlark(v any) starlark.Value {
 	return starlark.None
 }
 
+// Count the bytes appendString will use between the quotes. Repeated
+// references to one string may expand into many copies on the wire.
+func escapedBytes(s string) int {
+	n := len(s)
+	for i := 0; i < len(s) && n <= workerFrameLimit; i++ {
+		switch s[i] {
+		case '"', '\\', '\b', '\f', '\n', '\r', '\t':
+			n++
+		default:
+			if s[i] < ' ' {
+				n += 5
+			}
+		}
+	}
+	return n
+}
+
 // fromStarlark makes JSON of a value, if that loses nothing.
-func fromStarlark(v starlark.Value, depth int) (any, error) {
-	if depth > maxDepth {
-		return nil, fmt.Errorf("it is nested more than %d levels deep", maxDepth)
+// Charge a lower bound while expanding shared Starlark collections.
+// The frame writer checks exact encoded bytes, including escaped strings.
+func fromStarlark(v starlark.Value, depth int, remaining *int) (any, error) {
+	if depth > workerDepth {
+		return nil, errWorkerDepth
+	}
+	*remaining--
+	if *remaining < 0 {
+		return nil, errWorkerLimit
 	}
 	switch v := v.(type) {
 	case starlark.NoneType:
@@ -188,6 +237,10 @@ func fromStarlark(v starlark.Value, depth int) (any, error) {
 	case starlark.Bool:
 		return bool(v), nil
 	case starlark.String:
+		*remaining -= escapedBytes(string(v))
+		if *remaining < 0 {
+			return nil, errWorkerLimit
+		}
 		if !utf8.ValidString(string(v)) {
 			return nil, errors.New("a text is not valid Unicode")
 		}
@@ -204,9 +257,9 @@ func fromStarlark(v starlark.Value, depth int) (any, error) {
 		}
 		return f, nil
 	case *starlark.List:
-		return fromItems(v, depth)
+		return fromItems(v, depth, remaining)
 	case starlark.Tuple:
-		return fromItems(v, depth)
+		return fromItems(v, depth, remaining)
 	case *starlark.Dict:
 		o := object{}
 		for _, item := range v.Items() {
@@ -214,7 +267,8 @@ func fromStarlark(v starlark.Value, depth int) (any, error) {
 			if !ok || !utf8.ValidString(string(key)) {
 				return nil, errors.New("a key is not a text")
 			}
-			value, err := fromStarlark(item[1], depth+1)
+			*remaining -= escapedBytes(string(key))
+			value, err := fromStarlark(item[1], depth+1, remaining)
 			if err != nil {
 				return nil, err
 			}
@@ -225,11 +279,14 @@ func fromStarlark(v starlark.Value, depth int) (any, error) {
 	return nil, fmt.Errorf("a %s is not JSON", v.Type())
 }
 
-func fromItems(items starlark.Indexable, depth int) (any, error) {
+func fromItems(items starlark.Indexable, depth int, remaining *int) (any, error) {
+	if items.Len() > *remaining {
+		return nil, errWorkerLimit
+	}
 	out := make(list, items.Len())
 	for i := range out {
 		var err error
-		if out[i], err = fromStarlark(items.Index(i), depth+1); err != nil {
+		if out[i], err = fromStarlark(items.Index(i), depth+1, remaining); err != nil {
 			return nil, err
 		}
 	}

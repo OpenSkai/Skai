@@ -7,16 +7,21 @@ import (
 	"fmt"
 )
 
+const headerV2 = "skai3-log-v2\n"
 const header = "skai3-log-v1\n"
 
 // Crossing is one time a function was given an input, and what came out: R(f, x, z).
 // It has one of three forms, and what a form lacks is zero here.
 type Crossing struct {
-	N       int
-	F, X, Z string // no Z: it was about to be run
-	After   int    // the crossing it follows from
-	Of      int    // the started crossing that Z came out of. Then there is no F or X
-	ID      string // the request id of an act
+	N                  int
+	F, X, Z            string // no Z: it was about to be run
+	After              int    // the crossing it follows from
+	Of                 int    // the started crossing that Z came out of. Then there is no F or X
+	ID                 string // the request id of an act
+	Session, Receiving string
+	Delivery           int
+	Dependencies       []string // nil if the original request omitted this field
+	OmittedParts       bool     // made.value alone is distinct from an explicit empty parts list
 }
 
 // Entry is what one line of the log holds: all of an action, or all of it up to or after a command.
@@ -24,19 +29,26 @@ type Entry struct {
 	Seq       int
 	Handles   []*Handle // not recorded before, parts first
 	Crossings []Crossing
+	Records   []object // v2 only. Prepared follows the crossings, all other records precede them.
 }
 
 func (c Crossing) json() object {
 	o := object{"n": num(c.N)}
-	for key, text := range map[string]string{"f": c.F, "x": c.X, "z": c.Z, "id": c.ID} {
+	for key, text := range map[string]string{"f": c.F, "x": c.X, "z": c.Z, "id": c.ID, "session": c.Session, "receiving": c.Receiving} {
 		if text != "" {
 			o[key] = text
 		}
 	}
-	for key, n := range map[string]int{"after": c.After, "of": c.Of} {
+	for key, n := range map[string]int{"after": c.After, "of": c.Of, "delivery": c.Delivery} {
 		if n != 0 {
 			o[key] = num(n)
 		}
+	}
+	if c.Dependencies != nil {
+		o["dependencies"] = texts(c.Dependencies)
+	}
+	if c.OmittedParts {
+		o["omittedParts"] = true
 	}
 	return o
 }
@@ -49,7 +61,15 @@ func (e *Entry) line() []byte {
 	for _, c := range e.Crossings {
 		crossings = append(crossings, c.json())
 	}
-	body, err := encode(object{"seq": num(e.Seq), "handles": handles, "crossings": crossings})
+	o := object{"seq": num(e.Seq), "handles": handles, "crossings": crossings}
+	if e.Records != nil {
+		records := list{}
+		for _, r := range e.Records {
+			records = append(records, r)
+		}
+		o["records"] = records
+	}
+	body, err := encode(o)
 	if err != nil {
 		panic(err) // every part of it was encoded before
 	}
@@ -78,6 +98,13 @@ func readEntry(line []byte) (*Entry, error) {
 		}
 		e.Handles = append(e.Handles, h)
 	}
+	if records, ok := body["records"].(list); ok {
+		e.Records = []object{}
+		for _, v := range records {
+			r, _ := v.(object)
+			e.Records = append(e.Records, r)
+		}
+	}
 	crossings, _ := body["crossings"].(list)
 	for _, v := range crossings {
 		o, _ := v.(object)
@@ -89,14 +116,21 @@ func readEntry(line []byte) (*Entry, error) {
 		c.X, _ = o["x"].(string)
 		c.Z, _ = o["z"].(string)
 		c.ID, _ = o["id"].(string)
-		run := c.F != "" && c.X != "" && c.Of == 0 && (c.Z != "" || c.After != 0)
+		c.Session, _ = o["session"].(string)
+		c.Receiving, _ = o["receiving"].(string)
+		c.Delivery, _ = whole(o["delivery"])
+		if _, ok := o["dependencies"]; ok {
+			c.Dependencies, _ = names(o["dependencies"])
+		}
+		c.OmittedParts, _ = o["omittedParts"].(bool)
+		run := c.F != "" && c.X != "" && c.Of == 0 && (c.Z != "" || c.After != 0 || e.Records != nil)
 		came := c.F == "" && c.X == "" && c.Of != 0 && c.Z != "" && c.After == 0 && c.ID == ""
 		if !run && !came {
 			return nil, errors.New("a crossing has none of the three forms")
 		}
 		e.Crossings = append(e.Crossings, c)
 	}
-	if len(e.Crossings) == 0 || !bytes.Equal(e.line(), line) {
+	if len(e.Crossings)+len(e.Records) == 0 || !bytes.Equal(e.line(), line) {
 		return nil, errors.New("it is not an entry in canonical form")
 	}
 	return e, nil
@@ -105,6 +139,7 @@ func readEntry(line []byte) (*Entry, error) {
 // scan gives every entry of a log to each, and returns how much of data is whole.
 // Only a last line without its newline may be anything else.
 func scan(data []byte, each func(*Entry) error) (kept int, err error) {
+	v2 := bytes.HasPrefix(data, []byte(headerV2))
 	for seq := 0; ; seq++ {
 		end := bytes.IndexByte(data[kept:], '\n') + 1
 		if end == 0 {
@@ -112,11 +147,14 @@ func scan(data []byte, each func(*Entry) error) (kept int, err error) {
 		}
 		line := data[kept : kept+end]
 		if seq == 0 {
-			if string(line) != header {
+			if string(line) != header && !v2 {
 				return 0, errors.New("not a skai3-log-v1")
 			}
 		} else {
 			e, err := readEntry(line)
+			if err == nil && (e.Records != nil) != v2 {
+				err = errors.New("wrong entry version")
+			}
 			if err == nil && e.Seq != seq {
 				err = fmt.Errorf("it says it is %d", e.Seq)
 			}
@@ -129,7 +167,7 @@ func scan(data []byte, each func(*Entry) error) (kept int, err error) {
 		}
 		kept += end
 	}
-	if kept == 0 && !bytes.HasPrefix([]byte(header), data) {
+	if kept == 0 && !bytes.HasPrefix([]byte(header), data) && !bytes.HasPrefix([]byte(headerV2), data) {
 		return 0, errors.New("not a skai3-log-v1") // and not ours to cut
 	}
 	return kept, nil

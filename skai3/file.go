@@ -50,6 +50,9 @@ func openFile(path string, steps *Steps) (*File, []byte, error) {
 // begin moves a torn last line out of the way, and syncs what was kept: after a
 // kill it may be in the page cache only.
 func (f *File) begin(path string, torn []byte) error {
+	return f.beginVersion(path, torn, header)
+}
+func (f *File) beginVersion(path string, torn []byte, version string) error {
 	if len(torn) > 0 {
 		// Written again if we are killed before the log itself is cut.
 		if err := f.step(func() error { return writeSynced(path+".cut", torn) }); err != nil {
@@ -62,7 +65,7 @@ func (f *File) begin(path string, torn []byte) error {
 		}
 	}
 	if f.size == 0 {
-		if err := f.write([]byte(header)); err != nil {
+		if err := f.write([]byte(version)); err != nil {
 			return err
 		}
 	}
@@ -74,7 +77,10 @@ func (f *File) begin(path string, torn []byte) error {
 
 func (f *File) write(line []byte) error {
 	return f.step(func() error {
-		_, err := f.disk.Write(line)
+		n, err := f.disk.Write(line)
+		if err == nil && n != len(line) {
+			return io.ErrShortWrite
+		}
 		f.size += int64(len(line))
 		return err
 	})

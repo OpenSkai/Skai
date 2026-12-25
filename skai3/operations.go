@@ -13,16 +13,14 @@ var errInput = errors.New("this is not what the operation is given")
 
 // run gives x to f, which must be able to repeat itself. The last handle is what came
 // out. Those before it are new parts of it.
-func (l *Log) run(f, x *Handle, programs *Programs) ([]*Handle, error) {
+func (l *Log) run(f, x *Handle) ([]*Handle, error) {
 	var z *Handle
 	var err error
 	switch kind(f) {
-	case "core":
-		return programs.run(f, l.opened(x)), nil
 	case "look":
 		z, err = l.look(x)
-	case "read":
-		z, err = l.read(x)
+	case "seen", "read":
+		z, err = l.read(x, kind(f))
 	case "change":
 		z, err = l.change(x)
 	case "put":
@@ -51,9 +49,9 @@ func (l *Log) asked(x *Handle) (state State, request *Handle, ok bool) {
 	return state, l.handles[x.Parts[1]], ok
 }
 
-func readRequest(h *Handle) ([]string, bool) {
+func placeRequest(h *Handle, operation string) ([]string, bool) {
 	o, _ := h.Value.(object)
-	places, ok := names(o["read"])
+	places, ok := names(o[operation])
 	return places, ok && len(o) == 1
 }
 
@@ -64,12 +62,12 @@ func changeRequest(h *Handle) (int, bool) {
 }
 
 // read says what places hold.
-func (l *Log) read(x *Handle) (*Handle, error) {
+func (l *Log) read(x *Handle, operation string) (*Handle, error) {
 	state, request, ok := l.asked(x)
 	if !ok {
 		return nil, errInput
 	}
-	places, ok := readRequest(request)
+	places, ok := placeRequest(request, operation)
 	if !ok {
 		return nil, errInput
 	}
@@ -151,6 +149,9 @@ func (l *Log) put(x *Handle) (*Handle, error) {
 		if state.isNew(place) && (given == "" || length(given) > 100 || strings.Contains(given, "#")) {
 			return failed(fmt.Sprintf("%q cannot be the name of a new place", given)), nil
 		}
+		if l.v2 != nil && l.v2.policy != nil && held.act != n && !state.produced(place, held) {
+			return failed(fmt.Sprintf("%s was not left by act %d", place, held.act)), nil
+		}
 		next[place] = held
 	}
 	parts, changed := contents{}, object{}
@@ -217,4 +218,18 @@ func readOutput(h *Handle) (o Output, err error) {
 		o.put[place] = p
 	}
 	return o, nil
+}
+
+// An explicit producer restores an actual earlier pair. A crossing number
+// by itself (or zero with a value) cannot confer ownership.
+func (s State) produced(place string, h Held) bool {
+	if h.act == 0 {
+		return h.handle == ""
+	}
+	for _, past := range s.held[place] {
+		if past.Held == h && s.states[past.state].act == h.act {
+			return true
+		}
+	}
+	return false
 }

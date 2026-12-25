@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 )
 
@@ -19,9 +21,11 @@ type Supervisor struct {
 	log      *Log
 	file     *File
 	entry    Entry // what has happened and is not written yet
-	programs Programs
+	meter    meter
+	stop     func(string) int
 	cores    map[string]*Handle // by name
 	grants   map[grant]*Handle
+	suspend  func(int, *Handle, *Handle)
 	finished chan finished
 	running  int
 	out      io.Writer
@@ -39,8 +43,13 @@ func openLog(path string, steps *Steps) (*Log, *File, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	if !bytes.HasPrefix(data, []byte(header)) && !bytes.HasPrefix([]byte(header), data) {
+		file.disk.Close()
+		return nil, nil, errors.New("not a skai3-log-v1")
+	}
 	l, kept, err := readLog(data)
 	if err != nil {
+		file.disk.Close()
 		return nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if kept < len(data) {
@@ -51,18 +60,25 @@ func openLog(path string, steps *Steps) (*Log, *File, error) {
 
 func readLog(data []byte) (l *Log, kept int, err error) {
 	l = newLog()
-	kept, err = scan(data, func(e *Entry) error {
-		if err := l.know(e); err != nil {
-			return err
-		}
-		for _, c := range e.Crossings {
-			if err := l.take(c); err != nil {
-				return fmt.Errorf("crossing %d: %w", c.N, err)
+	kept, err = scan(data, l.accept)
+	return l, kept, err
+}
+
+func (l *Log) accept(e *Entry) error {
+	if err := l.know(e); err != nil {
+		return err
+	}
+	for _, c := range e.Crossings {
+		if l.v2 != nil {
+			if err := l.follows(c); err != nil {
+				return err
 			}
 		}
-		return nil
-	})
-	return l, kept, err
+		if err := l.take(c); err != nil {
+			return fmt.Errorf("crossing %d: %w", c.N, err)
+		}
+	}
+	return l.finishEntry(e)
 }
 
 // readCores gives every core's handle by name. Those in dir replace those built in.
@@ -254,21 +270,49 @@ func (s *Supervisor) act(id, by, core string, request object) (r reply, err erro
 	if err != nil {
 		return r, err
 	}
-	frame, _ := request["frame"].(string)
-	state, ok := s.log.states[frame]
+	x := s.log.handles[stringAt(request, "frame")]
+	if s.log.v2 != nil {
+		scene, _ := request["scene"].(object)
+		stateParts, ok := names(scene["parts"])
+		if !ok || !has(scene, "value", "parts") {
+			return r, errors.New("expected a scene handle")
+		}
+		x, err = newHandle(scene["value"], stateParts...)
+		if err != nil {
+			return r, err
+		}
+	}
+	state, ok := s.log.actState(x)
 	if !ok || state.core != core {
 		return r, fmt.Errorf("the frame is not a state of %s", core)
 	}
 	f := actor(by)
+	c := Crossing{F: f.Name, X: x.Name, Z: z.Name, ID: id}
+	if s.log.v2 != nil {
+		c.Session = stringAt(request, "session")
+		c.Receiving = s.log.v2.active
+		_, explicit := made["parts"]
+		c.OmittedParts = !explicit
+		if deps, present := request["dependencies"]; present {
+			var ok bool
+			if c.Dependencies, ok = names(deps); !ok {
+				return r, errors.New("invalid dependencies")
+			}
+		}
+		c.Delivery, _ = whole(request["delivery"])
+		if err := s.log.validateAct(c, x, z); err != nil {
+			return r, err
+		}
+	}
 	if n := s.log.acts[id]; n != 0 {
 		before := s.log.at(n)
-		if before.F != f.Name || before.X != frame || before.Z != z.Name {
+		if before.F != f.Name || before.X != c.X || before.Z != z.Name || before.Session != c.Session || before.Delivery != c.Delivery || before.OmittedParts != c.OmittedParts || !reflect.DeepEqual(before.Dependencies, c.Dependencies) {
 			return r, errors.New("this id was used for another act")
 		}
 		r.object = s.log.answer(n)
 		return r, nil
 	}
-	if s.log.shown[by][frame] == 0 {
+	if s.log.shown[by][state.name()] == 0 {
 		return r, fmt.Errorf("%s was not shown this frame", by)
 	}
 	if s.cores[core] == nil {
@@ -279,38 +323,61 @@ func (s *Supervisor) act(id, by, core string, request object) (r reply, err erro
 			return r, fmt.Errorf("a part is not recorded: %.80q", part)
 		}
 	}
-	s.add(nothing, f, z)
-	r.advance = s.record(Crossing{F: f.Name, X: frame, Z: z.Name, ID: id})
+	s.add(nothing, f, x, z)
+	r.advance = s.record(c)
 	return r, nil
 }
 
 // advance carries an action on from crossing n, until it has ended or has to wait for a command.
 func (s *Supervisor) advance(n int) error {
+	act, err := s.execute(n)
+	if err != nil || act == 0 {
+		return err
+	}
+	if err := s.commit(); err != nil {
+		return err
+	}
+	return s.send(s.log.at(act).ID, s.log.answer(act))
+}
+func (s *Supervisor) execute(n int) (int, error) {
 	for {
 		f, x, err := s.log.next(n, s)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if f == nil {
-			if err := s.commit(); err != nil {
-				return err
-			}
 			act := s.log.act(n)
-			return s.send(s.log.at(act).ID, s.log.answer(act))
+			s.meter.finish(act)
+			return act, nil
 		}
 		switch kind(f) {
+		case "core":
+			n, err = s.invoke(f, x, n)
+			if err != nil {
+				return 0, err
+			}
 		case "command":
 			s.add(f, x)
 			n = s.record(Crossing{F: f.Name, X: x.Name, After: n})
 			if err := s.commit(); err != nil {
-				return err
+				return 0, err
 			}
 			s.file.steps.hit()
+			if s.suspend != nil {
+				s.suspend(n, f, x)
+				return 0, nil
+			}
+			if s.finished == nil {
+				z := runCommand(f, x)
+				s.add(z)
+				s.record(Crossing{Of: n, Z: z.Name})
+				continue
+			}
 			s.running++
 			go func() { s.finished <- finished{n, runCommand(f, x)} }()
-			return nil
+			return 0, nil
 		case "authority":
-			z := s.log.refusal(n, x)
+			z := s.log.decision(n, x)
 			s.add(f, x, z)
 			n = s.record(Crossing{F: f.Name, X: x.Name, Z: z.Name, After: n})
 		default:
@@ -321,7 +388,7 @@ func (s *Supervisor) advance(n int) error {
 
 // give runs a function that repeats itself, and records it.
 func (s *Supervisor) give(f, x *Handle, after int) int {
-	made, err := s.log.run(f, x, &s.programs)
+	made, err := s.log.run(f, x)
 	if err != nil {
 		panic(err) // the supervisor gave its own operation something it does not take
 	}
@@ -351,8 +418,11 @@ func (s *Supervisor) record(c Crossing) int {
 
 // commit makes everything that has happened one line, and syncs it.
 func (s *Supervisor) commit() error {
-	if len(s.entry.Crossings) == 0 {
+	if len(s.entry.Crossings)+len(s.entry.Records) == 0 {
 		return nil
+	}
+	if s.log.v2 != nil && s.entry.Records == nil {
+		s.entry.Records = []object{}
 	}
 	s.log.entries++
 	s.entry.Seq = s.log.entries
