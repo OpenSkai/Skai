@@ -28,6 +28,11 @@ def run(input):
     if k == "types":
         v = input["parts"][3]["value"]["v"]
         return {"value": {"done": [type(e) for e in v]}, "parts": []}
+    if k == "deep":
+        d = 1
+        for i in range(1100):
+            d = [d]
+        return {"value": {"done": d}, "parts": []}
     bad = {
         "infinite": float("inf"),
         "nan": float("nan"),

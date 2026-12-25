@@ -1,0 +1,20 @@
+✖ One end: duz, the first act is unresolved (0.726125ms)
+✖ One end: dudu, the first act is unresolved (0.301375ms)
+✖ One end: duzdu, the first act is unresolved (0.2345ms)
+✖ One end: duz, the second act is unresolved (0.5635ms)
+✖ One end: dudu, the second act is unresolved (0.372917ms)
+✖ One end: duzdu, the second act is unresolved (0.542709ms)
+✖ One end: duz, the first act is unresolved and has ended by the next start (0.590292ms)
+✖ One end: duzdu, the first act is unresolved and has ended by the next start (0.536959ms)
+ℹ tests 45
+ℹ pass 37
+ℹ fail 8
+✖ failing tests:
+✖ One end: duz, the first act is unresolved (0.726125ms)
+✖ One end: dudu, the first act is unresolved (0.301375ms)
+✖ One end: duzdu, the first act is unresolved (0.2345ms)
+✖ One end: duz, the second act is unresolved (0.5635ms)
+✖ One end: dudu, the second act is unresolved (0.372917ms)
+✖ One end: duzdu, the second act is unresolved (0.542709ms)
+✖ One end: duz, the first act is unresolved and has ended by the next start (0.590292ms)
+✖ One end: duzdu, the first act is unresolved and has ended by the next start (0.536959ms)

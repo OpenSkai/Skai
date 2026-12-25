@@ -7,7 +7,10 @@ def run(input):
     memory, f, x, z = input["parts"]
     if memory["value"] == None:
         return begin(f["value"]["actor"], z)
-    if "undo" in memory["value"] and "put" not in memory["value"]:
+    stage = memory["value"]["stage"]
+    if stage == "scene":
+        return recall(memory, z)
+    if stage == "change":
         return found(memory, z)
     return compare(memory, z)
 
@@ -25,7 +28,7 @@ def begin(actor, made):
     if sorted(v) == ["undo"] and not parts:
         if type(v["undo"]) != "int":
             return refused("an undo names an act")
-        return ask("change", v["undo"], {"by": actor, "undo": v["undo"]}, [made["handle"]])
+        return ask("change", v["undo"], {"stage": "change", "by": actor, "undo": v["undo"]}, [made["handle"]])
     if sorted(v) == ["erase"]:
         places, doing = v["erase"], {}
     elif sorted(v) == ["as", "combine"]:
@@ -35,8 +38,8 @@ def begin(actor, made):
     why = wrong_places(places, parts)
     if why:
         return refused(why)
-    doing.update(by = actor, places = places)
-    return ask("read", places, doing, [made["handle"]] + parts)
+    doing.update(stage = "scene", by = actor, places = places)
+    return ask("seen", places, doing, [made["handle"]] + parts)
 
 def wrong_mark(v):
     points, color, size = v["points"], v["color"], v["size"]
@@ -64,6 +67,16 @@ def wrong_places(places, parts):
         return "it does not say what it saw in each place"
     return None
 
+# Was what is named there in the scene? Then: is it there now?
+
+def recall(memory, answer):
+    doing, named = memory["value"], memory["parts"][1:]
+    for place, handle in zip(doing["places"], named):
+        if held(answer, place)[0] != handle:
+            return refused("%s did not hold that when this was made" % place)
+    doing = dict(doing, stage = "now")
+    return ask("read", doing["places"], doing, memory["parts"])
+
 # An undo is told what the act changed, and has to know what is there now.
 
 def found(memory, state):
@@ -73,7 +86,7 @@ def found(memory, state):
     if state["value"]["by"] != doing["by"]:
         return refused("act %d is somebody else's" % doing["undo"])
     put = state["value"]["put"]
-    return ask("read", list(put), {"by": doing["by"], "undo": doing["undo"], "put": put}, [made] + state["parts"])
+    return ask("read", list(put), {"stage": "now", "by": doing["by"], "undo": doing["undo"], "put": put}, [made] + state["parts"])
 
 # The last step: does every place still hold what was named?
 
@@ -83,8 +96,7 @@ def compare(memory, answer):
     places = list(doing["put"]) if undo else doing["places"]
     there, lost = [], None
     for i, place in enumerate(places):
-        index, act = answer["value"][place]
-        now = None if index == None else answer["parts"][index]
+        now, act = held(answer, place)
         if now != None and now not in there + [made]:
             there.append(now)
         if undo:
@@ -113,6 +125,12 @@ def restore(doing, named):
             index = len(parts) - 1
         put[place] = [index, act]
     return done({"undone": doing["undo"]}, put, parts)
+
+# What a place holds, by an answer to "seen" or "read": a handle or None, and whose act left it so.
+
+def held(answer, place):
+    index, act = answer["value"][place]
+    return (None if index == None else answer["parts"][index], act)
 
 # What a core can return.
 

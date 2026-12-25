@@ -1,0 +1,89 @@
+✖ failing tests:
+
+test at ink/7-ends.test.js:15:3
+✖ One end: duz, the first act is unresolved (0.726125ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 0: 0 0 0 0 0
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/7-ends.test.js:15:3
+✖ One end: dudu, the first act is unresolved (0.301375ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 0: 0 0 0 0 0
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/7-ends.test.js:15:3
+✖ One end: duzdu, the first act is unresolved (0.2345ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 0: 0 0 0 0 0
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/7-ends.test.js:15:3
+✖ One end: duz, the second act is unresolved (0.5635ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    got      []
+    order 0: 0 0 0 0 0 0 0 0 0
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#101003', size: 1.25 } ],
+    got: []
+  }
+
+test at ink/7-ends.test.js:15:3
+✖ One end: dudu, the second act is unresolved (0.372917ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25},{"points":[[10.5,7.25],[10.6,7.25]],"color":"#102006","size":1.5}]
+    order 0: 0 0 0 0 0 0 0 0 0 0
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#101003', size: 1.25 } ],
+    got: [ { points: [Array], color: '#101003', size: 1.25 }, { points: [Array], color: '#102006', size: 1.5 } ]
+  }
+
+test at ink/7-ends.test.js:15:3
+✖ One end: duzdu, the second act is unresolved (0.542709ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    got      []
+    order 0: 0 0 0 0 0 0 0 0 0
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#101003', size: 1.25 } ],
+    got: []
+  }
+
+test at ink/7-ends.test.js:19:3
+✖ One end: duz, the first act is unresolved and has ended by the next start (0.590292ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 0: 0 0 0 0 0
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/7-ends.test.js:19:3
+✖ One end: duzdu, the first act is unresolved and has ended by the next start (0.536959ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 0: 0 0 0 0 0
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }

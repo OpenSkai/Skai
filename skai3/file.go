@@ -132,11 +132,16 @@ type Steps struct {
 	file           *File
 }
 
-func (s *Steps) hit() {
+func (s *Steps) hit() { s.hitAfter(func() {}) }
+
+// hitAfter counts the point after something that goes on beside the supervisor. Only if it
+// is to be killed there does it wait for that to be over.
+func (s *Steps) hitAfter(over func()) {
 	s.count++
 	if s.count != s.crashAt {
 		return
 	}
+	over()
 	if s.loseUnsynced {
 		_ = s.file.disk.Truncate(s.file.synced)
 	}

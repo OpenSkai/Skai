@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math/rand"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -52,7 +53,7 @@ func (s *slow) put(n int, by string, puts map[string]slot) {
 
 // act does what act n by somebody should do, and says how it should end. Why something is
 // lost is not a rule, so that is told.
-func (s *slow) act(n int, by string, value object, parts []string, why string) string {
+func (s *slow) act(n int, by string, scene map[string]slot, value object, parts []string, why string) string {
 	me := nameOf(value, parts...)
 	lose := func(places []string) string {
 		inside := []string{me}
@@ -99,6 +100,11 @@ func (s *slow) act(n int, by string, value object, parts []string, why string) s
 	if len(places) == 0 || len(places) != len(parts) {
 		return "refused"
 	}
+	for i, p := range places {
+		if scene[p].thing != parts[i] {
+			return "refused"
+		}
+	}
 	puts := map[string]slot{}
 	for i, p := range places {
 		if s.now()[p].thing != parts[i] {
@@ -115,11 +121,11 @@ func (s *slow) act(n int, by string, value object, parts []string, why string) s
 	return "landed"
 }
 
-func (s *slow) places() [][2]string {
-	out := [][2]string{}
-	for _, p := range s.filled {
+func (s *slow) places() []placed {
+	out := []placed{}
+	for rank, p := range s.filled {
 		if h := s.now()[p].thing; h != "" {
-			out = append(out, [2]string{p, h})
+			out = append(out, placed{p, h, rank})
 		}
 	}
 	return out
@@ -144,40 +150,59 @@ func TestS18RandomActs(t *testing.T) {
 			if seed == 0 {
 				name = "s18-random-acts"
 			}
-			w := newWorld(t, name)
+			w := newWorld(t, name, "-grants", grantsFile(t, editors()...))
 			w.fail = "nosync:"
 			w.start()
-			random(t, w, rand.New(rand.NewSource(seed)), 400)
+			random(t, w, rand.New(rand.NewSource(seed)), 400, nil)
 		})
 	}
 }
 
-func random(t *testing.T, w *world, r *rand.Rand, acts int) {
+// random has three actors act, and checks every answer and every look against the slow
+// version. It restarts now and then, unless something else is to follow each act.
+func random(t *testing.T, w *world, r *rand.Rand, acts int, each func(i int, got result)) {
+	quiet := w.quiet
+	w.quiet = true
 	s := &slow{states: []map[string]slot{{}}, acts: map[int]slowAct{}}
 	actors := []string{"human", "ai", "third"}
-	frames := map[string][]view{}
+	views := map[string][]view{}
+	scenes := map[string]map[string]slot{} // what was shown, by state
 	ends := map[string]int{}
-	last := 0
-	for i := range acts {
-		by := actors[r.Intn(3)]
-		if frames[by] == nil || r.Intn(3) == 0 {
-			v := w.look(by)
-			same(t, "places", v.Places, s.places())
-			same(t, "mine", v.Mine, s.mine(by))
-			frames[by] = append(frames[by], v)
+	last, step, differ := 0, 0, list{}
+	report := func() {
+		w.quiet = quiet
+		w.wrote("random acts, against the slow version", object{"test": t.Name(), "acts": acts}, object{"steps where they differ": differ, "ends": ends})
+	}
+	agree := func(what string, got, slow any) {
+		t.Helper()
+		if !reflect.DeepEqual(got, slow) {
+			differ = append(differ, object{"step": step, "of": what, "skai3": fmt.Sprint(got), "slow": fmt.Sprint(slow)})
+			report()
+			t.Fatal(differ)
 		}
-		// Mostly from the latest frame, sometimes from an old one.
-		f := frames[by][len(frames[by])-1]
+	}
+	for i := range acts {
+		step = i
+		by := actors[r.Intn(3)]
+		if views[by] == nil || r.Intn(3) == 0 {
+			v := w.look(by)
+			agree("places", v.Places, s.places())
+			agree("mine", v.Mine, s.mine(by))
+			views[by] = append(views[by], v)
+			scenes[v.State] = s.now()
+		}
+		// Mostly from the latest view, sometimes from an old one.
+		f := views[by][len(views[by])-1]
 		if r.Intn(4) == 0 {
-			f = frames[by][r.Intn(len(frames[by]))]
+			f = views[by][r.Intn(len(views[by]))]
 		}
 		var value object
 		var parts []string
 		some := func(n int) []string {
 			places := []string{}
 			for _, k := range r.Perm(len(f.Places))[:min(n, len(f.Places))] {
-				places = append(places, f.Places[k][0])
-				parts = append(parts, f.Places[k][1])
+				places = append(places, f.Places[k].place)
+				parts = append(parts, f.Places[k].handle)
 			}
 			return places
 		}
@@ -191,25 +216,38 @@ func random(t *testing.T, w *world, r *rand.Rand, acts int) {
 		case k < 11 && len(s.mine(by)) > 0:
 			mine := s.mine(by)
 			value = undo(mine[max(0, len(mine)-1-r.Intn(6))])
+		case k == 11 && i%2 == 0 && len(s.filled) > 0: // named whether it was seen or not
+			p := s.filled[r.Intn(len(s.filled))]
+			value, parts = object{"erase": []string{p}}, []string{nameOf(stroke(0, 0, float64(r.Intn(3)), 1))}
 		default:
 			value = undo(r.Intn(last + 2))
 		}
-		got := w.act(by, f.State, value, parts...)
+		w.session(by)
+		got := w.act(by, f, value, parts...)
 		why, _ := got.Done["lost"].(string)
-		want := s.act(got.Act, by, value, parts, why)
-		if _, ok := got.Done[want]; !ok {
-			t.Fatalf("act %d, %v by %s: want it %s, got %+v", i, value, by, want, got)
+		want := s.act(got.Act, by, scenes[f.State], value, parts, why)
+		end := got.Failed
+		for key := range got.Done {
+			end = key
 		}
+		agree(fmt.Sprintf("how %v by %s ends", value, by), end, want)
 		ends[want]++
 		last = got.Act
-		if i%97 == 96 {
+		if each != nil {
+			each(i, got)
+		} else if i%97 == 96 {
 			w.restart()
 		}
 	}
+	if each != nil {
+		report()
+		return
+	}
 	before := w.look("human")
-	same(t, "places", before.Places, s.places())
+	agree("places at the end", before.Places, s.places())
 	w.restart()
-	same(t, "after a restart", w.look("human"), before)
+	agree("a view after a restart", w.look("human").shows(), before.shows())
+	report()
 	w.stop()
 	w.verifies()
 	for _, end := range []string{"landed", "erased", "undone", "lost", "refused"} {

@@ -5,14 +5,15 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
-	"math/big"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,9 +21,8 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unicode/utf8"
-
-	"go.starlark.net/starlark"
 )
 
 //go:embed canvas.star
@@ -32,17 +32,21 @@ var canvasSrc string
 var outboxSrc string
 var FAULT = os.Getenv("FAKE_FAULT")
 
+const maxLine = 4 << 20
+
 type M = map[string]any
 type L = []any
 type H struct {
-	V any
-	P []string
+	V  any
+	P  []string
+	nm string
 }
 type X struct {
-	N         int
-	F, X, Z   string
-	After, Of int
-	ID        string
+	N              int
+	F, X, Z        string
+	After, Of      int
+	ID, Session    string
+	Delivery, Base int
 }
 type Held struct {
 	H   string // "" is empty
@@ -52,47 +56,123 @@ type Entry struct {
 	hs []any
 	xs []X
 }
-
-func sum(b string) string { s := sha256.Sum256([]byte(b)); return hex.EncodeToString(s[:]) }
-func (h *H) json() M      { return M{"value": h.V, "parts": h.P} }
-func (h *H) name() string { return "h/" + sum(canon(h.json())) }
-
-type Sup struct {
-	mu      sync.Mutex
-	handles map[string]*H
-	xs      []X
-	next    map[int]int
-	outs    map[int]string
-	ids     map[string]int
-	now     map[string]string // core -> state
-	places  map[string]map[string]Held
-	order   map[string][]string
-	coreOf  map[string]string
-	acts    map[int]string // act -> state
-	shown   map[string]map[string]int
-	f       *os.File
-	path    string
-	size    int64
-	synced  int64
-	seq     int
-	syncs   int
-	crash   int
-	steps   int
-	lose    bool
-	cores   map[string]string
-	grants  []grant
-	wg      sync.WaitGroup
-	outMu   sync.Mutex
+type Change struct {
+	place    string
+	was, now Held
+}
+type Past struct {
+	state, by string
+	act       int
+	ch        []Change
+}
+type Core struct {
+	name   string
+	now    string
+	places map[string]Held
+	held   map[string]bool
+	rank   map[string]int
+	hist   []Past
+	idx    map[string]int // state -> how many of hist made it
+}
+type View struct {
+	n         int
+	sess      string
+	to        string
+	state     string
+	core      string
+	follow    bool
+	x         string
+	installed bool
+	base      int
+}
+type Follow struct{ out, last int }
+type Sess struct {
+	name, actor string
+	conn        *Conn
+	follows     map[string]*Follow
+	ended       bool
+}
+type Config struct {
+	cores    map[string]string
+	commands map[string]string
+	edits    map[string]bool
+	studio   string
+	actor    string
+	log      string
 }
 type grant struct {
 	Actor, Name string
 	Command     []string
+	Edit        string
+}
+
+func sum(b string) string { s := sha256.Sum256([]byte(b)); return hex.EncodeToString(s[:]) }
+func (h *H) json() M {
+	if h.P == nil {
+		h.P = []string{}
+	}
+	return M{"value": h.V, "parts": h.P}
+}
+func (h *H) name() string {
+	if h.nm == "" {
+		h.nm = "h/" + sum(canon(h.json()))
+	}
+	return h.nm
+}
+func mk(v any, p ...string) *H { return &H{V: v, P: append([]string{}, p...)} }
+func op(n string) *H           { return mk(M{"supervisor": n}) }
+
+var nothing = mk(nil)
+
+type Sup struct {
+	handles  map[string]*H
+	xs       []X
+	next     map[int]int
+	outs     map[int]string
+	ids      map[string]int
+	cores    map[string]*Core
+	coreOf   map[string]string
+	acts     map[int]string
+	views    map[int]*View
+	sessions map[string]*Sess
+	order    []*Sess
+	config   string
+	cfg      Config
+	identity string
+	w        *Worker
+
+	f              *os.File
+	path           string
+	size, synced   int64
+	seq, syncs     int
+	crash, steps   int
+	lose           bool
+	stepMu         sync.Mutex
+	pending        []int
+	jobs           []func()
+	jobMu          sync.Mutex
+	jobCond        *sync.Cond
+	waiting        map[string]int // acts of an actor that wait for a command
+	running        int
+	ending         bool
+	code           int
+	conns          []*Conn
+	studio         []string
+	starts         int
+	unfinishedView bool
 }
 
 func newSup() *Sup {
-	return &Sup{handles: map[string]*H{}, next: map[int]int{}, outs: map[int]string{}, ids: map[string]int{}, now: map[string]string{}, places: map[string]map[string]Held{}, order: map[string][]string{}, coreOf: map[string]string{}, acts: map[int]string{}, shown: map[string]map[string]int{}, cores: map[string]string{"canvas": canvasSrc, "outbox": outboxSrc}}
+	s := &Sup{handles: map[string]*H{}, next: map[int]int{}, outs: map[int]string{}, ids: map[string]int{}, cores: map[string]*Core{}, coreOf: map[string]string{}, acts: map[int]string{}, views: map[int]*View{}, sessions: map[string]*Sess{}, waiting: map[string]int{}, w: &Worker{}}
+	s.jobCond = sync.NewCond(&s.jobMu)
+	return s
 }
+func fatal(e error) { fmt.Fprintln(os.Stderr, "skai3:", e); os.Exit(1) }
+
+// --- the file
 func (s *Sup) step() {
+	s.stepMu.Lock()
+	defer s.stepMu.Unlock()
 	s.steps++
 	if s.steps == s.crash {
 		if s.lose {
@@ -119,12 +199,6 @@ func (s *Sup) sync() {
 	s.syncs++
 	s.step()
 }
-func fatal(e error) { fmt.Fprintln(os.Stderr, "skai3:", e); os.Exit(1) }
-
-func op(n string) *H { return &H{M{"supervisor": n}, []string{}} }
-
-var nothing = &H{nil, []string{}}
-
 func (s *Sup) add(e *Entry, h *H) string {
 	n := h.name()
 	if _, ok := s.handles[n]; !ok {
@@ -133,26 +207,34 @@ func (s *Sup) add(e *Entry, h *H) string {
 	}
 	return n
 }
+func (x X) json() M {
+	m := M{"n": x.N}
+	for k, v := range map[string]string{"f": x.F, "x": x.X, "z": x.Z, "id": x.ID, "session": x.Session} {
+		if v != "" {
+			m[k] = v
+		}
+	}
+	for k, v := range map[string]int{"after": x.After, "of": x.Of, "delivery": x.Delivery, "base": x.Base} {
+		if v > 0 {
+			m[k] = v
+		}
+	}
+	return m
+}
 func (s *Sup) commit(e *Entry, sync bool) {
+	if len(e.xs) == 0 {
+		return
+	}
 	xs := L{}
 	for _, x := range e.xs {
-		m := M{"n": x.N}
-		for k, v := range map[string]string{"f": x.F, "x": x.X, "z": x.Z, "id": x.ID} {
-			if v != "" {
-				m[k] = v
-			}
-		}
-		if x.After > 0 {
-			m["after"] = x.After
-		}
-		if x.Of > 0 {
-			m["of"] = x.Of
-		}
-		xs = append(xs, m)
+		xs = append(xs, x.json())
 	}
 	s.seq++
 	if e.hs == nil {
 		e.hs = L{}
+	}
+	if FAULT == "stroke-grows" {
+		e.hs = append(e.hs, mk(M{"grown": strings.Repeat("x", s.seq), "seq": s.seq}).json())
 	}
 	if FAULT == "short-output" && len(e.hs) > 3 {
 		e.hs = e.hs[:len(e.hs)-1]
@@ -172,18 +254,19 @@ func (s *Sup) cross(e *Entry, x X) int {
 	}
 	return x.N
 }
-func (s *Sup) core(state string) string {
-	if c, ok := s.coreOf[state]; ok {
-		return c
-	}
-	if h := s.handles[state]; h != nil {
-		if m, ok := h.V.(M); ok && len(m) == 1 {
-			if c, ok := m["state"].(string); ok {
-				return c
-			}
+
+// An entry, with the reports that wait first in it. The act that names one of them is the same report.
+func (s *Sup) begin(but int) *Entry {
+	e := &Entry{}
+	for _, n := range s.pending {
+		if n == but && FAULT != "report-twice" {
+			continue
 		}
+		v := s.views[n]
+		s.cross(e, X{F: s.add(e, mk(M{"page": v.to})), X: v.x, Z: v.state, Session: v.sess, Delivery: n})
 	}
-	return ""
+	s.pending = nil
+	return e
 }
 func space(core string) string {
 	if FAULT == "shared-state" {
@@ -191,11 +274,58 @@ func space(core string) string {
 	}
 	return core
 }
-func (s *Sup) state(e *Entry, core string) string {
-	if n, ok := s.now[space(core)]; ok {
-		return n
+func (s *Sup) core(name string) *Core {
+	c := s.cores[name]
+	if c == nil {
+		c = &Core{name: name, now: mk(M{"state": name}).name(), places: map[string]Held{}, held: map[string]bool{}, rank: map[string]int{}, idx: map[string]int{}}
+		c.idx[c.now] = 0
+		s.cores[name], s.coreOf[c.now] = c, name
 	}
-	return s.add(e, &H{M{"state": space(core)}, []string{}})
+	return c
+}
+func (s *Sup) isState(n string) bool {
+	if _, ok := s.coreOf[n]; ok {
+		return true
+	}
+	if h := s.handles[n]; h != nil {
+		if m, ok := h.V.(M); ok && len(m) == 1 {
+			if c, ok := m["state"].(string); ok {
+				s.core(c)
+				return true
+			}
+		}
+	}
+	return false
+}
+func (s *Sup) state(e *Entry, core string) string {
+	c := s.core(space(core))
+	if len(c.hist) == 0 {
+		return s.add(e, mk(M{"state": c.name}))
+	}
+	return c.now
+}
+func heldKey(p string, h Held) string { return p + "\n" + h.H + "\n" + fmt.Sprint(h.Act) }
+func (s *Sup) setConfig(z string) {
+	h := s.handles[z]
+	v := h.V.(M)
+	c := Config{cores: map[string]string{}, commands: map[string]string{}, edits: map[string]bool{}, actor: str(v["actor"]), log: str(v["log"])}
+	for k, i := range v["cores"].(M) {
+		c.cores[k] = h.P[num2int(i)]
+	}
+	for _, x := range v["commands"].(L) {
+		p := h.P[num2int(x.(L)[1])]
+		c.commands[str(x.(L)[0])+"\n"+str(s.handles[p].V.(M)["name"])] = p
+	}
+	for _, x := range v["edits"].(L) {
+		c.edits[str(x.(L)[0])+"\n"+str(x.(L)[1])] = true
+	}
+	if v["studio"] != nil {
+		c.studio = h.P[num2int(v["studio"])]
+	}
+	s.config, s.cfg = z, c
+	if s.identity == "" {
+		s.identity = c.log
+	}
 }
 
 // The one way anything known about the log is made, live and on opening.
@@ -208,58 +338,60 @@ func (s *Sup) apply(x X) error {
 	if x.After > 0 {
 		s.next[x.After] = x.N
 	}
-	f := s.handles[x.F]
 	if x.ID != "" {
 		s.ids[x.ID] = x.N
 		return nil
 	}
-	m, _ := f.V.(M)
+	m, _ := s.handles[x.F].V.(M)
+	open := func(actor string) {
+		t := &Sess{name: fmt.Sprint("s", x.N), actor: actor, follows: map[string]*Follow{}}
+		s.sessions[t.name] = t
+		s.order = append(s.order, t)
+	}
+	if m["studio"] != nil {
+		open(str(s.handles[x.X].V.(M)["to"]))
+	}
 	switch m["supervisor"] {
+	case "boot":
+		s.setConfig(x.Z)
+	case "session":
+		open(str(s.handles[x.X].V.(M)["to"]))
 	case "look":
-		by := s.handles[x.X].V.(M)["to"].(string)
-		s.show(by, x.Z, x.N)
-	case "put":
 		in := s.handles[x.X]
-		z := s.handles[x.Z]
-		if zm := z.V.(M); zm["failed"] != nil {
+		if !s.isState(x.Z) {
+			return fmt.Errorf("crossing %d: not a state", x.N)
+		}
+		s.views[x.N] = &View{n: x.N, sess: x.Session, to: str(in.V.(M)["to"]), state: x.Z, core: s.coreOf[x.Z], follow: in.V.(M)["follow"] == true, x: x.X, base: x.Base}
+	case "put":
+		in, z := s.handles[x.X], s.handles[x.Z]
+		v, _ := z.V.(M)
+		if v == nil || v["failed"] != nil {
 			return nil
 		}
-		core := s.core(in.P[0])
-		if now, ok := s.now[core]; ok && now != in.P[0] || !ok && len(s.handles[in.P[0]].P) > 0 || z.P[0] != in.P[0] {
+		if len(in.P) == 0 || !s.isState(in.P[0]) {
+			return fmt.Errorf("crossing %d: a put on no state", x.N)
+		}
+		c := s.core(s.coreOf[in.P[0]])
+		if c.now != in.P[0] || len(z.P) == 0 || z.P[0] != in.P[0] {
 			return fmt.Errorf("crossing %d: a put that does not follow the state", x.N)
 		}
-		v := z.V.(M)
-		n := num2int(v["act"])
-		s.now[core], s.coreOf[x.Z], s.acts[n] = x.Z, core, x.Z
-		if s.places[core] == nil {
-			s.places[core] = map[string]Held{}
-		}
+		p := Past{state: x.Z, by: str(v["by"]), act: num2int(v["act"])}
 		put := v["put"].(M)
-		for _, p := range keysOf(put) {
-			h := held(put[p].(L)[1], z.P)
-			s.places[core][p] = h
-			seen := h.H == ""
-			for _, o := range s.order[core] {
-				seen = seen || o == p
+		for _, k := range keysOf(put) {
+			ch := Change{k, held(put[k].(L)[0], z.P), held(put[k].(L)[1], z.P)}
+			c.places[k] = ch.now
+			if _, ok := c.rank[k]; !ok && (ch.now.H != "" || FAULT == "order-by-put") {
+				c.rank[k] = len(c.rank)
 			}
-			if !seen {
-				s.order[core] = append(s.order[core], p)
-			}
+			c.held[heldKey(k, ch.now)] = true
+			p.ch = append(p.ch, ch)
 		}
-		by := v["by"].(string)
-		if _, ok := s.shown[by][in.P[0]]; ok || FAULT == "always-shown" {
-			s.show(by, x.Z, x.N)
-		}
+		c.hist = append(c.hist, p)
+		c.now = x.Z
+		c.idx[x.Z] = len(c.hist)
+		s.coreOf[x.Z], s.acts[p.act] = c.name, x.Z
 	}
 	return nil
-}
-func (s *Sup) show(by, st string, n int) {
-	if s.shown[by] == nil {
-		s.shown[by] = map[string]int{}
-	}
-	if _, ok := s.shown[by][st]; !ok {
-		s.shown[by][st] = n
-	}
 }
 func num2int(v any) int {
 	switch v := v.(type) {
@@ -270,257 +402,13 @@ func num2int(v any) int {
 	}
 	return 0
 }
+func str(v any) string { t, _ := v.(string); return t }
 func held(v any, parts []string) Held {
 	l := v.(L)
 	if l[0] == nil {
 		return Held{"", num2int(l[1])}
 	}
 	return Held{parts[num2int(l[0])], num2int(l[1])}
-}
-
-// Starlark.
-func toStar(v any) starlark.Value {
-	switch v := v.(type) {
-	case nil:
-		return starlark.None
-	case bool:
-		return starlark.Bool(v)
-	case int:
-		return starlark.MakeInt(v)
-	case float64:
-		if v == math.Trunc(v) {
-			i, _ := new(big.Float).SetFloat64(v).Int(nil)
-			return starlark.MakeBigInt(i)
-		}
-		return starlark.Float(v)
-	case string:
-		return starlark.String(v)
-	case []string:
-		l := []starlark.Value{}
-		for _, x := range v {
-			l = append(l, starlark.String(x))
-		}
-		return starlark.NewList(l)
-	case L:
-		l := []starlark.Value{}
-		for _, x := range v {
-			l = append(l, toStar(x))
-		}
-		return starlark.NewList(l)
-	case M:
-		d := starlark.NewDict(len(v))
-		for _, k := range keysOf(v) {
-			d.SetKey(starlark.String(k), toStar(v[k]))
-		}
-		return d
-	}
-	panic("toStar")
-}
-func fromStar(v starlark.Value, deep int) (any, error) {
-	bad := errors.New("not JSON: " + v.Type())
-	if deep > 200 {
-		return nil, bad
-	}
-	switch v := v.(type) {
-	case starlark.NoneType:
-		return nil, nil
-	case starlark.Bool:
-		return bool(v), nil
-	case starlark.Int:
-		f, _ := new(big.Float).SetInt(v.BigInt()).Float64()
-		if math.IsInf(f, 0) {
-			return nil, bad
-		}
-		if i, _ := new(big.Float).SetFloat64(f).Int(nil); i.Cmp(v.BigInt()) != 0 && FAULT != "rounds" {
-			return nil, bad
-		}
-		return f, nil
-	case starlark.Float:
-		if math.IsInf(float64(v), 0) || math.IsNaN(float64(v)) {
-			return nil, bad
-		}
-		return float64(v), nil
-	case starlark.String:
-		if !utf8.ValidString(string(v)) {
-			return nil, bad
-		}
-		return string(v), nil
-	case starlark.Indexable: // list, tuple
-		if _, ok := v.(starlark.Iterable); !ok {
-			return nil, bad
-		}
-		l := L{}
-		for i := 0; i < v.Len(); i++ {
-			x, e := fromStar(v.Index(i), deep+1)
-			if e != nil {
-				return nil, e
-			}
-			l = append(l, x)
-		}
-		return l, nil
-	case *starlark.Dict:
-		m := M{}
-		for _, kv := range v.Items() {
-			k, ok := kv[0].(starlark.String)
-			if !ok || !utf8.ValidString(string(k)) {
-				return nil, bad
-			}
-			x, e := fromStar(kv[1], deep+1)
-			if e != nil {
-				return nil, e
-			}
-			m[string(k)] = x
-		}
-		return m, nil
-	}
-	return nil, bad
-}
-func failed(why string, ret starlark.Value) []*H {
-	m := M{"failed": why}
-	if ret != nil && ret != starlark.None {
-		if j, e := fromStar(ret, 0); e == nil {
-			m["returned"] = j
-		} else {
-			m["returned"] = strings.ToValidUTF8(ret.String(), "?")
-		}
-	}
-	return []*H{{m, []string{}}}
-}
-
-// Runs a core. The last handle is its output, those before it are new parts.
-func (s *Sup) runCore(name, source, x string) []*H {
-	in := s.handles[x]
-	known := map[string]bool{}
-	parts := L{}
-	for _, p := range in.P {
-		h := s.handles[p]
-		known[p] = true
-		for _, q := range h.P {
-			known[q] = true
-		}
-		parts = append(parts, M{"handle": p, "value": h.V, "parts": h.P})
-	}
-	th := &starlark.Thread{Print: func(*starlark.Thread, string) {}}
-	if FAULT == "prints" {
-		th.Print = func(_ *starlark.Thread, m string) { fmt.Println(m) }
-	}
-	th.SetMaxExecutionSteps(1000000)
-	g, err := starlark.ExecFile(th, name+".star", source, nil)
-	if err != nil {
-		return failed(err.Error(), nil)
-	}
-	fn, ok := g["run"].(starlark.Callable)
-	if !ok {
-		return failed("no run", nil)
-	}
-	ret, err := starlark.Call(th, fn, starlark.Tuple{toStar(M{"value": in.V, "parts": parts})}, nil)
-	if err != nil {
-		return failed(err.Error(), nil)
-	}
-	j, err := fromStar(ret, 0)
-	if err != nil {
-		return failed(err.Error(), ret)
-	}
-	hs := []*H{}
-	var build func(v any, top bool) (string, error)
-	build = func(v any, top bool) (string, error) {
-		if n, ok := v.(string); ok && !top {
-			if !known[n] {
-				return "", errors.New("a part that was not in its input: " + n)
-			}
-			return n, nil
-		}
-		m, ok := v.(M)
-		if !ok || len(m) != 2 {
-			return "", errors.New("not a handle")
-		}
-		val, a := m["value"]
-		ps, b := m["parts"].(L)
-		if !a || !b {
-			return "", errors.New("not a handle")
-		}
-		h := &H{val, []string{}}
-		for _, p := range ps {
-			n, e := build(p, false)
-			if e != nil {
-				return "", e
-			}
-			h.P = append(h.P, n)
-		}
-		hs = append(hs, h)
-		return h.name(), nil
-	}
-	if _, e := build(j, true); e != nil {
-		return failed(e.Error(), ret)
-	}
-	out := hs[len(hs)-1]
-	m, ok := out.V.(M)
-	if !ok {
-		return failed("not a form", ret)
-	}
-	if a, has := m["ask"]; has {
-		if _, str := a.(string); !str || len(m) != 1 || len(out.P) != 2 {
-			return failed("not an ask", ret)
-		}
-		return hs
-	}
-	_, d := m["done"]
-	put, p := m["put"]
-	if !d || (p && len(m) != 2) || (!p && len(m) != 1) {
-		return failed("not a form", ret)
-	}
-	if p {
-		pm, ok := put.(M)
-		if !ok {
-			return failed("put is not places", ret)
-		}
-		index := func(v any) bool {
-			f, ok := v.(float64)
-			return v == nil || ok && f == math.Trunc(f) && f >= 0 && int(f) < len(out.P)
-		}
-		for _, v := range pm {
-			if l, ok := v.(L); ok {
-				if len(l) == 2 && index(l[0]) {
-					if f, ok := l[1].(float64); ok && f == math.Trunc(f) {
-						continue
-					}
-				}
-			} else if index(v) {
-				continue
-			}
-			return failed("a wrong index", ret)
-		}
-	}
-	return hs
-}
-
-func reads(v any) ([]string, bool) {
-	m, ok := v.(M)
-	if !ok || len(m) != 1 {
-		return nil, false
-	}
-	l, ok := m["read"].(L)
-	if !ok {
-		return nil, false
-	}
-	ps := []string{}
-	for _, x := range l {
-		p, ok := x.(string)
-		if !ok {
-			return nil, false
-		}
-		ps = append(ps, p)
-	}
-	sort.Strings(ps)
-	return ps, true
-}
-func changes(v any) (int, bool) {
-	m, ok := v.(M)
-	if !ok || len(m) != 1 {
-		return 0, false
-	}
-	f, ok := m["change"].(float64)
-	return int(f), ok && f == math.Trunc(f)
 }
 
 type list struct{ p []string }
@@ -537,43 +425,237 @@ func (l *list) at(h string) any {
 	l.p = append(l.p, h)
 	return len(l.p) - 1
 }
-func (s *Sup) doRead(core string, ps []string) *H {
+
+// --- an action. what() says what has to come next, took() what did.
+type Act struct {
+	n, last            int
+	by, core, sess     string
+	f, x, z, mem       string
+	scene, sceneState  string
+	asks               int
+	ask, req, cmd, out string
+	reads              []string
+	id, phase          string
+	used               time.Duration
+}
+type Next struct {
+	f, x *H
+	z    func() ([]*H, string) // nil if it is a command. The string is why a worker was stopped.
+}
+
+func one(h *H) func() ([]*H, string) { return func() ([]*H, string) { return []*H{h}, "" } }
+func names(v any, k string) ([]string, bool) {
+	m, ok := v.(M)
+	if !ok || len(m) != 1 {
+		return nil, false
+	}
+	l, ok := m[k].(L)
+	if !ok {
+		return nil, false
+	}
+	ps := []string{}
+	for _, x := range l {
+		p, ok := x.(string)
+		if !ok {
+			return nil, false
+		}
+		ps = append(ps, p)
+	}
+	return ps, true
+}
+func answerOf(at func(string) Held, ps []string) *H {
 	l, v := &list{[]string{}}, M{}
+	m := M{}
 	for _, p := range ps {
-		h := s.places[core][p]
+		m[p] = true
+	}
+	for _, p := range keysOf(m) {
+		h := at(p)
 		v[p] = L{l.at(h.H), h.Act}
 	}
-	return &H{v, l.p}
+	return mk(v, l.p...)
 }
-func (s *Sup) doChange(core string, n int) *H {
-	if st, ok := s.acts[n]; ok && s.coreOf[st] == core {
-		return s.handles[st]
+
+// What a core's places held after the first k acts.
+func (c *Core) at(k int) map[string]Held {
+	if k == len(c.hist) {
+		return c.places
 	}
-	return nothing
+	m := map[string]Held{}
+	for _, p := range c.hist[:k] {
+		for _, ch := range p.ch {
+			m[ch.place] = ch.now
+		}
+	}
+	return m
 }
-func (s *Sup) doPut(core string, in *H, coreRan bool) *H {
-	fail := func(w string) *H { return &H{M{"failed": w}, []string{}} }
-	v := in.V.(M)
-	n, by := num2int(v["act"]), v["by"].(string)
+func (s *Sup) actor(n int) string {
+	if n < 1 || n > len(s.xs) {
+		return ""
+	}
+	h := s.handles[s.xs[n-1].F]
+	if h == nil {
+		return ""
+	}
+	m, _ := h.V.(M)
+	return str(m["actor"])
+}
+
+// The changes a put asks for: raw names to what they would hold.
+func (s *Sup) wants(a *Act) map[string]Held {
+	out, to := s.handles[a.out], map[string]Held{}
+	for raw, x := range out.V.(M)["put"].(M) {
+		h := Held{"", a.n}
+		if l, ok := x.(L); ok {
+			h = held(l, out.P)
+		} else if x != nil {
+			h.H = out.P[num2int(x)]
+		}
+		to[raw] = h
+	}
+	return to
+}
+func (s *Sup) others(a *Act) []string {
+	c, m := s.core(space(a.core)), M{}
+	for raw, h := range s.wants(a) {
+		p := strings.ReplaceAll(raw, "*", fmt.Sprint("#", a.n))
+		now := c.places[p]
+		if now != h && now.Act != 0 && s.actor(now.Act) != a.by {
+			m[p] = true
+		}
+	}
+	if FAULT == "no-edit-grant" {
+		return nil
+	}
+	return keysOf(m)
+}
+func (s *Sup) what(a *Act) *Next {
+	st := s.core(space(a.core))
+	now := mk(M{"state": st.name})
+	if len(st.hist) > 0 {
+		now = s.handles[st.now]
+	}
+	req := s.handles[a.req]
+	switch a.phase {
+	case "core":
+		src, x := s.handles[s.cfg.cores[a.core]], mk("step", a.mem, a.f, a.x, a.z)
+		return &Next{src, x, func() ([]*H, string) { return s.runCore(a, src, x) }}
+	case "ask":
+		g := s.cfg.commands[a.by+"\n"+a.ask]
+		if FAULT == "any-actor" && g == "" {
+			for k, v := range s.cfg.commands {
+				if strings.HasSuffix(k, "\n"+a.ask) {
+					g = v
+				}
+			}
+		}
+		if a.asks <= 100 {
+			if ps, ok := names(req.V, a.ask); ok && (a.ask == "read" || a.ask == "seen") {
+				if a.ask == "seen" && FAULT != "seen-is-now" {
+					past := st.at(st.idx[a.sceneState])
+					return &Next{op("seen"), mk("then", a.scene, a.req), one(answerOf(func(p string) Held { return past[p] }, ps))}
+				}
+				return &Next{op(a.ask), mk(map[string]any{"read": "now", "seen": "then"}[a.ask], map[string]string{"read": now.name(), "seen": a.scene}[a.ask], a.req), one(answerOf(func(p string) Held { return st.places[p] }, ps))}
+			}
+			if m, ok := req.V.(M); ok && a.ask == "change" && len(m) == 1 {
+				if f, ok := m["change"].(float64); ok && f == math.Trunc(f) {
+					z := nothing
+					if t, ok := s.acts[int(f)]; ok && s.coreOf[t] == st.name {
+						z = s.handles[t]
+					}
+					return &Next{op("change"), mk("now", now.name(), a.req), one(z)}
+				}
+			}
+		}
+		x, z := mk(M{"actor": a.by, "asked": a.ask, "ask": a.asks}, s.config, a.req), mk(M{"denied": "not granted"})
+		if a.asks > 100 {
+			z = mk(M{"failed": "too many asks"})
+		} else if g != "" {
+			z = mk(M{"granted": a.ask}, g)
+		}
+		return &Next{op("authority"), x, one(z)}
+	case "start":
+		return &Next{s.handles[a.cmd], req, nil}
+	case "edit":
+		z, l := mk(M{"failed": "somebody else left what this would change"}), L{}
+		if s.cfg.edits[a.by+"\n"+a.core] {
+			for _, p := range s.others(a) {
+				l = append(l, p)
+			}
+			z = mk(M{"granted": l})
+		}
+		return &Next{op("authority"), mk(M{"actor": a.by, "act": a.n, "edit": a.core}, s.config, now.name(), a.out), one(z)}
+	case "put":
+		return &Next{op("put"), mk(M{"act": a.n, "by": a.by}, append([]string{now.name(), a.out}, a.reads...)...), one(s.doPut(a, st, now.name()))}
+	}
+	return nil
+}
+func (s *Sup) took(a *Act, x X) {
+	a.last = x.N
+	f, z := s.handles[x.F], s.handles[x.Z]
+	if z == nil {
+		z = nothing
+	}
+	was := a.phase
+	switch was {
+	case "core":
+		v, _ := z.V.(M)
+		a.phase = "end"
+		if t, ok := v["ask"].(string); ok && len(z.P) == 2 && v["failed"] == nil {
+			a.phase, a.ask, a.mem, a.req = "ask", t, z.P[0], z.P[1]
+			a.asks++
+		} else if p, _ := v["put"].(M); len(p) > 0 {
+			a.phase, a.out = "put", x.Z
+			if len(s.others(a)) > 0 {
+				a.phase = "edit"
+			}
+		}
+	case "ask":
+		a.phase, a.f, a.x, a.z = "core", x.F, x.X, x.Z
+		m, _ := f.V.(M)
+		if m["supervisor"] == "read" {
+			a.reads = append(a.reads, x.Z)
+			if FAULT == "one-read" {
+				a.reads = a.reads[:1]
+			}
+		}
+		if v, _ := z.V.(M); m["supervisor"] == "authority" {
+			if v["failed"] != nil {
+				a.phase = "end"
+			} else if v["granted"] != nil && len(z.P) == 1 {
+				a.phase, a.cmd = "start", z.P[0]
+			}
+		}
+	case "start":
+		a.phase = "running"
+	case "edit":
+		a.phase = "put"
+		if v, _ := z.V.(M); v["failed"] != nil {
+			a.phase = "end"
+		}
+	default:
+		a.phase = "end"
+	}
+}
+func (s *Sup) doPut(a *Act, c *Core, from string) *H {
+	fail := func(w string) *H { return mk(M{"failed": w}) }
 	last := map[string]Held{}
-	for _, r := range in.P[2:] {
+	for _, r := range a.reads {
 		h := s.handles[r]
-		for p, x := range h.V.(M) {
+		v, _ := h.V.(M)
+		for p, x := range v {
 			last[p] = held(x, h.P)
 		}
 	}
 	for p, h := range last {
-		if s.places[core][p] != h && FAULT != "no-put-recheck" {
+		if c.places[p] != h && FAULT != "no-put-recheck" {
 			return fail(p + " changed")
 		}
 	}
-	out := s.handles[in.P[1]]
-	put := out.V.(M)["put"].(M)
-	to := map[string]Held{}
-	names := []string{}
-	for raw, x := range put {
-		name := strings.ReplaceAll(raw, "*", fmt.Sprint("#", n))
-		_, known := s.places[core][name]
+	to, ks := map[string]Held{}, M{}
+	for raw, h := range s.wants(a) {
+		name := strings.ReplaceAll(raw, "*", fmt.Sprint("#", a.n))
+		_, known := c.places[name]
 		if c := utf8.RuneCountInString(raw); c < 1 || c > 100 {
 			return fail("the length of a name")
 		}
@@ -583,381 +665,253 @@ func (s *Sup) doPut(core string, in *H, coreRan bool) *H {
 		if _, twice := to[name]; twice {
 			return fail("a name twice")
 		}
-		h := Held{"", n}
-		if l, ok := x.(L); ok {
-			h = held(l, out.P)
-			if h.Act < 0 || h.Act > n {
-				return fail("no such act")
-			}
-		} else if x != nil {
-			h.H = out.P[num2int(x)]
+		if h.Act != a.n && h != (Held{}) && !c.held[heldKey(name, h)] && FAULT != "any-held" {
+			return fail("it never held that")
 		}
 		to[name] = h
-		names = append(names, name)
+		ks[name] = true
 	}
-	sort.Strings(names)
-	l, ps := &list{[]string{in.P[0]}}, M{}
-	for _, p := range names {
-		w := s.places[core][p]
-		a := L{l.at(w.H), w.Act}
-		ps[p] = L{a, L{l.at(to[p].H), to[p].Act}}
+	l, put := &list{[]string{from}}, M{}
+	for _, p := range keysOf(ks) {
+		w := c.places[p]
+		was := L{l.at(w.H), w.Act}
+		put[p] = L{was, L{l.at(to[p].H), to[p].Act}}
 	}
-	return &H{M{"act": n, "by": by, "put": ps}, l.p}
+	return mk(M{"act": a.n, "by": a.by, "put": put}, l.p...)
 }
 
-// An action under way.
-type Act struct {
-	n, last          int
-	by, core, coreH  string
-	f, x, z, mem     string
-	asks             int
-	reads            []string
-	id, req, started string
-	pending          []M
-}
-
-func (s *Sup) coreCross(e *Entry, a *Act) *H {
-	src := s.handles[a.coreH].V.(M)["source"].(string)
-	x := s.add(e, &H{"step", []string{a.mem, a.f, a.x, a.z}})
-	hs := s.runCore(a.core, src, x)
-	z := ""
-	for _, h := range hs {
-		z = s.add(e, h)
-	}
-	a.last = s.cross(e, X{F: a.coreH, X: x, Z: z, After: a.last})
-	if FAULT == "partial-publish" {
-		s.commit(e, true)
-	}
-	return hs[len(hs)-1]
-}
-
-// Goes on until the action ends (true) or has started a command.
-func (s *Sup) goOn(e *Entry, a *Act) (bool, *grant) {
+// Goes on until the action ends or has started a command, and commits.
+func (s *Sup) carry(e *Entry, a *Act, answer func(M)) {
 	for {
-		out := s.coreCross(e, a)
-		m := out.V.(M)
-		if m["failed"] != nil {
+		if FAULT == "partial-publish" {
+			s.commit(e, true)
+		}
+		n := s.what(a)
+		if n == nil {
 			break
 		}
-		if ask, ok := m["ask"].(string); ok {
-			a.asks++
-			a.mem, a.req = out.P[0], out.P[1]
-			q := s.handles[a.req]
-			sup := func(f string, x *H, z *H) {
-				a.f, a.x, a.z = s.add(e, op(f)), s.add(e, x), s.add(e, z)
-				a.last = s.cross(e, X{F: a.f, X: a.x, Z: a.z, After: a.last})
-			}
-			auth := func(k, why string) {
-				sup("authority", &H{M{"actor": a.by, "asked": ask}, []string{a.req}}, &H{M{k: why}, []string{}})
-			}
-			if a.asks > 100 {
-				auth("failed", "too many asks")
-				break
-			}
-			core := space(a.core)
-			if ask == "read" {
-				if ps, ok := reads(q.V); ok {
-					z := s.doRead(core, ps)
-					sup("read", &H{"now", []string{s.state(e, a.core), a.req}}, z)
-					a.reads = append(a.reads, a.z)
+		for _, p := range n.x.P {
+			if s.handles[p] == nil {
+				if p == nothing.name() {
+					s.add(e, nothing)
 				} else {
-					auth("denied", "makes no sense")
-				}
-				continue
-			}
-			if ask == "change" {
-				if n, ok := changes(q.V); ok {
-					sup("change", &H{"now", []string{s.state(e, a.core), a.req}}, s.doChange(core, n))
-				} else {
-					auth("denied", "makes no sense")
-				}
-				continue
-			}
-			var g *grant
-			for i := range s.grants {
-				if s.grants[i].Name == ask && (s.grants[i].Actor == a.by || FAULT == "any-actor") {
-					g = &s.grants[i]
+					s.state(e, a.core)
 				}
 			}
-			if g == nil {
-				auth("denied", "not granted")
-				continue
-			}
-			a.f, a.x = s.add(e, &H{M{"command": g.Command, "name": g.Name}, []string{}}), a.req
-			a.last = s.cross(e, X{F: a.f, X: a.x, After: a.last})
+		}
+		x := X{F: s.add(e, n.f), X: s.add(e, n.x), After: a.last}
+		if n.z == nil {
+			x.N = s.cross(e, x)
+			s.took(a, x)
 			s.commit(e, FAULT != "no-sync-before-command")
-			return false, g
+			s.command(a, answer)
+			// The act may have been a report, and the state had moved on.
+			e = s.begin(0)
+			vs := s.follow(e)
+			s.commit(e, true)
+			s.send(vs)
+			return
 		}
-		if p, _ := m["put"].(M); len(p) > 0 {
-			ps := append([]string{s.state(e, a.core), out.name()}, a.reads...)
-			if FAULT == "one-read" && len(a.reads) > 1 {
-				ps = ps[:3]
-			}
-			x := s.add(e, &H{M{"act": a.n, "by": a.by}, ps})
-			z := s.add(e, s.doPut(space(a.core), s.handles[x], false))
-			s.cross(e, X{F: s.add(e, op("put")), X: x, Z: z, After: a.last})
+		hs, _ := n.z()
+		for _, h := range hs {
+			x.Z = s.add(e, h)
 		}
-		break
+		x.N = s.cross(e, x)
+		s.took(a, x)
 	}
+	vs := s.follow(e)
 	s.commit(e, FAULT != "answer-before-sync")
-	return true, nil
+	if FAULT == "view-first" {
+		s.send(vs)
+		vs = nil
+	}
+	answer(s.answer(a.id, a.n))
+	if FAULT == "answer-before-sync" {
+		s.sync()
+	}
+	s.send(vs)
 }
-func runCommand(g *grant, in string) *H {
-	c := exec.Command(g.Command[0], g.Command[1:]...)
+func (s *Sup) command(a *Act, answer func(M)) {
+	argv := []string{}
+	for _, x := range s.handles[a.cmd].V.(M)["command"].(L) {
+		argv = append(argv, str(x))
+	}
+	in := canon(s.handles[a.req].json())
+	s.running++
+	s.waiting[a.by]++
+	work := func() *H { s.step(); z := runCommand(argv, in); s.step(); return z }
+	then := func(z *H) {
+		s.running--
+		if FAULT != "stays-busy" {
+			s.waiting[a.by]--
+		}
+		e := s.begin(0)
+		n := s.add(e, z)
+		start := a.last
+		s.cross(e, X{Of: start, Z: n})
+		a.phase, a.f, a.x, a.z = "core", s.xs[start-1].F, s.xs[start-1].X, n
+		s.carry(e, a, answer)
+	}
+	if FAULT == "slow-blocks" {
+		z := work()
+		s.job(func() { then(z) })
+		return
+	}
+	go func() { z := work(); s.job(func() { then(z) }) }()
+}
+func runCommand(argv []string, in string) *H {
+	c := exec.Command(argv[0], argv[1:]...)
 	var o, e bytes.Buffer
 	c.Stdin, c.Stdout, c.Stderr = strings.NewReader(in), &o, &e
 	err := c.Run()
 	var ee *exec.ExitError
-	if err != nil && (!errors.As(err, &ee) || ee.ExitCode() < 0) {
-		return &H{M{"unrun": err.Error()}, []string{}}
+	if c.ProcessState == nil || errors.As(err, &ee) && ee.ExitCode() < 0 {
+		return mk(M{"unrun": fmt.Sprint(err)})
 	}
 	v, jerr := parse(o.String())
 	if jerr != nil {
 		v = strings.ToValidUTF8(o.String(), "\uFFFD")
 	}
-	return &H{M{"exit": c.ProcessState.ExitCode(), "output": v, "stderr": strings.ToValidUTF8(e.String(), "\uFFFD")}, []string{}}
+	return mk(M{"exit": c.ProcessState.ExitCode(), "output": v, "stderr": strings.ToValidUTF8(e.String(), "\uFFFD")})
 }
 
 // The answer to act n, from the log.
 func (s *Sup) answer(id string, n int) M {
-	a := s.xs[n-1]
-	by := s.handles[a.F].V.(M)["actor"].(string)
 	r := M{"id": id, "act": n}
 	last := n
-	var out *H
+	var done any
 	for {
 		x := s.xs[last-1]
 		if x.Z == "" && s.outs[last] == "" {
 			r["unresolved"] = last
 			return r
 		}
-		if nx := s.next[last]; nx > 0 {
-			if m, ok := s.handles[s.xs[nx-1].Z]; ok {
-				if v, ok := m.V.(M); ok && v["done"] != nil {
-					out = m
-				} else if _, ok := v["done"]; ok {
-					out = m
-				}
-			}
-			last = nx
-			continue
+		nx := s.next[last]
+		if nx == 0 {
+			break
 		}
-		break
+		if z := s.handles[s.xs[nx-1].Z]; z != nil {
+			if v, ok := z.V.(M); ok && s.isCore(nx) {
+				done = v["done"]
+			}
+		}
+		last = nx
 	}
-	z := s.handles[s.xs[last-1].Z]
-	if m := z.V.(M); m["failed"] != nil {
+	if m, _ := s.handles[s.xs[last-1].Z].V.(M); m["failed"] != nil {
 		r["failed"] = m["failed"]
 		return r
 	}
-	r["done"], r["state"], r["frame"] = out.V.(M)["done"], nil, a.X
+	r["done"], r["state"] = done, nil
 	if st, ok := s.acts[n]; ok {
 		r["state"] = st
-		if k, ok := s.shown[by][s.handles[st].P[0]]; ok && (k < last || FAULT == "frame-now") || FAULT == "always-shown" {
-			r["frame"] = st
-		}
 	}
 	return r
 }
-func (s *Sup) reply(m M) {
-	s.outMu.Lock()
-	defer s.outMu.Unlock()
-	s.step()
-	os.Stdout.WriteString(canon(m) + "\n")
-	s.step()
-}
-func size(v any, max int) (string, bool) {
-	t, ok := v.(string)
-	n := utf8.RuneCountInString(t)
-	return t, ok && n >= 1 && n <= max
+func (s *Sup) isCore(n int) bool {
+	m, _ := s.handles[s.xs[n-1].F].V.(M)
+	return m["core"] != nil
 }
 
-func (s *Sup) handle(line string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	v, err := parse(line)
-	m, ok := v.(M)
-	if err != nil || !ok {
-		var loose struct{ Id any }
-		json.Unmarshal([]byte(line), &loose)
-		s.reply(M{"id": loose.Id, "error": "not JSON"})
-		return
+// --- views
+func (s *Sup) prepare(e *Entry, t *Sess, core, state string, follow bool, base int) *View {
+	in := mk(M{"to": t.actor, "version": 1, "follow": follow}, state)
+	if base > 0 {
+		in.P = append(in.P, s.views[base].state)
 	}
-	bad := func(w string) { s.reply(M{"id": m["id"], "error": w}) }
-	id, ok := size(m["id"], 200)
-	if !ok {
-		bad("id")
-		return
+	n := s.cross(e, X{F: s.add(e, op("look")), X: s.add(e, in), Z: state, Session: t.name, Base: base})
+	if follow {
+		last := 0
+		if f := t.follows[core]; f != nil {
+			last = f.last
+		}
+		t.follows[core] = &Follow{n, last}
 	}
-	switch m["op"] {
-	case "stats":
-		n := 0
-		open := L{}
-		for _, x := range s.xs {
-			n++
-			if x.Z == "" && s.outs[x.N] == "" {
-				open = append(open, x.N)
+	return s.views[n]
+}
+
+// The views that are due now.
+func (s *Sup) follow(e *Entry) []*View {
+	out := []*View{}
+	for _, t := range s.order {
+		if t.conn == nil || t.ended {
+			continue
+		}
+		m := M{}
+		for c := range t.follows {
+			m[c] = true
+		}
+		for _, c := range keysOf(m) {
+			f, now := t.follows[c], s.core(space(c)).now
+			if (f.out == 0 || FAULT == "view-each-act") && f.last > 0 && s.views[f.last].state != now {
+				out = append(out, s.prepare(e, t, c, now, true, f.last))
 			}
 		}
-		s.reply(M{"id": id, "syncs": s.syncs, "bytes": float64(s.size), "entries": s.seq, "crossings": n, "open": open})
-		return
-	case "look", "act":
-	default:
-		bad("no such op")
-		return
 	}
-	by, ok := size(m["by"], 100)
-	core, ok2 := m["core"].(string)
-	if _, known := s.cores[core]; !ok || !ok2 || !known {
-		bad("by or core")
-		return
+	return out
+}
+func (s *Sup) send(vs []*View) {
+	for _, v := range vs {
+		s.sessions[v.sess].conn.push(s.say(v))
 	}
-	e := &Entry{}
-	if m["op"] == "look" {
-		st := ""
-		if w, has := m["state"]; has && w != nil {
-			t, _ := w.(string)
-			if s.core(t) != space(core) || s.handles[t] == nil {
-				bad("not a state of this core")
-				return
+}
+func (s *Sup) report(v *View) {
+	v.installed = true
+	if t := s.sessions[v.sess]; t.conn != nil && t.follows[v.core] != nil && t.follows[v.core].out == v.n {
+		t.follows[v.core] = &Follow{0, v.n}
+	}
+}
+func (s *Sup) say(v *View) M {
+	c := s.core(v.core)
+	k, j := c.idx[v.state], 0
+	pl, mine, hs := c.at(k), L{}, M{}
+	if v.base > 0 {
+		j = c.idx[s.views[v.base].state]
+		pl = map[string]Held{}
+		first := map[string]string{}
+		for _, p := range c.hist[j:k] {
+			for _, ch := range p.ch {
+				if _, ok := first[ch.place]; !ok {
+					first[ch.place] = ch.was.H
+				}
+				pl[ch.place] = ch.now
 			}
-			st = t
-		} else {
-			st = s.state(e, core)
 		}
-		x := s.add(e, &H{M{"to": by}, []string{st}})
-		s.cross(e, X{F: s.add(e, op("look")), X: x, Z: st})
-		s.commit(e, true)
-		s.reply(s.lookAnswer(id, by, st))
-		return
-	}
-	made, _ := m["made"].(M)
-	val, has := made["value"]
-	h := &H{val, []string{}}
-	if !has {
-		bad("made")
-		return
-	}
-	if ps, has := made["parts"]; has {
-		l, ok := ps.(L)
-		if !ok {
-			bad("parts")
-			return
-		}
-		for _, p := range l {
-			n, ok := p.(string)
-			if !ok || s.handles[n] == nil {
-				bad("a part that was not recorded")
-				return
+		for p, h := range first {
+			if pl[p].H == h {
+				delete(pl, p)
 			}
-			h.P = append(h.P, n)
 		}
-	}
-	frame, _ := m["frame"].(string)
-	if n, ok := s.ids[id]; ok {
-		x := s.xs[n-1]
-		if (x.F != (&H{M{"actor": by}, []string{}}).name() || x.X != frame || x.Z != h.name() || s.core(frame) != space(core)) && FAULT != "id-reuse" {
-			bad("the id was used for something else")
-			return
-		}
-		if FAULT == "retry-reruns" {
-			if u := s.answer(id, n)["unresolved"]; u != nil {
-				st := s.xs[u.(int)-1]
-				for i := range s.grants {
-					if s.grants[i].Name == s.handles[st.F].V.(M)["name"] {
-						runCommand(&s.grants[i], canon(s.handles[st.X].json()))
-					}
+		if FAULT == "patch-forgets-empty" {
+			for p, h := range pl {
+				if h.H == "" {
+					delete(pl, p)
 				}
 			}
 		}
-		s.reply(s.answer(id, n))
-		return
 	}
-	if _, ok := s.shown[by][frame]; (!ok && FAULT != "any-frame") || s.core(frame) != space(core) || s.handles[frame] == nil {
-		bad("a frame it was not shown")
-		return
-	}
-	a := &Act{by: by, core: core, id: id, x: frame}
-	a.f, a.z = s.add(e, &H{M{"actor": by}, []string{}}), s.add(e, h)
-	a.n = s.cross(e, X{F: a.f, X: a.x, Z: a.z, ID: id})
-	a.last = a.n
-	if FAULT == "partial-publish" {
-		s.commit(e, true)
-	}
-	a.mem = s.add(e, nothing)
-	a.coreH = s.add(e, &H{M{"core": core, "source": s.cores[core]}, []string{}})
-	s.carry(e, a)
-}
-func (s *Sup) carry(e *Entry, a *Act) {
-	done, g := s.goOn(e, a)
-	if done {
-		s.reply(s.answer(a.id, a.n))
-		if FAULT == "answer-before-sync" {
-			s.sync()
-		}
-		return
-	}
-	in := canon(s.handles[a.req].json())
-	s.wg.Add(1)
-	work := func(lock bool) {
-		s.step()
-		z := runCommand(g, in)
-		if lock {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-		}
-		s.step()
-		e := &Entry{}
-		a.z = s.add(e, z)
-		s.cross(e, X{Of: a.last, Z: a.z})
-		s.carry(e, a)
-		s.wg.Done()
-	}
-	if FAULT == "slow-blocks" {
-		work(false)
-	} else {
-		go work(true)
-	}
-}
-func (s *Sup) lookAnswer(id, by, st string) M {
-	chain := []*H{}
-	for h := s.handles[st]; len(h.P) > 0; h = s.handles[h.P[0]] {
-		chain = append(chain, h)
-	}
-	places, order, mine := map[string]string{}, []string{}, L{}
-	for i := len(chain) - 1; i >= 0; i-- {
-		v := chain[i].V.(M)
-		if v["by"] == by {
-			mine = append(mine, v["act"])
-		}
-		put := v["put"].(M)
-		for _, p := range keysOf(put) {
-			h := held(put[p].(L)[1], chain[i].P).H
-			_, was := places[p]
-			if !was && (h != "" || FAULT == "order-by-put") {
-				order = append(order, p)
-				was = true
-			}
-			if was {
-				places[p] = h
-			}
-			if h == "" && FAULT == "order-forgets" {
-				for i, o := range order {
-					if o == p {
-						order = append(order[:i:i], order[i+1:]...)
-						break
-					}
-				}
-				delete(places, p)
-			}
+	for _, p := range c.hist[j:k] {
+		if p.by == v.to {
+			mine = append(mine, p.act)
 		}
 	}
-	if FAULT == "mine-forgets" && s.syncs < len(chain) {
+	if FAULT == "mine-forgets" && s.seq < 6 {
 		mine = L{}
 	}
-	ps, hs := L{}, M{}
+	order := []string{}
+	for p, h := range pl {
+		if h.H != "" || v.base > 0 {
+			order = append(order, p)
+		}
+	}
+	sort.Slice(order, func(i, j int) bool {
+		if FAULT == "order-forgets" && pl[order[i]].Act != pl[order[j]].Act {
+			return pl[order[i]].Act < pl[order[j]].Act
+		}
+		return c.rank[order[i]] < c.rank[order[j]]
+	})
 	var walk func(n string)
 	walk = func(n string) {
-		if _, ok := s.coreOf[n]; ok || hs[n] != nil {
+		if s.isState(n) || hs[n] != nil {
 			return
 		}
 		h := s.handles[n]
@@ -966,229 +920,413 @@ func (s *Sup) lookAnswer(id, by, st string) M {
 			walk(p)
 		}
 	}
+	ps := L{}
 	for _, p := range order {
-		if places[p] != "" {
-			ps = append(ps, L{p, places[p]})
-			walk(places[p])
-		}
-	}
-	return M{"id": id, "state": st, "places": ps, "mine": mine, "handles": hs}
-}
-
-// Reading a log.
-var errHeader = errors.New("not a skai3 log")
-
-func load(b []byte, each func(M) error) (good int, seq int, err error) {
-	for n := 0; ; n++ {
-		i := bytes.IndexByte(b[good:], '\n')
-		if i < 0 {
-			return good, seq, nil
-		}
-		l := string(b[good : good+i])
-		if n == 0 {
-			if l != "skai3-log-v1" {
-				return 0, 0, errHeader
-			}
-		} else {
-			if len(l) < 66 || l[64] != ' ' || sum(l[65:]) != l[:64] {
-				return 0, 0, fmt.Errorf("line %d is damaged", n+1)
-			}
-			v, e := parse(l[65:])
-			m, ok := v.(M)
-			if e != nil || !ok || num2int(m["seq"]) != n {
-				return 0, 0, fmt.Errorf("line %d is not entry %d", n+1, n)
-			}
-			seq = n
-			if e := each(m); e != nil {
-				return 0, 0, e
-			}
-		}
-		good += i + 1
-	}
-}
-func str(v any) string { t, _ := v.(string); return t }
-func (s *Sup) take(m M, cb func(X) error) error {
-	for _, h := range m["handles"].(L) {
-		o := h.(M)
-		n := &H{o["value"], []string{}}
-		for _, p := range o["parts"].(L) {
-			if s.handles[str(p)] == nil {
-				return errors.New("a part that was not recorded")
-			}
-			n.P = append(n.P, str(p))
-		}
-		s.handles[n.name()] = n
-	}
-	for _, c := range m["crossings"].(L) {
-		o := c.(M)
-		x := X{num2int(o["n"]), str(o["f"]), str(o["x"]), str(o["z"]), num2int(o["after"]), num2int(o["of"]), str(o["id"])}
-		if x.N != len(s.xs)+1 {
-			return errors.New("crossings do not count up")
-		}
-		for _, h := range []string{x.F, x.X, x.Z} {
-			if h != "" && s.handles[h] == nil {
-				return errors.New("a crossing of something not recorded")
-			}
-		}
-		if e := cb(x); e != nil {
-			return e
-		}
-	}
-	return nil
-}
-
-func verify(path string) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		fatal(err)
-	}
-	s := newSup()
-	type act struct {
-		by, core, id      string
-		mem, f, x, z, ask string
-		req, out          string
-		reads             []string
-		n, want           int // what must follow: 0 core, 1 answer, 2 put, 3 nothing
-	}
-	owner := map[int]*act{}
-	checked, differ, broken := 0, 0, 0
-	say := func(m M) { fmt.Println(canon(m)) }
-	_, _, err = load(b, func(m M) error {
-		return s.take(m, func(x X) error {
-			brk := func(w string) { broken++; say(M{"n": x.N, "broken": w}) }
-			again := func(z string) {
-				checked++
-				if z != x.Z && FAULT != "verify-blind" {
-					differ++
-					say(M{"n": x.N, "recorded": x.Z, "again": z})
-				}
-			}
-			defer func() { s.apply(x) }()
-			if x.Of > 0 {
-				a := owner[x.Of]
-				st := s.xs[x.Of-1]
-				a.f, a.x, a.z, a.want = st.F, st.X, x.Z, 0
-				return nil
-			}
-			f, _ := s.handles[x.F].V.(M)
-			in := s.handles[x.X]
-			if x.ID != "" {
-				a := &act{by: str(f["actor"]), core: s.core(x.X), id: x.ID, n: x.N, mem: nothing.name(), f: x.F, x: x.X, z: x.Z}
-				owner[x.N] = a
-				return nil
-			}
-			if f["supervisor"] == "look" {
-				again(in.P[0])
-				return nil
-			}
-			a := owner[x.After]
-			if a == nil {
-				brk("follows from nothing")
-				return nil
-			}
-			owner[x.N] = a
-			now := s.now[a.core]
-			if now == "" {
-				now = (&H{M{"state": a.core}, []string{}}).name()
-			}
-			if FAULT == "verify-blind" {
-				brk = func(string) {}
-			}
-			switch {
-			case f["core"] != nil:
-				if a.want != 0 || in.name() != (&H{"step", []string{a.mem, a.f, a.x, a.z}}).name() {
-					brk("another step")
-				}
-				hs := s.runCore(str(f["core"]), str(f["source"]), x.X)
-				again(hs[len(hs)-1].name())
-				z := s.handles[x.Z]
-				v, _ := z.V.(M)
-				a.want = 3
-				if v["ask"] != nil && len(z.P) == 2 {
-					a.want, a.ask, a.mem, a.req = 1, str(v["ask"]), z.P[0], z.P[1]
-				} else if p, _ := v["put"].(M); len(p) > 0 {
-					a.want, a.out = 2, x.Z
-				}
-			case f["supervisor"] == "put":
-				if a.want != 2 || in.name() != (&H{M{"act": a.n, "by": a.by}, append([]string{now, a.out}, a.reads...)}).name() {
-					brk("another put")
-				}
-				again(s.doPut(a.core, in, true).name())
-				a.want = 3
-			case f["supervisor"] == "read" || f["supervisor"] == "change":
-				if a.want != 1 || f["supervisor"] != a.ask || in.name() != (&H{"now", []string{now, a.req}}).name() {
-					brk("another request")
-				}
-				if len(in.P) == 2 {
-					if ps, ok := reads(s.handles[in.P[1]].V); ok && a.ask == "read" {
-						again(s.doRead(a.core, ps).name())
-						a.reads = append(a.reads, x.Z)
-					} else if n, ok := changes(s.handles[in.P[1]].V); ok {
-						again(s.doChange(a.core, n).name())
-					}
-				}
-				a.f, a.x, a.z, a.want = x.F, x.X, x.Z, 0
-			case f["supervisor"] == "authority":
-				if a.want != 1 || in.name() != (&H{M{"actor": a.by, "asked": a.ask}, []string{a.req}}).name() {
-					brk("another request")
-				}
-				a.f, a.x, a.z, a.want = x.F, x.X, x.Z, 0
-			default:
-				if a.want != 1 || x.X != a.req || f["name"] != a.ask {
-					brk("another request")
-				}
-			}
-			return nil
-		})
-	})
-	if err != nil {
-		fatal(err)
-	}
-	open := L{}
-	for _, x := range s.xs {
-		if x.Z == "" && s.outs[x.N] == "" {
-			open = append(open, x.N)
-		}
-	}
-	say(M{"checked": checked, "differ": differ, "broken": broken, "open": open})
-	if differ+broken > 0 {
-		os.Exit(1)
-	}
-}
-func index(path string) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		fatal(err)
-	}
-	s := newSup()
-	if _, _, err = load(b, func(m M) error { return s.take(m, s.apply) }); err != nil {
-		fatal(err)
-	}
-	seen := map[string]L{}
-	keys := []string{}
-	for _, x := range s.xs {
-		if x.Of > 0 {
+		if pl[p].H == "" {
+			ps = append(ps, L{p, nil, c.rank[p]})
 			continue
 		}
-		z := any(x.Z)
-		if x.Z == "" {
-			if z = nil; s.outs[x.N] != "" {
-				z = s.outs[x.N]
-			}
-		}
-		k := x.F + " " + x.X
-		if seen[k] == nil {
-			keys = append(keys, k)
-		}
-		seen[k] = append(seen[k], M{"n": x.N, "z": z})
+		ps = append(ps, L{p, pl[p].H, c.rank[p]})
+		walk(pl[p].H)
 	}
-	for _, k := range keys {
-		f, x, _ := strings.Cut(k, " ")
-		fmt.Println(canon(M{"f": f, "x": x, "observed": seen[k]}))
+	m := M{"view": v.n, "session": v.sess, "core": v.core, "state": v.state, "base": nil, "places": ps, "mine": mine, "handles": hs}
+	if v.base > 0 {
+		m["base"] = v.base
+	}
+	return m
+}
+
+// --- connections
+type Conn struct {
+	w      io.Writer
+	mu     sync.Mutex
+	cond   *sync.Cond
+	queue  []string
+	waits  int
+	dead   bool
+	actors map[string]bool
+	sess   map[string]*Sess
+	studio *Studio
+	busy   bool
+}
+
+func (s *Sup) connect(w io.Writer) *Conn {
+	c := &Conn{w: w, actors: map[string]bool{}, sess: map[string]*Sess{}}
+	c.cond = sync.NewCond(&c.mu)
+	s.conns = append(s.conns, c)
+	go func() {
+		for {
+			c.mu.Lock()
+			for len(c.queue) == 0 {
+				c.busy = false
+				c.cond.Broadcast()
+				c.cond.Wait()
+			}
+			t := c.queue[0]
+			c.queue = c.queue[1:]
+			c.busy = true
+			c.mu.Unlock()
+			s.step()
+			if _, e := io.WriteString(c.w, t+"\n"); e != nil {
+				c.mu.Lock()
+				c.dead = true
+				c.mu.Unlock()
+			}
+			s.step()
+			c.mu.Lock()
+			c.waits--
+			c.cond.Broadcast()
+			c.mu.Unlock()
+		}
+	}()
+	return c
+}
+func (c *Conn) push(m M) {
+	t := canon(m)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.dead {
+		return
+	}
+	c.waits++
+	c.queue = append(c.queue, t)
+	c.cond.Broadcast()
+}
+func (c *Conn) flush(d time.Duration) {
+	end := time.Now().Add(d)
+	for time.Now().Before(end) {
+		c.mu.Lock()
+		idle := c.dead || len(c.queue) == 0 && c.waits <= 0
+		c.mu.Unlock()
+		if idle {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+func (c *Conn) end() {
+	for _, t := range c.sess {
+		t.ended = true
 	}
 }
 
+// One line, or only that it was too long.
+func readLine(r *bufio.Reader) (string, bool, error) {
+	var b []byte
+	long := false
+	for {
+		p, e := r.ReadSlice('\n')
+		if !long && len(b)+len(p) > maxLine+1 {
+			long, b = true, nil
+		}
+		if !long {
+			b = append(b, p...)
+		}
+		if e == bufio.ErrBufferFull {
+			continue
+		}
+		return strings.TrimRight(string(b), "\r\n"), long, e
+	}
+}
+func (s *Sup) listen(c *Conn, r io.Reader, ended func()) {
+	in := bufio.NewReaderSize(r, 1<<16)
+	for {
+		c.mu.Lock()
+		for c.waits >= 64 && !c.dead && FAULT != "reads-on" {
+			c.cond.Wait()
+		}
+		c.mu.Unlock()
+		l, long, e := readLine(in)
+		if c.studio != nil && l != "" {
+			c.studio.heard = time.Now()
+			if c.studio.silent {
+				s.job(func() { s.back(c.studio) })
+			}
+		}
+		if long {
+			c.push(M{"id": nil, "error": "the line is too long"})
+		} else if strings.TrimSpace(l) != "" {
+			s.take(c, l)
+			if FAULT != "takes-ahead" {
+				done := make(chan bool)
+				s.job(func() { close(done) })
+				<-done
+			}
+		}
+		if e != nil {
+			s.job(ended)
+			return
+		}
+	}
+}
+
+// Parsed as it comes, done in turn.
+func (s *Sup) take(c *Conn, line string) {
+	v, err := parse(line)
+	m, ok := v.(M)
+	if err != nil || !ok || deep(v) > 10000 {
+		var loose struct{ Id any }
+		json.Unmarshal([]byte(line), &loose)
+		if i := strings.Index(line, `"id":"`); FAULT == "guesses-id" && i >= 0 {
+			loose.Id, _, _ = strings.Cut(line[i+6:], `"`)
+		}
+		if FAULT != "guesses-id" && deep(v) > 10000 {
+			loose.Id = nil
+		}
+		if t, ok := loose.Id.(string); !ok || !utf8.ValidString(t) {
+			loose.Id = nil
+		}
+		c.push(M{"id": loose.Id, "error": "not JSON with a canonical form"})
+		return
+	}
+	if st := c.studio; st != nil && m["op"] == "pong" {
+		if m["ping"] == float64(st.ping) {
+			st.answered = st.ping
+		}
+		return
+	}
+	s.job(func() { s.handle(c, m) })
+}
+func (s *Sup) job(f func()) {
+	s.jobMu.Lock()
+	s.jobs = append(s.jobs, f)
+	s.jobCond.Signal()
+	s.jobMu.Unlock()
+}
+func size(v any, max int) (string, bool) {
+	t, ok := v.(string)
+	n := utf8.RuneCountInString(t)
+	return t, ok && n >= 1 && n <= max
+}
+
+func (s *Sup) handle(c *Conn, m M) {
+	bad := func(w string) { c.push(M{"id": m["id"], "error": w}) }
+	if m["op"] == "installed" {
+		t := c.sess[str(m["session"])]
+		n, _ := m["view"].(float64)
+		v := s.views[int(n)]
+		if v == nil || t == nil || v.sess != t.name || v.installed {
+			return
+		}
+		f := t.follows[v.core]
+		out := f != nil && f.out == v.n
+		s.report(v)
+		s.pending = append(s.pending, v.n)
+		if out && s.core(v.core).now != v.state || FAULT == "sync-each-report" {
+			e := s.begin(0)
+			vs := s.follow(e)
+			s.commit(e, true)
+			s.send(vs)
+		}
+		return
+	}
+	id, ok := size(m["id"], 200)
+	if !ok {
+		bad("id")
+		return
+	}
+	by := str(m["by"])
+	if t := s.sessions[str(m["session"])]; m["op"] == "look" && t != nil {
+		by = t.actor
+	}
+	most := 64
+	if FAULT == "busy-late" {
+		most = 65
+	}
+	if s.waiting[by] >= most && FAULT != "never-busy" {
+		bad("busy")
+		return
+	}
+	switch m["op"] {
+	case "stats":
+		open := L{}
+		for _, x := range s.xs {
+			if x.Z == "" && s.outs[x.N] == "" {
+				open = append(open, x.N)
+			}
+		}
+		c.push(M{"id": id, "syncs": s.syncs, "bytes": float64(s.size), "entries": s.seq, "crossings": len(s.xs), "open": open})
+	case "open":
+		by, ok := size(m["by"], 100)
+		if !ok || c.studio != nil {
+			bad("not here, or not a name")
+			return
+		}
+		e := s.begin(0)
+		n := s.cross(e, X{F: s.add(e, op("session")), X: s.add(e, mk(M{"to": by}, s.config)), Z: s.add(e, mk(M{"actor": by}))})
+		s.commit(e, true)
+		t := s.sessions[fmt.Sprint("s", n)]
+		t.conn, c.actors[by], c.sess[t.name] = c, true, t
+		c.push(M{"id": id, "session": t.name, "actor": by, "log": s.identity})
+	case "close":
+		if c.studio == nil {
+			bad("only Studio closes")
+			return
+		}
+		c.push(M{"id": id, "closed": true})
+		s.wanted(c.studio)
+	case "look":
+		s.look(c, id, m, bad)
+	case "act":
+		s.act(c, id, m, bad)
+	default:
+		bad("no such op")
+	}
+}
+func (s *Sup) look(c *Conn, id string, m M, bad func(string)) {
+	t, core := c.sess[str(m["session"])], str(m["core"])
+	if t == nil || t.ended {
+		bad("not a session of this connection")
+		return
+	}
+	if _, ok := s.cfg.cores[core]; !ok && s.cores[core] == nil {
+		bad("no such core")
+		return
+	}
+	follow, isB := m["follow"].(bool)
+	if f, has := m["follow"]; has && f != nil && !isB {
+		bad("follow")
+		return
+	}
+	e := &Entry{}
+	st, asked := m["state"]
+	if asked && st != nil {
+		n := str(st)
+		if follow || s.handles[n] == nil || !s.isState(n) || s.coreOf[n] != space(core) {
+			bad("not a state of this core, or one that cannot be followed")
+			return
+		}
+		e = s.begin(0)
+	} else {
+		e = s.begin(0)
+		st = s.state(e, core)
+	}
+	v := s.prepare(e, t, core, str(st), follow, 0)
+	s.commit(e, FAULT != "view-unsynced")
+	r := s.say(v)
+	r["id"] = id
+	c.push(r)
+}
+
+// A handle that was sent, or why it is not one.
+func (s *Sup) sent(v any, may bool) *H {
+	m, _ := v.(M)
+	val, has := m["value"]
+	ps, has2 := m["parts"]
+	if !has || !has2 && !may || deep(val) > 1000 {
+		return nil
+	}
+	h := mk(val)
+	if l, ok := ps.(L); ok {
+		for _, p := range l {
+			if s.handles[str(p)] == nil {
+				return nil
+			}
+			h.P = append(h.P, str(p))
+		}
+	} else if has2 {
+		return nil
+	}
+	return h
+}
+func (s *Sup) act(c *Conn, id string, m M, bad func(string)) {
+	by, ok := size(m["by"], 100)
+	core := str(m["core"])
+	if !ok || !c.actors[by] {
+		bad("this connection is not for that actor")
+		return
+	}
+	made, scene := s.sent(m["made"], true), s.sent(m["scene"], false)
+	if made == nil || scene == nil {
+		bad("made or scene")
+		return
+	}
+	actor := mk(M{"actor": by})
+	dn, _ := m["delivery"].(float64)
+	v := s.views[int(dn)]
+	if n, ok := s.ids[id]; ok {
+		x := s.xs[n-1]
+		if FAULT != "id-reuse" && (x.F != actor.name() || x.X != scene.name() || x.Z != made.name() || x.Session != str(m["session"]) || float64(x.Delivery) != dn || v.core != space(core)) {
+			bad("the id was used for something else")
+			return
+		}
+		r := s.answer(id, n)
+		if u := r["unresolved"]; u != nil && FAULT == "retry-reruns" {
+			argv := []string{}
+			for _, a := range s.handles[s.xs[u.(int)-1].F].V.(M)["command"].(L) {
+				argv = append(argv, str(a))
+			}
+			go runCommand(argv, "{}")
+		}
+		c.push(r)
+		return
+	}
+	if v == nil || s.cfg.cores[core] == "" || (v.sess != str(m["session"]) || v.to != by) && FAULT != "any-view" || v.core != space(core) || len(scene.P) != 1 || scene.P[0] != v.state && FAULT != "any-scene" {
+		bad("not a view that was prepared for this")
+		return
+	}
+	sv, _ := scene.V.(M)
+	in, _ := sv["scene"].(M)
+	_, h1 := in["view"]
+	_, h2 := in["brush"]
+	pend, h3 := sv["pending"].(L)
+	if len(sv) != 2 || len(in) != 2 || !h1 || !h2 || !h3 {
+		bad("the form of a scene")
+		return
+	}
+	seen := map[string]bool{id: true}
+	for _, p := range pend {
+		t, ok := p.(string)
+		if !ok || seen[t] {
+			bad("pending")
+			return
+		}
+		seen[t] = true
+		if n, ok := s.ids[t]; ok && (s.actor(n) != by || s.views[s.xs[n-1].Delivery].core != v.core) {
+			bad("pending names an act of somebody else")
+			return
+		}
+	}
+	e := s.begin(v.n)
+	a := &Act{by: by, core: core, id: id, sess: v.sess, phase: "core", sceneState: v.state}
+	a.f, a.x, a.z = s.add(e, actor), s.add(e, scene), s.add(e, made)
+	a.scene, a.mem = a.x, nothing.name()
+	s.report(v)
+	a.n = s.cross(e, X{F: a.f, X: a.x, Z: a.z, ID: id, Session: v.sess, Delivery: v.n})
+	a.last = a.n
+	s.carry(e, a, c.push)
+}
+
+// --- the whole
+func (s *Sup) run() {
+	for {
+		s.jobMu.Lock()
+		for len(s.jobs) == 0 && !(s.ending && s.running == 0) {
+			s.jobCond.Wait()
+		}
+		if len(s.jobs) == 0 {
+			s.jobMu.Unlock()
+			break
+		}
+		f := s.jobs[0]
+		s.jobs = s.jobs[1:]
+		s.jobMu.Unlock()
+		f()
+	}
+	e := s.begin(0)
+	s.commit(e, true)
+	for _, c := range s.conns {
+		c.flush(time.Second)
+	}
+	s.w.kill()
+	os.Exit(s.code)
+}
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "worker" {
+		FAULT = os.Args[2]
+		work()
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "verify" {
 		verify(os.Args[2])
 		return
@@ -1198,7 +1336,8 @@ func main() {
 		return
 	}
 	s := newSup()
-	coresDir, grantsFile := "", ""
+	sources := map[string]string{"canvas": canvasSrc, "outbox": outboxSrc}
+	coresDir, grantsFile, actor := "", "", "human"
 	for i := 1; i < len(os.Args); i++ {
 		next := func() string {
 			if i++; i >= len(os.Args) {
@@ -1213,27 +1352,35 @@ func main() {
 			coresDir = next()
 		case "-grants":
 			grantsFile = next()
+		case "-actor":
+			actor = next()
 		case "-crash-at":
 			fmt.Sscan(next(), &s.crash)
 		case "-lose-unsynced":
 			s.lose = true
+		case "-studio":
+			s.studio = os.Args[i+1:]
+			i = len(os.Args)
 		default:
 			fatal(errors.New("unknown flag"))
 		}
 	}
-	if s.path == "" {
-		fatal(errors.New("-log is needed"))
+	if _, ok := size(actor, 100); s.path == "" || !ok || s.studio != nil && len(s.studio) == 0 {
+		fatal(errors.New("-log is needed, and what -studio names"))
 	}
-	switch FAULT {
-	case "undo-any":
-		s.cores["canvas"] = strings.Replace(canvasSrc, `if s == None or s["by"] != mem["by"]:`, `if s == None:`, 1)
-	case "undo-left":
-		s.cores["canvas"] = strings.Replace(canvasSrc, `if here != left or act != now[1]:`, `if here != left:`, 1)
-	case "race-presence":
-		s.cores["canvas"] = strings.Replace(canvasSrc, `if i == None or z["parts"][i] != memory["parts"][1 + k]:`, `if i == None:`, 1)
-	case "stroke-grows":
-		s.cores["canvas"] = strings.Replace(canvasSrc, `return out({"landed": "*"}, {"*": 0}, [z["handle"]]) if mark(v) else no`, `return ask("change", {"change": 0}, {"by": "x" * 200 * len(x["parts"])}, []) if False else out({"landed": "*"}, {"*": 0}, [z["handle"], {"value": "x" * (x["value"].get("act", 0) // 5), "parts": []}])`, 1)
+	fault := func(name, from, to string) {
+		if FAULT == name {
+			if !strings.Contains(sources["canvas"], from) {
+				fatal(errors.New("this fault is not in the canvas"))
+			}
+			sources["canvas"] = strings.Replace(sources["canvas"], from, to, 1)
+		}
 	}
+	fault("undo-any", `if s == None or s["by"] != mem["by"]:`, `if s == None:`)
+	fault("undo-left", `if here != left or act != now[1]:`, `if here != left:`)
+	fault("no-race", `if i == None or z["parts"][i] != named[k]: # RACE`, `if False:`)
+	fault("no-race", `held.append(z["parts"][i])`, `held.append(named[k])`)
+	fault("no-seen", `if i == None or z["parts"][i] != named[k]: # SEEN`, `if False:`)
 	if coresDir != "" {
 		fs, _ := filepath.Glob(filepath.Join(coresDir, "*.star"))
 		for _, f := range fs {
@@ -1241,21 +1388,17 @@ func main() {
 			if e != nil {
 				fatal(e)
 			}
-			s.cores[strings.TrimSuffix(filepath.Base(f), ".star")] = string(b)
+			sources[strings.TrimSuffix(filepath.Base(f), ".star")] = string(b)
 		}
 	}
+	grants := []grant{}
 	if grantsFile != "" {
 		b, e := os.ReadFile(grantsFile)
 		if e == nil {
-			e = json.Unmarshal(b, &s.grants)
+			e = json.Unmarshal(b, &grants)
 		}
 		if e != nil {
 			fatal(e)
-		}
-		for _, g := range s.grants {
-			if g.Name == "read" || g.Name == "change" || len(g.Command) == 0 {
-				fatal(errors.New("a bad grant"))
-			}
 		}
 	}
 	f, err := os.OpenFile(s.path, os.O_RDWR|os.O_CREATE, 0o600)
@@ -1272,10 +1415,55 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	good, seq, err := load(b, func(m M) error { return s.take(m, s.apply) })
+	good, seq, err := load(b, func(m M) error { return s.taken(m, s.apply) })
 	if err != nil && FAULT != "opens-damage" {
 		fatal(err)
 	}
+	for _, x := range s.xs { // what was reported before
+		if x.Delivery > 0 {
+			s.views[x.Delivery].installed = true
+		}
+	}
+	// The configuration: what was read at this start.
+	conf, ps := M{"actor": actor, "studio": nil}, &list{[]string{}}
+	e := &Entry{}
+	cmds, edits, twice := L{}, L{}, map[string]bool{}
+	for _, g := range grants {
+		if g.Edit != "" {
+			edits = append(edits, L{g.Actor, g.Edit})
+			continue
+		}
+		if g.Name == "read" || g.Name == "seen" || g.Name == "change" || g.Name == "" || len(g.Command) == 0 || twice[g.Actor+"\n"+g.Name] {
+			fatal(errors.New("a bad grant"))
+		}
+		twice[g.Actor+"\n"+g.Name] = true
+		argv := L{}
+		for _, a := range g.Command {
+			argv = append(argv, a)
+		}
+		cmds = append(cmds, L{g.Actor, ps.at(s.add(e, mk(M{"command": argv, "name": g.Name})))})
+	}
+	cs, all := M{}, M{}
+	for k := range sources {
+		all[k] = true
+	}
+	for _, k := range keysOf(all) {
+		cs[k] = ps.at(s.add(e, mk(M{"core": k, "source": sources[k]})))
+	}
+	if s.studio != nil {
+		argv := L{}
+		for _, a := range s.studio {
+			argv = append(argv, a)
+		}
+		conf["studio"] = ps.at(s.add(e, mk(M{"studio": argv})))
+	}
+	if s.identity == "" || FAULT == "new-identity" {
+		r := make([]byte, 16)
+		rand.Read(r)
+		s.identity = hex.EncodeToString(r)
+	}
+	conf["cores"], conf["commands"], conf["edits"], conf["log"] = cs, cmds, edits, s.identity
+
 	s.seq, s.size, s.synced = seq, int64(good), int64(good)
 	if good < len(b) {
 		fmt.Fprintln(os.Stderr, "skai3: the last line was cut short")
@@ -1289,18 +1477,20 @@ func main() {
 		}
 	}
 	if good == 0 {
-		s.write("skai3-log-v1\n")
+		s.write("skai3-log-v2\n")
 	}
-	s.sync()
-	in := bufio.NewReaderSize(os.Stdin, 1<<20)
-	for {
-		l, e := in.ReadString('\n')
-		if strings.TrimSpace(l) != "" {
-			s.handle(strings.TrimRight(l, "\r\n"))
+	s.cross(e, X{F: s.add(e, op("boot")), X: s.add(e, nothing), Z: s.add(e, mk(conf, ps.p...))})
+	s.commit(e, true)
+
+	in := s.connect(os.Stdout)
+	go s.listen(in, os.Stdin, func() {
+		in.end()
+		if s.studio == nil {
+			s.ending = true
 		}
-		if e != nil {
-			break
-		}
+	})
+	if s.studio != nil {
+		s.job(s.startStudio)
 	}
-	s.wg.Wait()
+	s.run()
 }

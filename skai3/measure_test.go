@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,17 +17,26 @@ func strokeOf(points, seed int) object {
 	return stroke(p...)
 }
 
-func middle(d []time.Duration) string {
-	slices.Sort(d)
-	return fmt.Sprintf("median %.2f ms, p99 %.2f ms", ms(d[len(d)/2]), ms(d[len(d)*99/100]))
-}
-
 func ms(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
-// TestMeasure prints numbers and checks nothing. SKAI3_MEASURE=1 go test -run TestMeasure -v .
+func summary(d []time.Duration) object {
+	slices.Sort(d)
+	return object{"samples": len(d), "median ms": ms(d[len(d)/2]), "p95 ms": ms(d[len(d)*95/100])}
+}
+
+// TestMeasure prints numbers and checks nothing: ./check.sh measure
 func TestMeasure(t *testing.T) {
 	if os.Getenv("SKAI3_MEASURE") == "" {
 		t.Skip("set SKAI3_MEASURE")
+	}
+	report := func(what string, o object) {
+		o["what"] = what
+		line, err := encode(plain(numbers(o)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println(string(line))
+		writeRun(t.Name(), "", what, nil, o)
 	}
 	f, err := os.Create(filepath.Join(t.TempDir(), "sync"))
 	if err != nil {
@@ -44,86 +52,72 @@ func TestMeasure(t *testing.T) {
 		}
 		syncs = append(syncs, time.Since(begin))
 	}
-	t.Logf("a sync alone, after 3500 bytes: %s", middle(syncs))
+	report("a sync alone, after 3500 bytes", summary(syncs))
 
 	big := newWorld(t, "")
-	big.fail = "nosync:"
+	big.fail, big.quiet = "nosync:", true
 	big.start()
-	frame := big.look("human").State
-	drawn := 0
-	for _, size := range []int{10, 500, 2000, 5000} {
+	from, drawn := big.look("human"), 0
+	for _, size := range []int{10, 2000} {
 		for ; drawn < size; drawn++ {
-			frame = big.act("human", frame, strokeOf(60, drawn)).Frame
+			big.act("human", from, strokeOf(60, drawn))
 		}
-		big.stop()
-		w := newWorld(t, "")
-		w.must(os.WriteFile(w.path, big.data(), 0o600))
-		big.start()
-
-		var opens, looks []time.Duration
-		for range 5 {
-			begin := time.Now()
+		data := big.data()
+		var acts, views []time.Duration
+		var synced, saved, worst float64
+		const rounds, each = 20, 10 // so the canvas has size to size+9 strokes
+		for round := range rounds {
+			w := newWorld(t, "")
+			w.quiet = true
+			w.must(os.WriteFile(w.path, data, 0o600))
 			w.start()
-			w.stats()
-			opens = append(opens, time.Since(begin))
-			w.stop()
-		}
-		w.start()
-		w.ids = 1000000 // the first are in the log
-		w.stats()       // once it has opened
-		answer := 0
-		for range 5 {
-			w.ask(object{"op": "look", "by": "human", "core": "canvas"})
-			begin := time.Now()
-			line, _ := w.out.ReadBytes('\n')
-			looks = append(looks, time.Since(begin))
-			answer = len(line)
-		}
-		v := w.look("human")
-		for _, points := range []int{60, 500} {
-			before := w.stats()
-			var acts []time.Duration
-			const n = 200
-			f := v.State
-			for i := range n {
-				q := act("human", "canvas", f, strokeOf(points, 100000*points+i))
+			w.ids = 1000000 * (round + 1)
+			v := w.looks(object{"session": w.session("human"), "core": "canvas", "follow": true})
+			for i := range each {
+				q := act("human", v, strokeOf(60, 100000+round*each+i))
 				q["id"] = w.newID()
-				line, _ := encode(plain(q))
+				line, err := encode(plain(numbers(q)))
+				w.must(err)
+				before := w.stats()
 				begin := time.Now()
 				w.raw(string(line))
-				answer, _ := w.out.ReadBytes('\n')
+				answer := w.line()
 				acts = append(acts, time.Since(begin))
-				if !bytes.Contains(answer, []byte("landed")) {
-					t.Fatalf("%s", answer)
+				if answer["id"] != q["id"] || answer["state"] == nil {
+					t.Fatal(answer)
 				}
+				v = viewOf(t, w.line())
+				views = append(views, time.Since(begin))
+				after := w.stats()
+				synced += after["syncs"].(float64) - before["syncs"].(float64)
+				bytes := after["bytes"].(float64) - before["bytes"].(float64)
+				saved, worst = saved+bytes, max(worst, bytes)
 			}
-			after := w.stats()
-			per := func(key string) float64 { return (after[key].(float64) - before[key].(float64)) / n }
-			t.Logf("%5d strokes, one more of %3d points: %s, %.0f syncs, %.0f bytes", size, points, middle(acts), per("syncs"), per("bytes"))
+			w.stop()
 		}
-		t.Logf("%5d strokes: open %s; look %s, %.1f MB answered; log %.1f MB", size, middle(opens), middle(looks),
-			float64(answer)/1e6, float64(len(big.data()))/1e6)
-		w.stop()
-		begin := time.Now()
-		w.verifies()
-		t.Logf("%5d strokes and 400 more: verify %.0f ms", size, ms(time.Since(begin)))
+		o := summary(acts)
+		o["strokes"], o["syncs for each"], o["bytes for each"], o["most bytes"] = size, synced/(rounds*each), saved/(rounds*each), worst
+		report("one more stroke of 60 points, to the answer, for a page that follows and keeps up", o)
+		o = summary(views)
+		o["strokes"] = size
+		report("the same, until its view was read too", o)
 	}
 	big.stop()
+}
 
-	// How long a mark can be before the core has used its steps.
-	w := newWorld(t, "")
-	w.start()
-	low, high := 2, 200000
-	for high-low > 100 {
-		mid := (low + high) / 2
-		if r := w.act("human", w.look("human").State, strokeOf(mid, 1)); r.Failed == "" {
-			low = mid
-		} else {
-			high = mid
+// numbers gives whole numbers the type that JSON has.
+func numbers(v any) any {
+	switch v := v.(type) {
+	case int:
+		return float64(v)
+	case object:
+		o := object{}
+		for key, item := range v {
+			o[key] = numbers(item)
 		}
+		return o
 	}
-	t.Logf("the longest mark that fits in %d steps has about %d points", maxSteps, low)
-	w.stop()
+	return v
 }
 
 // plain gives lists of texts the type that JSON has.

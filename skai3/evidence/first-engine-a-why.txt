@@ -1,0 +1,43 @@
+✖ failing tests:
+
+test at lib/harness.js:257:3
+✖ Text that is not valid Unicode, a number that a binary64 cannot give back, and values nested more than 1,000 deep, have no canonical form: an error from the host [no-canonical-form] (15039.685042ms)
+  Error: no answer to v11 within 15000 ms
+    last run: skai3 
+      stdin
+      > {"op":"act","id":"v6","session":"s2","delivery":3,"core":"canvas","by":"human","scene":{"value":{"scene":{"view":null,"brush":null},"pending":[]},"parts":["h/cb4721bc1a36762a27e02a951dcb19f565ccdc40e9a3c2b2352797fa5caa9f73"]},"made":{"value":"\ud800"}}
+      < {"error":"a text is not valid Unicode","id":"v6"}
+      > {"op":"act","id":"v7","session":"s2","delivery":3,"core":"canvas","by":"human","scene":{"value":{"scene":{"view":null,"brush":null},"pending":[]},"parts":["h/cb4721bc1a36762a27e02a951dcb19f565ccdc40e9a3c2b2352797fa5caa9f73"]},"made":{"value":"x\udc00"}}
+      < {"error":"a text is not valid Unicode","id":"v7"}
+      > {"op":"act","id":"v8","session":"s2","delivery":3,"core":"canvas","by":"human","scene":{"value":{"scene":{"view":null,"brush":null},"pending":[]},"parts":["h/cb4721bc1a36762a27e02a951dcb19f565ccdc40e9a3c2b2352797fa5caa9f73"]},"made":{"value":"\ude00\ud83d"}}
+      < {"error":"a text is not valid Unicode","id":"v8"}
+      > {"op":"act","id":"v9","session":"s2","delivery":3,"core":"canvas","by":"human","scene":{"value":{"scene":{"view":null,"brush":null},"pending":[]},"parts":["h/cb4721bc1a36762a27e02a951dcb19f565ccdc40e9a3c2b2352797fa5caa9f73"]},"made":{"value":{"\ud800":1}}}
+      < {"error":"a text is not valid Unicode","id":"v9"}
+      > {"op":"act","id":"v10","session":"s2","delivery":3,"core":"canvas","by":"human","scene":{"value":{"scene":{"view":null,"brush":null},"pending":[]},"parts":["h/cb4721bc1a36762a27e02a951dcb19f565ccdc40e9a3c2b2352797fa5caa9f73"]},"made":{"value":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[…
+      < {"error":"nested more than 1000 levels deep","id":"v10"}
+      > {"op":"act","id":"v11","session":"s2","delivery":3,"core":"canvas","by":"human","scene":{"value":{"scene":{"view":null,"brush":null},"pending":[]},"parts":["h/cb4721bc1a36762a27e02a951dcb19f565ccdc40e9a3c2b2352797fa5caa9f73"]},"made":{"value":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[…
+      < {"error":"invalid character '[' exceeded max depth","id":null}
+      stderr: 
+      at Timeout._onTimeout (/private/tmp/skai-rooms/v4engine/check/acceptance/lib/harness.js:76:115)
+      at listOnTimeout (node:internal/timers:605:17)
+      at process.processTimers (node:internal/timers:541:7)
+
+test at lib/harness.js:257:3
+✖ 17, 34. A log whose recorded core output was altered, or whose step was told of another act, or a decision, a configuration, a session or a view changed, with checksums made right: verify reports each [verify-altered] (1402.963625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   'a view that continues one that was not installed: broken at one of 49, received [{"broken":"crossing 49 names a later one","n":41}]'
+  + ]
+  - []
+  
+      at check.ms (/private/tmp/skai-rooms/v4engine/check/acceptance/verify.test.js:69:10)
+      at async /private/tmp/skai-rooms/v4engine/check/acceptance/lib/harness.js:260:35 {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'a view that continues one that was not installed: broken at one of 49, received [{"broken":"crossing 49 names a later one","n":41}]' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

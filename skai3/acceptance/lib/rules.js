@@ -1,6 +1,7 @@
 'use strict'
 // Our own version of the canvas rules, from SPEC.md "The canvas" only. Slow and plain.
-// places: name -> [handle or null, act]. acts: n -> { by, changes: { place: [was, now] } }.
+// places, scene: name -> [handle or null, act], as it is now and as the actor saw it.
+// acts: n -> { by, changes: { place: [was, now] } }.
 // Answers { done: test, put: { place: [content, act] } or null, kind }.
 // A content is a handle's name, null, or { test(handle) } where the spec leaves something open.
 const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -15,7 +16,7 @@ function mark(v) {
     typeof v.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.color) && number(v.size) && v.size > 0
 }
 
-function canvas({ places, acts, n, by, made, madeHandle }) {
+function canvas({ places, scene, acts, n, by, made, madeHandle }) {
   const v = made.value, me = '#' + n, now = p => { const e = places.get(p); return e ? [e[0], e[1]] : [null, 0] }
   const refused = { kind: 'refused', done: d => keys(d, 'refused') && typeof d.refused === 'string', put: null }
   const lost = (named, loose) => {
@@ -29,10 +30,12 @@ function canvas({ places, acts, n, by, made, madeHandle }) {
   const list = keys(v, 'erase') ? v.erase : keys(v, 'combine', 'as') ? v.combine : null
   if (list) {
     if (!Array.isArray(list) || !list.length || !list.every(text) || repeats(list) || list.some(p => p.startsWith('lost/')) || made.parts.length !== list.length) return refused
+    // It was there in the scene, and it is there now.
+    if (list.some((p, i) => (scene.get(p)?.[0] ?? null) !== made.parts[i])) return refused
     if (list.some((p, i) => now(p)[0] === null || now(p)[0] !== made.parts[i])) return lost(list)
     if ('erase' in v) return { kind: 'erased', done: d => eq(d, { erased: list }), put: empty(list) }
-    const was = list.map(p => now(p)[0]), once = [...new Set(was)]
-    const test = h => keys(h.value, 'as', 'of') && eq(sorted(h.value), sorted({ as: v.as, of: list })) && (eq(h.parts, was) || eq(h.parts, once))
+    const was = list.map(p => now(p)[0])
+    const test = h => keys(h.value, 'as', 'of') && eq(sorted(h.value), sorted({ as: v.as, of: list })) && eq(h.parts, was)
     return { kind: 'combined', done: d => eq(d, { landed: '*' }), put: { ...empty(list), [me]: [{ test, says: `the combination of ${list}` }, n] } }
   }
   if (keys(v, 'undo')) {

@@ -1,7 +1,13 @@
 import SwiftUI
 
-@main struct StudioApp: App {
+@main enum Program {
+  @MainActor static func main() {
+    if Launcher.isThis { Launcher.main() } else { StudioApp.main() }
+  }
+}
+struct StudioApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
+  init() { Ink.prepare() }
   var body: some Scene {
     Window("Skai Pencils", id: "studio") {
       PencilWorkspace()
@@ -13,6 +19,14 @@ import SwiftUI
   }
 }
 final class AppDelegate: NSObject, NSApplicationDelegate {
+  // The app's Info.plist is for the launcher, which has no icon in the Dock. Studio has.
+  func applicationWillFinishLaunching(_ notification: Notification) {
+    if NSApp.setActivationPolicy(.regular) { NSApp.activate(ignoringOtherApps: true) }
+  }
+  func applicationDidFinishLaunching(_ notification: Notification) { Ink.shared?.launched() }
+  func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    Ink.shared?.quit() ?? .terminateNow
+  }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 

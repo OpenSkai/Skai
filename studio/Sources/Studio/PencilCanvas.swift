@@ -56,16 +56,14 @@ struct PencilCanvas: NSViewRepresentable {
   let book: PencilBook
   let present: (String) -> Void
 
-  func makeCoordinator() -> Bridge { Bridge(self) }
+  func makeCoordinator() -> Bridge { Ink.supervised ? InkBridge(self) : Bridge(self) }
   func makeNSView(context: Context) -> WKWebView {
     let config = WKWebViewConfiguration()
     let bridge = context.coordinator
     config.userContentController.add(bridge, name: "studio")
-    if Skai3.on {
-      config.userContentController.addUserScript(
-        WKUserScript(source: "window.skai3=true", injectionTime: .atDocumentStart, forMainFrameOnly: true))
-    }
+    Ink.shared?.configure(config)
     let web = WKWebView(frame: .zero, configuration: config)
+    Ink.shared?.attach(web)
     web.underPageBackgroundColor = NSColor(white: 0.98, alpha: 1)
     web.navigationDelegate = bridge
     bridge.web = web
@@ -81,11 +79,10 @@ struct PencilCanvas: NSViewRepresentable {
     web.configuration.userContentController.removeScriptMessageHandler(forName: "studio")
   }
 
-  @MainActor final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+  @MainActor class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     var view: PencilCanvas
     weak var web: WKWebView?
     var ready = false
-    let skai3 = Skai3()
     var sessionID = ""
     final class Cursor {
       var updates: AnyCancellable?
@@ -98,16 +95,7 @@ struct PencilCanvas: NSViewRepresentable {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
       ready = true
-      if Skai3.on {
-        skai3.start { [weak web = webView] call, arguments in
-          web?.callAsyncJavaScript(call, arguments: arguments, in: nil, in: .page) { result in
-            if case .failure(let error) = result { NSLog("Skai3 %@", error.localizedDescription) }
-          }
-        }
-        if let stage = UserDefaults.standard.string(forKey: "Skai3Check") {
-          Task { await checkStrokes(webView, stage) }
-        }
-      }
+      InkCheck.start(webView)
       webView.window?.makeFirstResponder(webView)
       sync()
       if CommandLine.arguments.contains("--smoke") || CommandLine.arguments.contains("--check-cover") {
@@ -193,11 +181,6 @@ struct PencilCanvas: NSViewRepresentable {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
       guard message.frameInfo.isMainFrame, let data = message.body as? [String: Any],
         let action = data["action"] as? String else { return }
-      // Marks belong to the paper, whichever conversation is active.
-      if action == "skai3" {
-        if let line = data["line"] as? String { skai3.send(line) }
-        return
-      }
       guard data["session"] as? String == view.book.active.sessionID,
         s === view.book.active else { return }
       let text = data["text"] as? String ?? ""

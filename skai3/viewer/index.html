@@ -54,7 +54,10 @@ header h1 { font-size: 13px; margin: 0; font-weight: 600; }
 #stamp.drawn { border: 1px dashed var(--map-line); background: var(--map); }
 
 /* Recorded */
-#dynamic { display: grid; grid-template-columns: 200px minmax(0, 1fr) 350px; min-height: 0; }
+#dynamic { display: grid; grid-template-columns: 200px minmax(0, 1fr) 410px; min-height: 0; }
+#old { padding: 24px; grid-column: 2 / 4; margin: 0; }
+/* A log of version 1 has one sentence, and nothing else is shown of it. */
+body.old #main, body.old #panel, body.old .of-log, body.old #stamp { display: none; }
 #side, #panel { background: var(--panel); overflow: auto; padding: 10px; min-height: 0; }
 #side { border-right: 1px solid var(--line); }
 #panel { border-left: 1px solid var(--line); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -96,6 +99,7 @@ body.dropping #dynamic { outline: 3px solid var(--accent); outline-offset: -3px;
 .row.group.selected { background: var(--accent-bg); }
 .row.open { background: repeating-linear-gradient(135deg, transparent 0 7px, var(--warn-bg) 7px 9px); }
 .row.output { color: var(--quiet); }
+.row.loose { grid-template-columns: 20px minmax(0, 1fr) auto; height: 34px; background: var(--bad-bg); }
 .chip { font-family: var(--mono); font-size: 11.5px; padding: 0 5px; border-radius: 4px; max-width: 100%; unicode-bidi: isolate;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 18px; vertical-align: bottom; }
 .chip.whole { background: var(--hit-bg); border-color: var(--hit); box-shadow: 0 0 0 1px var(--hit); }
@@ -104,9 +108,9 @@ body.dropping #dynamic { outline: 3px solid var(--accent); outline-offset: -3px;
 .kind { font-size: 11px; color: var(--quiet); }
 .none { border: 2px dashed var(--warn); color: var(--warn); background: var(--open-bg); border-radius: 4px; padding: 1px 5px; font-weight: 600; font-size: 11.5px; }
 .badge { display: inline-block; font-size: 11px; line-height: 16px; padding: 0 5px; border-radius: 3px; border: 1px solid var(--warn); color: var(--warn); background: var(--warn-bg); font-weight: 600; white-space: nowrap; }
-.badge.failed, .badge.missing, .badge.unrun, .badge.exit { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }
+.badge.failed, .badge.stopped, .badge.error, .badge.missing, .badge.unrun, .badge.exit, .badge.signal { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }
 .badge.open { border: 2px dashed var(--warn); background: var(--open-bg); }
-.badge.plain { border-color: var(--line); color: var(--quiet); background: none; font-weight: 400; }
+.badge.plain, .badge.saw { border-color: var(--line); color: var(--quiet); background: none; font-weight: 400; }
 
 .facts { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 4px 8px; margin: 0 0 8px; }
 .facts dt { color: var(--quiet); }
@@ -114,6 +118,7 @@ body.dropping #dynamic { outline: 3px solid var(--accent); outline-offset: -3px;
 pre { font: 11.5px/1.45 var(--mono); background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 7px; margin: 0 0 8px;
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow: auto; unicode-bidi: isolate; }
 .picture { display: block; background: var(--paper); border: 1px solid var(--line); border-radius: 5px; width: 100%; height: 120px; margin-bottom: 8px; }
+.picture.tall { height: 260px; }
 .thumb { background: var(--paper); border: 1px solid var(--line); border-radius: 3px; width: 44px; height: 26px; flex: none; }
 .list { list-style: none; margin: 0 0 8px; padding: 0; }
 .list li { display: flex; gap: 6px; align-items: center; padding: 2px 0; min-width: 0; }
@@ -160,14 +165,20 @@ pre { font: 11.5px/1.45 var(--mono); background: var(--raised); border: 1px soli
 
 <main id="dynamic">
   <nav id="side" aria-label="Logs and functions">
-    <h2>Test cases</h2>
+    <h2>Open any other log</h2>
+    <div class="drop small"><label>Choose a .log file <input id="file" type="file" accept=".log,text/plain" style="width:100%"></label>
+      <span class="quiet">or drop one anywhere on this page. It is read here and sent nowhere. The one of Skai Pencils is canvas-v2.log in ~/Library/Application Support/Skai Studio/Skai3.</span></div>
+    <h2>Some logs of tests</h2>
     <div id="cases"></div>
-    <div class="drop small"><label>Open a .log file <input id="file" type="file" accept=".log,text/plain" style="width:100%"></label><span class="quiet">or drop one anywhere on this page</span></div>
-    <h2><label for="search">Find</label></h2>
-    <input id="search" type="search" placeholder="function, handle, id, n" autocomplete="off" spellcheck="false">
-    <h2>Functions that acted</h2>
-    <div id="functions"></div>
+    <div class="of-log">
+      <h2><label for="search">Find</label></h2>
+      <input id="search" type="search" placeholder="function, handle, id, s2, #4, n" autocomplete="off" spellcheck="false">
+      <h2>Functions that acted</h2>
+      <div id="functions"></div>
+    </div>
   </nav>
+
+  <p id="old" hidden></p>
 
   <section id="main" aria-label="Crossings">
     <div id="step">
@@ -185,8 +196,10 @@ pre { font: 11.5px/1.45 var(--mono); background: var(--raised); border: 1px soli
     <div id="tabs">
       <button id="back" title="Back (B)">Back</button>
       <div class="switch" role="tablist">
-        <button role="tab" id="tab-inspect" aria-selected="true">Inspector</button>
-        <button role="tab" id="tab-state" aria-selected="false">State</button>
+        <button role="tab" id="tab-inspect" aria-selected="true">Selected</button>
+        <button role="tab" id="tab-who" aria-selected="false">Who</button>
+        <button role="tab" id="tab-paper" aria-selected="false">Paper</button>
+        <button role="tab" id="tab-unknown" aria-selected="false">Not known</button>
         <button role="tab" id="tab-index" aria-selected="false">Index</button>
       </div>
     </div>

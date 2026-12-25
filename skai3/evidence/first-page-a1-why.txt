@@ -1,0 +1,61 @@
+✖ failing tests:
+
+test at ink/1-page.test.js:8:41
+✖ One that is `unresolved` is told, and is not forgotten (0.553542ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25],[3.5,7.583333333333333]],"color":"#101003","size":1.25}]
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/2-situations.test.js:7:34
+✖ Situation 13: a stroke fails while three made after it are on their way: unresolved (0.935167ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[10.5,7.25],[10.6,7.25],[13.5,7.583333333333333]],"color":"#102006","size":1.5},{"points":[[20.5,7.25],[20.6,7.25],[23.5,7.583333333333333]],"color":"#103009","size":1.75},{"points":[[30.5,7.25],[30.6,7.25],[33.5,7.583333333333333]],"color":"#10400c","size":2}]
+    got      [{"points":[[0.5,7.25],[0.6,7.25],[3.5,7.583333333333333]],"color":"#101003","size":1.25},{"points":[[10.5,7.25],[10.6,7.25],[13.5,7.583333333333333]],"color":"#102006","size":1.5},{"points":[[20.5,7.25],[20.6,7.25],[23.5,7.583333333333333]],"color":"#103009","size":1.75},{"points":[[30.5,7.25],[30.6,7.25],[33.5,7.583333333333333]],"color":"#10400c","size":2}]
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#102006', size: 1.5 }, { points: [Array], color: '#103009', size: 1.75 }, { points: [Array], color: '#10400c', size: 2 } ],
+    got: [ { points: [Array], color: '#101003', size: 1.25 }, { points: [Array], color: '#102006', size: 1.5 }, { points: [Array], color: '#103009', size: 1.75 }, { points: [Array], color: '#10400c', size: 2 } ]
+  }
+
+test at ink/2-situations.test.js:7:34
+✖ Situation 16: quitting while a command runs (0.409084ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[10.5,7.25],[10.6,7.25],[13.5,7.583333333333333]],"color":"#102006","size":1.5}]
+    got      [{"points":[[0.5,7.25],[0.6,7.25],[3.5,7.583333333333333]],"color":"#101003","size":1.25},{"points":[[10.5,7.25],[10.6,7.25],[13.5,7.583333333333333]],"color":"#102006","size":1.5}]
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#102006', size: 1.5 } ],
+    got: [ { points: [Array], color: '#101003', size: 1.25 }, { points: [Array], color: '#102006', size: 1.5 } ]
+  }
+
+test at ink/3-wrong-if.test.js:7:34
+✖ Wrong if 1: not saved and not told: unresolved (0.706167ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[10.5,7.25],[10.6,7.25],[13.5,7.583333333333333]],"color":"#102006","size":1.5},{"points":[[20.5,7.25],[20.6,7.25],[23.5,7.583333333333333]],"color":"#103009","size":1.75}]
+    got      [{"points":[[0.5,7.25],[0.6,7.25],[3.5,7.583333333333333]],"color":"#101003","size":1.25},{"points":[[10.5,7.25],[10.6,7.25],[13.5,7.583333333333333]],"color":"#102006","size":1.5},{"points":[[20.5,7.25],[20.6,7.25],[23.5,7.583333333333333]],"color":"#103009","size":1.75}]
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#102006', size: 1.5 }, { points: [Array], color: '#103009', size: 1.75 } ],
+    got: [ { points: [Array], color: '#101003', size: 1.25 }, { points: [Array], color: '#102006', size: 1.5 }, { points: [Array], color: '#103009', size: 1.75 } ]
+  }
+
+test at ink/3b-readings.test.js:11:3
+✖ `pending` in a scene after an `unresolved` (0.61325ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25],[3.5,7.583333333333333]],"color":"#101003","size":1.25}]
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/3b-readings.test.js:11:3
+✖ saved() after an `unresolved` (0.313625ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25],[3.5,7.583333333333333]],"color":"#101003","size":1.25}]
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"math/rand"
@@ -56,22 +57,25 @@ func TestS11CoreOutputs(t *testing.T) {
 		"while":        {body("while True: pass"), "while"},
 		"recursion":    {body("return run(input)"), "recursively"},
 		// What put refuses.
-		"name-empty":  {body(`return new({"done": 1, "put": {"": 0}}, [new(1)])`), "name of a new place"},
-		"name-long":   {body(`return new({"done": 1, "put": {"é" * 101: 0}}, [new(1)])`), "name of a new place"},
-		"name-hash":   {body(`return new({"done": 1, "put": {"#1": 0}}, [new(1)])`), "name of a new place"},
-		"name-mixed":  {body(`return new({"done": 1, "put": {"#*": 0}}, [new(1)])`), "name of a new place"},
-		"act-minus":   {body(`return new({"done": 1, "put": {"a": [0, -1]}}, [new(1)])`), "act -1"},
-		"act-later":   {body(`return new({"done": 1, "put": {"a": [0, 1000000]}}, [new(1)])`), "act 1000000"},
+		"name-empty": {body(`return new({"done": 1, "put": {"": 0}}, [new(1)])`), "name of a new place"},
+		"name-long":  {body(`return new({"done": 1, "put": {"é" * 101: 0}}, [new(1)])`), "name of a new place"},
+		"name-hash":  {body(`return new({"done": 1, "put": {"#1": 0}}, [new(1)])`), "name of a new place"},
+		"name-mixed": {body(`return new({"done": 1, "put": {"#*": 0}}, [new(1)])`), "name of a new place"},
+		"act-minus":  {body(`return new({"done": 1, "put": {"a": [0, -1]}}, [new(1)])`), "act -1 did not"},
+		"act-later":  {body(`return new({"done": 1, "put": {"a": [0, 1000000]}}, [new(1)])`), "act 1000000 did not"},
+		// Situation 36.
+		"act-zero":    {body(`return new({"done": 1, "put": {"a": [0, 0]}}, [new(1)])`), "act 0 did not"},
+		"act-empty":   {body(`return new({"done": 1, "put": {"a": [None, 1]}})`), "act 1 did not"},
 		"ask-forever": {body(`return new({"ask": "x"}, [new(1), new(1)])`), "more than 100"},
 		// What is fine.
 		"name-100":     {body(`return new({"done": 1, "put": {"é" * 100: 0}}, [new(1)])`), ok},
 		"name-star":    {body(`return new({"done": 1, "put": {"a*b*": 0}}, [new(1)])`), ok},
 		"put-float":    {body(`return new({"done": 1.0, "put": {"a": 0.0}}, (new(1),))`), ok},
-		"put-earlier":  {body(`return new({"done": 1, "put": {"a": (0, 0), "b": [None, 1]}}, [new(1)])`), ok},
+		"put-earlier":  {body(`return new({"done": 1, "put": {"a": 0, "b": [None, 0]}}, [new(1)])`), ok},
 		"put-empty":    {body(`return new({"done": 1, "put": {"a": None}})`), ok},
 		"put-repeated": {body(`return new({"done": 1, "put": {"a": 0, "b": 1}}, [new(1), new(1)])`), ok},
 		"parts-inside": {body(`return new({"done": 1, "put": {"a": 0}}, [new(1, [new(2), z["handle"], x["parts"][0] if x["parts"] else new(3)])])`), ok},
-		"puts-frame":   {body(`return new({"done": 1, "put": {"a": 0}}, [x["handle"]])`), ok},
+		"puts-scene":   {body(`return new({"done": 1, "put": {"a": 0}}, [x["handle"]])`), ok},
 		"no-put":       {body(`return new({"done": 1})`), nothing},
 		"put-nothing":  {body(`return new({"done": 1, "put": {}})`), nothing},
 		"prints":       {body("print(\"hello\")\nreturn new({\"done\": 1})"), nothing},
@@ -81,8 +85,7 @@ func TestS11CoreOutputs(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			w := start(t, "core-"+name, "-cores", folder(t, map[string]string{"c.star": row.source}))
-			frame := w.lookAt("ai", "c", nil).State
-			q := act("ai", "c", frame, object{"n": list{1.0, 1.5, 1e20}})
+			q := act("ai", w.lookAt("ai", "c", nil), object{"n": list{1.0, 1.5, 1e20}})
 			a := w.do(q)
 			switch row.want {
 			case ok:
@@ -90,7 +93,7 @@ func TestS11CoreOutputs(t *testing.T) {
 					t.Fatal(a)
 				}
 			case nothing:
-				if a["failed"] != nil || a["state"] != nil || a["done"] != 1.0 || a["frame"] != frame {
+				if a["failed"] != nil || a["state"] != nil || a["done"] != 1.0 {
 					t.Fatal(a)
 				}
 			default:
@@ -104,7 +107,7 @@ func TestS11CoreOutputs(t *testing.T) {
 			w.verifies()
 			// The log shows why, and what was returned.
 			l := logOf(t, w.data())
-			c := l.at(l.crossings[1].N + 1)
+			c := l.at(l.acts[q["id"].(string)] + 1)
 			z := l.handles[c.Z]
 			returned := map[string]any{"throws": nil, "both": "ask", "infinite": `{"value": {"done": +inf}, "parts": []}`, "function": "<function run>"}
 			if want, is := returned[name]; is {
@@ -125,25 +128,26 @@ func TestStateHandle(t *testing.T) {
 	source := body(`
 if z["value"] == 1:
     return new({"done": 1, "put": {"b": 0, "a": 1, "\uFF01": 1, "\U0001F600": 0, "e": None}}, [new("B"), new("A")])
-return new({"done": 1, "put": {"a": 0, "c": 1, "b": [None, 0], "n*": 0}}, [new("B"), x["handle"]])`)
+return new({"done": 1, "put": {"a": 0, "c": 1, "b": [None, 0], "n*": 0}}, [new("B"), x["parts"][0]])`)
 	w := start(t, "state-handle", "-cores", folder(t, map[string]string{"c.star": source}))
 	s0 := w.lookAt("ai", "c", nil)
 	same(t, "the first state", s0.State, nameOf(object{"state": "c"}))
-	r1 := into[struct{ State string }](t, w.do(act("ai", "c", s0.State, 1.0)))
+	r1 := into[struct{ State string }](t, w.do(act("ai", s0, 1.0)))
 	A, B := nameOf("A"), nameOf("B")
+	const first = 4 // the act: after the boot, the session and the view
 	pair := func(was, wasAct, now, nowAct any) list { return list{list{was, wasAct}, list{now, nowAct}} }
-	same(t, "its next", r1.State, nameOf(object{"act": 2.0, "by": "ai", "put": object{
-		"a": pair(nil, 0, 1, 2), "b": pair(nil, 0, 2, 2), "e": pair(nil, 0, nil, 2),
-		"\U0001F600": pair(nil, 0, 2, 2), "\uFF01": pair(nil, 0, 1, 2)}}, s0.State, A, B))
+	same(t, "its next", r1.State, nameOf(object{"act": first, "by": "ai", "put": object{
+		"a": pair(nil, 0, 1, first), "b": pair(nil, 0, 2, first), "e": pair(nil, 0, nil, first),
+		"\U0001F600": pair(nil, 0, 2, first), "\uFF01": pair(nil, 0, 1, first)}}, s0.State, A, B))
 	v := w.lookAt("ai", "c", nil)
 	same(t, "in canonical order", v.names(), []string{"a", "b", "\U0001F600", "\uFF01"})
 	r2 := into[struct {
 		State string
 		Act   int
-	}](t, w.do(act("ai", "c", r1.State, 2.0)))
+	}](t, w.do(act("ai", v, 2.0)))
 	n := r2.Act
 	same(t, "the next", r2.State, nameOf(object{"act": n, "by": "ai", "put": object{
-		"a": pair(1, 2, 2, n), "b": pair(2, 2, nil, 0), "c": pair(nil, 0, 0, n),
+		"a": pair(1, first, 2, n), "b": pair(2, first, nil, 0), "c": pair(nil, 0, 0, n),
 		"n" + at(n): pair(nil, 0, 2, n)}}, r1.State, A, B))
 	v = w.lookAt("ai", "c", nil)
 	same(t, "names", v.names(), []string{"a", "\U0001F600", "\uFF01", "c", "n" + at(n)})
@@ -155,7 +159,7 @@ return new({"done": 1, "put": {"a": 0, "c": 1, "b": [None, 0], "n*": 0}}, [new("
 	}
 	old := w.lookAt("ai", "c", r1.State)
 	same(t, "an older state", old.names(), []string{"a", "b", "\U0001F600", "\uFF01"})
-	same(t, "mine then", old.Mine, []int{2})
+	same(t, "mine then", old.Mine, []int{first})
 	w.stop()
 	w.verifies()
 }
@@ -176,7 +180,7 @@ return new({"done": {"z": z["value"], "parts": len(z["parts"]), "f": f["value"],
 	other := object{"actor": "human", "name": "theirs", "command": []string{"/usr/bin/true"}}
 	w := start(t, "asked", "-cores", folder(t, map[string]string{"c.star": source}),
 		"-grants", grantsFile(t, missing, killed, echo, says, big, bytes, quiet, other))
-	frame := w.lookAt("ai", "c", nil).State
+	from := w.lookAt("ai", "c", nil)
 	said := func(text any) object { return object{"exit": 0.0, "output": text, "stderr": ""} }
 	for _, row := range []struct {
 		ask     string
@@ -190,12 +194,17 @@ return new({"done": {"z": z["value"], "parts": len(z["parts"]), "f": f["value"],
 		{"read", object{"read": list{}, "also": 1.0}, "denied"},
 		{"read", nil, "denied"},
 		{"read", object{"change": 2.0}, "denied"},
+		{"read", object{"seen": list{}}, "denied"},
+		{"seen", object{"seen": list{"b", "a"}}, object{"a": list{nil, 0.0}, "b": list{nil, 0.0}}},
+		{"seen", object{"read": list{}}, "denied"},
+		{"seen", nil, "denied"},
 		{"change", object{"change": 2.0}, nil},
 		{"change", object{"change": -1.0}, nil},
 		{"change", object{"change": 1.5}, "denied"},
 		{"change", object{"change": "2"}, "denied"},
 		{"put", object{}, "denied"},
 		{"look", object{}, "denied"},
+		{"authority", object{}, "denied"},
 		{"theirs", 1.0, "denied"},
 		{"missing", 1.0, "unrun"},
 		{"killed", 1.0, "unrun"},
@@ -205,7 +214,7 @@ return new({"done": {"z": z["value"], "parts": len(z["parts"]), "f": f["value"],
 		{"bytes", 1.0, said("\uFFFD")},
 		{"quiet", 1.0, said("")},
 	} {
-		r := into[result](t, w.do(act("ai", "c", frame, object{"ask": row.ask, "request": row.request})))
+		r := into[result](t, w.do(act("ai", from, object{"ask": row.ask, "request": row.request})))
 		got := r.Done["z"]
 		if key, is := row.want.(string); is {
 			o, _ := got.(object)
@@ -222,48 +231,84 @@ return new({"done": {"z": z["value"], "parts": len(z["parts"]), "f": f["value"],
 }
 
 // What the host cannot do is an error, and nothing is recorded.
+// with is a request with something else in it.
+func with(q, change object) object {
+	out := object{}
+	for _, o := range []object{q, change} {
+		for key, v := range o {
+			out[key] = v
+		}
+	}
+	return out
+}
+
 func TestHostErrors(t *testing.T) {
 	w := start(t, "host-errors")
 	v := w.look("human")
-	r := w.does("landed", "human", stroke(1, 1, 2, 2))
-	look := func(change object) object {
-		q := object{"op": "look", "by": "human", "core": "canvas"}
-		for key, v := range change {
-			q[key] = v
-		}
-		return q
-	}
-	deep := any(1.0)
-	for range 1001 {
+	theirs := w.look("ai")
+	drawn := act("human", v, stroke(1, 1, 2, 2))
+	w.do(drawn)
+	look := object{"op": "look", "session": w.session("human"), "core": "canvas"}
+	draw := act("human", v, stroke(1, 1, 2, 2))
+	opens := object{"op": "open", "by": "human"}
+	deep := any(list{})
+	for range 1000 {
 		deep = list{deep}
 	}
-	draw := func(change object) object {
-		q := act("human", "canvas", v.State, stroke(1, 1, 2, 2))
-		for key, v := range change {
-			q[key] = v
-		}
-		return q
+	for _, by := range []any{"", strings.Repeat("é", 101), 1.0, nil} {
+		w.fails(with(opens, object{"by": by}), "by is")
+		w.fails(with(draw, object{"by": by}), "by is")
 	}
-	w.fails(look(object{"by": ""}), "by is")
-	w.fails(look(object{"by": strings.Repeat("é", 101)}), "by is")
-	w.fails(look(object{"by": 1.0}), "by is")
-	w.fails(look(object{"core": "nope"}), "no core")
-	w.fails(look(object{"state": "h/00"}), "not a state")
-	w.fails(look(object{"state": nameOf(stroke(1, 1, 2, 2))}), "not a state")
-	w.fails(look(object{"op": "undo"}), "op is")
-	w.fails(draw(object{"id": strings.Repeat("é", 201)}), "id is")
-	w.fails(draw(object{"frame": nil}), "not a state")
-	w.fails(draw(object{"frame": nameOf(stroke(1, 1, 2, 2))}), "not a state")
-	w.fails(draw(object{"by": "ai"}), "not shown")
-	w.fails(draw(object{"core": "nope"}), "no core")
-	w.fails(draw(object{"core": "outbox"}), "not a state of outbox")
-	w.fails(draw(object{"made": nil}), "made is")
-	w.fails(draw(object{"made": object{"parts": list{}}}), "made is")
-	w.fails(draw(object{"made": object{"value": 1.0, "also": 1.0}}), "made is")
-	w.fails(draw(object{"made": object{"value": 1.0, "parts": "x"}}), "list of names")
-	w.fails(draw(object{"made": object{"value": 1.0, "parts": list{"h/00"}}}), "not recorded")
-	w.fails(draw(object{"made": object{"value": deep}}), "deep")
-	w.fails(draw(object{"id": r.ID, "made": object{"value": 1.0}}), "used for another act")
+	w.fails(with(look, object{"session": "s1"}), "not a session")
+	w.fails(with(look, object{"session": nil}), "not a session")
+	w.fails(with(look, object{"core": "nope"}), "no core")
+	w.fails(with(look, object{"state": "h/00"}), "not a state")
+	w.fails(with(look, object{"state": 1.0}), "not a state")
+	w.fails(with(look, object{"state": nameOf(stroke(1, 1, 2, 2))}), "not a state")
+	w.fails(with(look, object{"op": "undo"}), "op is")
+	w.fails(with(draw, object{"id": strings.Repeat("é", 201)}), "id is")
+	w.fails(with(draw, object{"by": "ai"}), "not a view of")
+	w.fails(with(draw, object{"by": "nobody"}), "no session for")
+	w.fails(with(draw, object{"delivery": nil}), "not a view of")
+	w.fails(with(draw, object{"delivery": 1.0}), "not a view of")
+	w.fails(with(draw, object{"delivery": theirs.View}), "not a view of")
+	w.fails(with(draw, object{"session": theirs.Session}), "not a view of")
+	w.fails(with(draw, object{"core": "nope"}), "not a view of")
+	w.fails(with(draw, object{"core": "outbox"}), "not a view of")
+	scene := func(value any, parts ...string) object {
+		return with(draw, object{"scene": object{"value": value, "parts": texts(parts)}})
+	}
+	pending := func(ids ...any) object {
+		return object{"scene": object{"view": nil, "brush": nil}, "pending": append(list{}, ids...)}
+	}
+	other := act("human", w.lookAt("human", "outbox", nil), "x")
+	w.do(other)
+	hers := act("ai", theirs, stroke(1, 1, 2, 2))
+	w.do(hers)
+	w.fails(with(draw, object{"scene": nil}), "scene is")
+	w.fails(scene(nil, v.State), "the value of a scene")
+	w.fails(scene(object{"scene": object{"view": nil}, "pending": list{}}, v.State), "the value of a scene")
+	w.fails(scene(with(pending(), object{"also": 1.0}), v.State), "the value of a scene")
+	w.fails(scene(with(pending(), object{"pending": nil}), v.State), "the value of a scene")
+	w.fails(scene(pending(1.0), v.State), "the value of a scene")
+	w.fails(scene(pending()), "the one part")
+	w.fails(scene(pending(), v.State, v.State), "the one part")
+	w.fails(scene(pending(), w.look("human").State), "another state")
+	w.fails(scene(pending("p", "p"), v.State), "twice")
+	w.fails(scene(pending(""), v.State), "not a request id")
+	w.fails(scene(pending(hers["id"]), v.State), "not an act of human")
+	w.fails(scene(pending(other["id"]), v.State), "not an act of human on canvas")
+	w.fails(with(scene(pending("this"), v.State), object{"id": "this"}), "this act")
+	// One that was refused, and one that never arrived.
+	w.do(scene(pending(drawn["id"], "never"), v.State))
+	w.fails(with(draw, object{"made": nil}), "made is")
+	w.fails(with(draw, object{"made": object{"parts": list{}}}), "made is")
+	w.fails(with(draw, object{"made": object{"value": 1.0, "also": 1.0}}), "made is")
+	w.fails(with(draw, object{"made": object{"value": 1.0, "parts": "x"}}), "list of names")
+	w.fails(with(draw, object{"made": object{"value": 1.0, "parts": list{"h/00"}}}), "not recorded")
+	w.fails(with(draw, object{"made": object{"value": deep}}), "deep")
+	w.fails(with(draw, object{"id": drawn["id"], "made": object{"value": 1.0}}), "used for another act")
+	w.do(with(draw, object{"made": object{"value": deep.(list)[0]}})) // exactly 1,000 levels
 	before := w.stats()
 	for line, id := range map[string]any{
 		`{`:                                  nil,
@@ -273,23 +318,56 @@ func TestHostErrors(t *testing.T) {
 		`{"op":"stats","id":7}`:              7.0,
 		`{"op":"stats","id":"a"} {}`:         nil,
 		"{\"op\":\"stats\",\"id\":\"\xff\"}": nil,
-		`{"op":"look","by":"\ud800","core":"canvas","id":"a"}`:                     "a",
-		`{"op":"look","by":"human","core":"canvas","id":"a","x":9007199254740993}`: "a",
-		`{"op":"look","by":"human","core":"canvas","id":"a","x":1e999}`:            "a",
+		`{"op":"stats","id":` + strings.Repeat("[", 1500) + strings.Repeat("]", 1500) + `}`: nil,
+		"{\"op\":\"stats\",\"id\":\"a\",\"x\":\"\xff\"}":                                    nil, // JSON is UTF-8
+		`{"op":"stats","id":"a","x":` + nested(10_000) + `}`:                                nil, // 10,001 with the request
+		`{"op":"stats","id":"a"`:                                                            nil,
+		`{"op":"open","by":"\ud800","id":"a"}`:                                              "a",
+		`{"op":"open","by":"human","id":"a","x":9007199254740993}`:                          "a",
+		`{"op":"open","by":"human","id":"a","x":1e999}`:                                     "a",
 	} {
 		w.raw(line)
 		a := w.next()
+		w.wrote("a line", line, a)
 		if a["error"] == nil || a["id"] != id {
-			t.Fatalf("%s: %v", line, a)
+			t.Fatalf("%.80s: %v", line, a)
 		}
 	}
+	w.raw(`{"op":"stats","id":"a","x":` + nested(9_999) + `}`)
+	same(t, "10,000 levels are read", w.next()["id"], any("a"))
+	w.raw(`{"op":"open","by":7,"id":"a","x":` + nested(9_999) + `}`)
+	same(t, "and an error has the id", w.next()["id"], any("a"))
 	same(t, "nothing was recorded", w.stats(), before)
-	w.do(look(object{"by": strings.Repeat("😀", 100), "id": strings.Repeat("😀", 200)}))
+	w.do(with(opens, object{"by": strings.Repeat("😀", 100), "id": strings.Repeat("😀", 200)}))
 
-	// A retry of an act that was made from an unknown part is still an error, and parts tell acts apart.
-	w.fails(object{"id": r.ID, "op": "act", "by": "human", "core": "canvas", "frame": r.Frame, "made": object{"value": stroke(1, 1, 2, 2), "parts": list{v.State}}}, "another act")
+	// Parts tell acts apart.
+	w.fails(with(draw, object{"id": drawn["id"], "made": object{"value": stroke(1, 1, 2, 2), "parts": list{v.State}}}), "another act")
 	w.stop()
 	w.verifies()
+}
+
+// nested is a list in a list, so many deep.
+func nested(levels int) string { return strings.Repeat("[", levels) + strings.Repeat("]", levels) }
+
+// A line may have 4 MiB. Of a longer one only its end is looked for.
+func TestLongLines(t *testing.T) {
+	w := start(t, "")
+	q := `{"op":"stats","id":"a","x":""}`
+	fill := func(bytes int) string {
+		return strings.Replace(q, `""`, `"`+strings.Repeat("x", bytes-len(q))+`"`, 1)
+	}
+	w.raw(fill(maxLine))
+	same(t, "one that fits", w.next()["id"], any("a"))
+	for _, size := range []int{maxLine + 1, 3 * maxLine} {
+		w.raw(fill(size))
+		a := w.next()
+		w.wrote("a line of so many bytes", size, a)
+		if id, is := a["id"]; a["error"] == nil || id != nil || !is {
+			t.Fatal(a)
+		}
+	}
+	w.raw(q)
+	same(t, "the next", w.next()["id"], any("a"))
 }
 
 // Every kind of made, sensible or not.
@@ -298,9 +376,12 @@ func TestCanvasGestures(t *testing.T) {
 	r := w.does("landed", "human", stroke(1, 1, 2, 2))
 	p, mark := at(r.Act), nameOf(stroke(1, 1, 2, 2))
 	theirs := w.does("landed", "ai", stroke(5, 5, 6, 6))
-	lost := w.does("lost", "human", erase("nowhere"), mark)
+	old := w.look("human")
+	e := w.does("erased", "human", erase(p), mark)
+	lost := w.act("human", old, erase(p), mark)
+	w.does("undone", "human", undo(e.Act))
 	with := func(key string, v any) object { o := stroke(1, 1, 2, 2); o[key] = v; return o }
-	frame := w.look("human").State
+	from := w.look("human")
 	for name, row := range map[string]struct {
 		value any
 		parts []string
@@ -312,31 +393,35 @@ func TestCanvasGestures(t *testing.T) {
 		"size 0": {with("size", 0.0), nil}, "size below 0": {with("size", -1.0), nil}, "size text": {with("size", "4"), nil},
 		"more": {with("more", 1.0), nil}, "a mark with parts": {stroke(1, 1, 2, 2), []string{mark}},
 		"erase nothing": {erase(), nil}, "erase no list": {object{"erase": p}, []string{mark}}, "erase number": {object{"erase": list{1.0}}, []string{mark}},
-		"erase twice": {erase(p, p), []string{mark, mark}}, "erase no parts": {erase(p), nil}, "erase more parts": {erase(p), []string{mark, mark}},
+		"another handle": {erase(p), []string{nameOf(stroke(5, 5, 6, 6))}}, "erase what was empty": {erase("nowhere"), []string{mark}},
+		"combine over empty": {object{"combine": list{p, "nowhere"}, "as": nil}, []string{mark, mark}},
+		"erase twice":        {erase(p, p), []string{mark, mark}}, "erase no parts": {erase(p), nil}, "erase more parts": {erase(p), []string{mark, mark}},
 		"erase lost":      {erase(fmt.Sprintf("lost/#%d", lost.Act)), []string{mark}},
 		"combine nothing": {object{"combine": list{}, "as": 1.0}, nil}, "combine without as": {object{"combine": list{p}}, []string{mark}},
 		"undo text": {object{"undo": "1"}, nil}, "undo half": {object{"undo": 1.5}, nil}, "undo with parts": {undo(r.Act), []string{mark}},
-		"undo a look": {undo(1), nil}, "undo what is not": {undo(10000), nil}, "undo theirs": {undo(theirs.Act), nil}, "undo 0": {undo(0), nil},
+		"undo a boot": {undo(1), nil}, "undo what is not": {undo(10000), nil}, "undo theirs": {undo(theirs.Act), nil}, "undo 0": {undo(0), nil},
 	} {
-		got := w.act("human", frame, row.value, row.parts...)
-		if why, _ := got.Done["refused"].(string); why == "" || got.State != "" || got.Frame != frame {
+		got := w.act("human", from, row.value, row.parts...)
+		if why, _ := got.Done["refused"].(string); why == "" || got.State != "" {
 			t.Fatalf("%s: want it refused, got %+v", name, got)
 		}
 	}
+	gone := w.does("erased", "human", erase(p), mark)
 	for name, row := range map[string]struct {
 		value any
 		parts []string
 	}{
-		"another handle":     {erase(p), []string{nameOf(stroke(5, 5, 6, 6))}},
-		"combine over empty": {object{"combine": list{p, "nowhere"}, "as": nil}, []string{mark, mark}},
+		"erase":   {erase(p), []string{mark}},
+		"combine": {object{"combine": list{p, at(theirs.Act)}, "as": nil}, []string{mark, nameOf(stroke(5, 5, 6, 6))}},
 	} {
-		got := w.act("human", frame, row.value, row.parts...)
+		got := w.act("human", from, row.value, row.parts...)
 		if got.Done["lost"] == nil {
 			t.Fatalf("%s: want it lost, got %+v", name, got)
 		}
 		v := w.look("human")
-		same(t, name, v.Handles[v.at(fmt.Sprintf("lost/#%d", got.Act))].Parts, []string{nameOf(row.value, row.parts...), mark})
+		same(t, name, v.Handles[v.at(fmt.Sprintf("lost/#%d", got.Act))].Parts, append([]string{nameOf(row.value, row.parts...)}, row.parts[1:]...))
 	}
+	w.does("undone", "human", undo(gone.Act))
 	// Two equal strokes are combined: each is a part.
 	r2 := w.does("landed", "human", stroke(1, 1, 2, 2))
 	c := w.does("landed", "human", object{"combine": []string{at(r2.Act), p}, "as": nil}, mark, mark)
@@ -360,28 +445,6 @@ func TestOutbox(t *testing.T) {
 	w.verifies()
 }
 
-// Whoever's act lands on a state they never saw is not shown the next one by it.
-func TestFrames(t *testing.T) {
-	w := start(t, "frames")
-	h, ai := w.look("human"), w.look("ai")
-	a := w.act("human", h.State, stroke(1, 1, 2, 2))
-	same(t, "it knows what it made", a.Frame, a.State)
-	q := act("ai", "canvas", ai.State, stroke(1, 1, 2, 3))
-	b := into[result](t, w.do(q))
-	same(t, "it did not see this", b.Frame, ai.State)
-	w.fails(act("ai", "canvas", b.State, stroke(1, 1, 2, 4)), "not shown")
-	w.fails(act("human", "canvas", b.State, stroke(1, 1, 2, 4)), "not shown")
-	w.look("ai")
-	q["id"] = b.ID
-	same(t, "a retry says what was said, though it has looked since", into[result](t, w.do(q)), b)
-	c := w.act("ai", b.State, stroke(1, 1, 2, 4))
-	same(t, "now it knows", c.Frame, c.State)
-	w.restart()
-	w.act("ai", c.Frame, stroke(1, 1, 2, 5))
-	w.stop()
-	w.verifies()
-}
-
 func TestStartErrors(t *testing.T) {
 	w := newWorld(t, "")
 	row := object{"actor": "a", "name": "n", "command": []string{"x"}}
@@ -394,7 +457,8 @@ func TestStartErrors(t *testing.T) {
 		return o
 	}
 	for _, rows := range [][]object{{with("name", "read")}, {with("name", "change")}, {with("name", "")}, {with("actor", "")},
-		{with("command", []string{})}, {with("more", 1)}, {row, row}} {
+		{with("command", []string{})}, {with("more", 1)}, {row, row}, {with("name", "seen")}, {with("edit", "canvas")},
+		{{"actor": "a", "edit": ""}}, {{"edit": "canvas"}}, {{"actor": strings.Repeat("a", 101), "edit": "canvas"}}} {
 		w.flags = []string{"-grants", grantsFile(t, rows...)}
 		w.refusesToOpen("grants")
 	}
@@ -404,6 +468,10 @@ func TestStartErrors(t *testing.T) {
 	w.refusesToOpen("no such")
 	if _, err := os.Stat(w.path); err == nil {
 		t.Fatal("it made a log")
+	}
+	for _, flags := range [][]string{{"-actor", ""}, {"-nope"}, {"more"}, {"-studio"}} {
+		w.flags = flags
+		w.refusesToOpen("")
 	}
 	w.flags = nil
 	w.start()
@@ -415,10 +483,10 @@ func TestStartErrors(t *testing.T) {
 
 func TestRequestsAtOnce(t *testing.T) {
 	w := start(t, "requests-at-once")
-	frame := w.look("human").State
+	from := w.look("human")
 	var ids []string
 	for i := range 200 {
-		ids = append(ids, w.ask(act("human", "canvas", frame, stroke(0, 0, 1, float64(i)))))
+		ids = append(ids, w.ask(act("human", from, stroke(0, 0, 1, float64(i)))))
 	}
 	for i, id := range ids { // no command, so in order
 		if a := w.next(); a["id"] != id {
@@ -457,6 +525,8 @@ process.stdout.write(sort(v))`
 	if err != nil {
 		t.Skip(err)
 	}
+	writeRun(t.Name(), sentence(t.Name()), "encode, and JSON.stringify in Node with sorted keys", object{"seed": 1, "values": len(values)},
+		object{"the same": string(theirs) == string(ours), "bytes": len(ours)})
 	if string(theirs) != string(ours) {
 		for i := range ours {
 			if i >= len(theirs) || ours[i] != theirs[i] {
@@ -480,6 +550,11 @@ func TestExactNumbers(t *testing.T) {
 		"9007199254740993": "", "1e999": "", "1e-999": "", "1e-99999999999": "", "0.10000000000000001": "", "1.0000000000000001": "",
 	} {
 		f, err := exactNumber(digits)
+		said, _ := encode(f)
+		if err != nil {
+			said, _ = encode(object{"error": err.Error()})
+		}
+		writeRun(t.Name(), sentence(t.Name()), "exactNumber, written again", digits, json.RawMessage(said))
 		if want == "" {
 			if err == nil {
 				t.Errorf("%s became %v", digits, f)

@@ -1,0 +1,243 @@
+✖ failing tests:
+
+test at ink/6-orders-any.test.js:9:3
+✖ In any order: duz (5.121083ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 11: 0 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/6-orders-any.test.js:9:3
+✖ In any order: duduz (6.326166ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25},{"points":[[10.5,7.25],[10.6,7.25]],"color":"#102006","size":1.5}]
+    order 11: 0 0 0 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#101003', size: 1.25 } ],
+    got: [ { points: [Array], color: '#101003', size: 1.25 }, { points: [Array], color: '#102006', size: 1.5 } ]
+  }
+
+test at ink/6-orders-any.test.js:9:3
+✖ In any order: duduzz (75.776542ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25},{"points":[[10.5,7.25],[10.6,7.25]],"color":"#102006","size":1.5}]
+    order 141: 0 0 0 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#101003', size: 1.25 } ],
+    got: [ { points: [Array], color: '#101003', size: 1.25 }, { points: [Array], color: '#102006', size: 1.5 } ]
+  }
+
+test at ink/6-orders-any.test.js:9:3
+✖ In any order: duzdu (108.78375ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 270: 0 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/6-orders-any.test.js:9:3
+✖ In any order: dmuzdu (90.733333ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25],[1.25,2]],"color":"#101003","size":1.25}]
+    order 270: 0 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/6-orders-any.test.js:9:3
+✖ In any order: duddcz (5.899167ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 23: 0 1 1 1 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/6-orders-any.test.js:13:3
+✖ In any order: duduzz, the first act fails (13.428875ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[10.5,7.25],[10.6,7.25]],"color":"#102006","size":1.5}]
+    order 37: 0 0 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#102006', size: 1.5 } ]
+  }
+
+test at ink/6-orders-any.test.js:13:3
+✖ In any order: duduzz, the second act is an error (36.68975ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 111: 0 1 1 1 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/6-orders-any.test.js:13:3
+✖ In any order: duduzz, the first act is refused (11.179458ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[10.5,7.25],[10.6,7.25]],"color":"#102006","size":1.5}]
+    order 37: 0 0 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#102006', size: 1.5 } ]
+  }
+
+test at ink/6-orders-any.test.js:13:3
+✖ In any order: dududu, the first act is unresolved (0.419041ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 0: 0 0
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/6-orders-any.test.js:13:3
+✖ In any order: duduzz, the first act is unresolved (0.272041ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 0: 0 0
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/6-orders-any.test.js:13:3
+✖ In any order: duzdu, the first act is unresolved (0.229667ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 0: 0 0
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/6-orders-any.test.js:17:3
+✖ In any order, with others: duz, A (15.584292ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 64: 0 0 0 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/6-orders-any.test.js:17:3
+✖ In any order, with others: duz, H (15.474125ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 64: 0 0 0 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/6b-orders-any-busy.test.js:9:3
+✖ In any order: duduzz, the first act is busy (72.442166ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25},{"points":[[10.5,7.25],[10.6,7.25]],"color":"#102006","size":1.5}]
+    order 141: 0 0 0 0 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#101003', size: 1.25 } ],
+    got: [ { points: [Array], color: '#101003', size: 1.25 }, { points: [Array], color: '#102006', size: 1.5 } ]
+  }
+
+test at ink/6b-orders-any-busy.test.js:9:3
+✖ In any order: duzdu, the first act is busy (111.775166ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 270: 0 0 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/6b-orders-any-busy.test.js:9:3
+✖ In any order: duduzz, the second act is busy (64.745ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25},{"points":[[10.5,7.25],[10.6,7.25]],"color":"#102006","size":1.5}]
+    order 141: 0 0 0 0 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#101003', size: 1.25 } ],
+    got: [ { points: [Array], color: '#101003', size: 1.25 }, { points: [Array], color: '#102006', size: 1.5 } ]
+  }
+
+test at ink/6b-orders-any-busy.test.js:9:3
+✖ In any order: duzdu, the second act is busy (319.887959ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected []
+    got      [{"points":[[0.5,7.25],[0.6,7.25]],"color":"#101003","size":1.25}]
+    order 694: 0 1 1 1 2
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [],
+    got: [ { points: [Array], color: '#101003', size: 1.25 } ]
+  }
+
+test at ink/9-random.test.js:20:3
+✖ Random: others and failures (8.455458ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[904.837662819773,0.9483447107486427],[0.35562806902453303,-3.91374328173697e-9]],"color":"#00ff7f","size":3.2800205057952554},{"points":[[295.9674745798111,0.6784832403063774],[0.8473083989229053,-6.40078497119248e-8]],"color":"#00ff7f","size":1.0305638731457294},{"points":[[577.973724110052,0.7631049940828234],[0.6214862500783056,-1.1637467448599636e-8]],"color":"#00ff7f
+    got      [{"points":[[904.837662819773,0.9483447107486427],[0.35562806902453303,-3.91374328173697e-9]],"color":"#00ff7f","size":3.2800205057952554},{"points":[[295.9674745798111,0.6784832403063774],[0.8473083989229053,-6.40078497119248e-8]],"color":"#00ff7f","size":1.0305638731457294},{"points":[[577.973724110052,0.7631049940828234],[0.6214862500783056,-1.1637467448599636e-8]],"color":"#00ff7f
+    seed 3000, step 87
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#00ff7f', size: 3.2800205057952554 }, { points: [Array], color: '#00ff7f', size: 1.0305638731457294 }, { points: [Array], color: '#00ff7f', size: 8.114030269579962 }, { points: [Array], color: '#106012', size: 2.5 }, { points: [Array], color: '#11904b', size: 7.25 } ],
+    got: [ { points: [Array], color: '#00ff7f', size: 3.2800205057952554 }, { points: [Array], color: '#00ff7f', size: 1.0305638731457294 }, { points: [Array], color: '#00ff7f', size: 8.114030269579962 }, { points: [Array], color: '#11904b', size: 7.25 } ]
+  }
+
+test at ink/9-random.test.js:20:3
+✖ Random: everything (50.869167ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[947.5975297391415,0.3950984920375049],[0.9934057709760964,-8.449980039149522e-8]],"color":"#00ff7f","size":3.4574261078611017},{"points":[[632.7847256325185,0.8300463126506656],[0.5169735350646079,-4.2544104438275097e-8]],"color":"#00ff7f","size":5.574607408978045},{"points":[[27.864224975928664,0.10310630640015006],[27.964224975928666,0.10310630640015006]],"color":"#16b1
+    got      [{"points":[[947.5975297391415,0.3950984920375049],[0.9934057709760964,-8.449980039149522e-8]],"color":"#00ff7f","size":3.4574261078611017},{"points":[[632.7847256325185,0.8300463126506656],[0.5169735350646079,-4.2544104438275097e-8]],"color":"#00ff7f","size":5.574607408978045},{"points":[[27.864224975928664,0.10310630640015006],[27.964224975928666,0.10310630640015006]],"color":"#16b1
+    seed 6000, step 892
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#00ff7f', size: 3.4574261078611017 }, { points: [Array], color: '#00ff7f', size: 5.574607408978045 }, { points: [Array], color: '#16b141', size: 27.75 }, { points: [Array], color: '#00ff7f', size: 7.251157317915931 }, { points: [Array], color: '#00ff7f', size: 1.1828756014816464 }, { points: [Array], color: '#00ff7f', size: 3.973795212013647 }, { points: 
+    got: [ { points: [Array], color: '#00ff7f', size: 3.4574261078611017 }, { points: [Array], color: '#00ff7f', size: 5.574607408978045 }, { points: [Array], color: '#16b141', size: 27.75 }, { points: [Array], color: '#00ff7f', size: 7.251157317915931 }, { points: [Array], color: '#00ff7f', size: 1.1828756014816464 }, { points: [Array], color: '#00ff7f', size: 3.973795212013647 }, { points: [Arra
+  }
+
+test at ink/9-random.test.js:20:3
+✖ Random: in any order (227.896ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[874.611146748066,0.5578660410828888],[0.612351258052513,-5.533494492992758e-8]],"color":"#00ff7f","size":7.687320759659633},{"points":[[774.828186025843,0.5989222743082792],[774.928186025843,0.5989222743082792]],"color":"#10d027","size":4.25},{"points":[[222.81765984371305,0.21762538771145046],[222.91765984371304,0.21762538771145046]],"color":"#11c054","size":8},{"points"
+    got      [{"points":[[874.611146748066,0.5578660410828888],[0.612351258052513,-5.533494492992758e-8]],"color":"#00ff7f","size":7.687320759659633},{"points":[[774.828186025843,0.5989222743082792],[774.928186025843,0.5989222743082792]],"color":"#10d027","size":4.25},{"points":[[222.81765984371305,0.21762538771145046],[222.91765984371304,0.21762538771145046]],"color":"#11c054","size":8},{"points"
+    seed 7001, step 487
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#00ff7f', size: 7.687320759659633 }, { points: [Array], color: '#10d027', size: 4.25 }, { points: [Array], color: '#11c054', size: 8 }, { points: [Array], color: '#00ff7f', size: 4.630822542030364 }, { points: [Array], color: '#1360a2', size: 14.5 }, { points: [Array], color: '#00ff7f', size: 8.05811075461097 }, { points: [Array], color: '#1370a5', size: 
+    got: [ { points: [Array], color: '#00ff7f', size: 7.687320759659633 }, { points: [Array], color: '#10d027', size: 4.25 }, { points: [Array], color: '#11c054', size: 8 }, { points: [Array], color: '#00ff7f', size: 4.630822542030364 }, { points: [Array], color: '#1360a2', size: 14.5 }, { points: [Array], color: '#00ff7f', size: 8.05811075461097 }, { points: [Array], color: '#1370a5', size: 14.75
+  }
+
+test at ink/9-random.test.js:20:3
+✖ Random: in any order, everything (33.9735ms)
+  Error: What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`
+    expected [{"points":[[18.65442283451557,0.6301497407257557],[0.3336663660593331,-5.016999035142362e-8]],"color":"#00ff7f","size":5.62566978498362},{"points":[[246.46679661236703,0.9214823399670422],[246.56679661236703,0.9214823399670422]],"color":"#1410c3","size":17.25},{"points":[[480.05022411234677,0.28400006191805005],[0.8187105946708471,-7.155778198502958e-8]],"color":"#00ff7f","size":0.95
+    got      [{"points":[[18.65442283451557,0.6301497407257557],[0.3336663660593331,-5.016999035142362e-8]],"color":"#00ff7f","size":5.62566978498362},{"points":[[246.46679661236703,0.9214823399670422],[246.56679661236703,0.9214823399670422]],"color":"#1410c3","size":17.25},{"points":[[480.05022411234677,0.28400006191805005],[0.8187105946708471,-7.155778198502958e-8]],"color":"#00ff7f","size":0.95
+    seed 8000, step 670
+    rule: 'What is drawn is `installed`, then the marks of `pending` in order, less what undos in `pending` take away, then `live`',
+    expected: [ { points: [Array], color: '#00ff7f', size: 5.62566978498362 }, { points: [Array], color: '#1410c3', size: 17.25 }, { points: [Array], color: '#00ff7f', size: 0.9500970138702541 }, { points: [Array], color: '#1490db', size: 19.25 }, { points: [Array], color: '#00ff7f', size: 5.431013612216338 }, { points: [Array], color: '#14c0e4', size: 20 }, { points: [Array], color: '#00ff7f', si
+    got: [ { points: [Array], color: '#00ff7f', size: 5.62566978498362 }, { points: [Array], color: '#1410c3', size: 17.25 }, { points: [Array], color: '#00ff7f', size: 0.9500970138702541 }, { points: [Array], color: '#1490db', size: 19.25 }, { points: [Array], color: '#00ff7f', size: 5.431013612216338 }, { points: [Array], color: '#14c0e4', size: 20 }, { points: [Array], color: '#00ff7f', size: 4
+  }

@@ -1,0 +1,15 @@
+✖ failing tests:
+
+test at lib/harness.js:257:3
+✖ At most 64 requests of one actor wait at a time. One more is answered with the error busy, and may be sent again [busy] (2579.372584ms)
+  AssertionError [ERR_ASSERTION]: 0 of 100 were busy
+      at /private/tmp/skai-rooms/v4engine/check/acceptance/limits.test.js:37:10
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async /private/tmp/skai-rooms/v4engine/check/acceptance/lib/harness.js:260:35 {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

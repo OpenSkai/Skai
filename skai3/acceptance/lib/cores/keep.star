@@ -1,4 +1,4 @@
-# Keeps things that already have a name: what was made, its parts, the frame, the actor, or a name from nowhere.
+# Keeps things that already have a name: what was made, its parts, the scene, the actor, or a name from nowhere.
 def run(input):
     memory, f, x, z = input["parts"]
     want = z["value"]["keep"]

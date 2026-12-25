@@ -1,0 +1,18 @@
+  1.1 ok     opened: launcher, supervisor, its worker and Studio, one of each 
+  1.1 ok     the window is in front 
+  1.2 ok     one icon in the Dock 
+  1.2 ok     the log is the copy's own 
+  2.4 ok     opened again: the same window comes forward 
+  2.5 ok     opened again: nothing new runs 
+  4.6 ok     a second launcher ends and starts nothing 
+  4.6 ok     a second launcher brings the window back 
+  4.7 ok     Cmd-Q quits, and nothing runs any more 
+  6.0 ok     opened, Studio is killed: another one is there, in front 
+  8.2 ok     opened, the supervisor is killed: nothing runs any more 
+  8.9 ok     Studio gets a quit event: status 0, and nothing runs any more 
+  8.9 ok     it was an Apple event 
+  9.8 ok     the launcher gets a quit event: status 0, and nothing runs any more 
+ 10.5 ok     the launcher is asked to end: status 0, and nothing runs any more 
+ 13.3 ok     the supervisor is killed: status 137, and nothing runs any more 
+ 15.7 ok     Studio is killed four times: status 1, and nothing runs any more 
+All passed in 16 seconds. See /private/tmp/claude-502/s/864213948708/scratchpad/real/launch3-1798170426

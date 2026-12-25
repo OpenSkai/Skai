@@ -34,7 +34,7 @@ const dividers=[], reach=1e6
 const cross=(a,b)=>a[0]*b[1]-a[1]*b[0]
 function divide(){
   if(switching || !active)return
-  const mark=marks.at(-1), p=mark?.points||[]
+  const mark=lastMark(), p=mark?.points||[]
   const a=p[0], b=p.at(-1)
   const length=a ? Math.hypot(b[0]-a[0],b[1]-a[1]) : 0
   if(length*scale<30){

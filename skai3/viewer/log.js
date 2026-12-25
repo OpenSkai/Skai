@@ -1,4 +1,4 @@
-// Reads the text of a skai3-log-v1 file. Written from SPEC.md alone; shares no code with Skai.
+// Reads the text of a skai3-log-v2 file. Written from SPEC.md alone; shares no code with Skai.
 // Pure: the same text always gives the same result. It never runs a function and never
 // repairs a line: what is damaged, missing or contradictory is listed in `problems`.
 (function (root) {
@@ -76,17 +76,21 @@ const isObject = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isCount = v => Number.isSafeInteger(v) && v > 0;
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 
-// → { header, entries, handles, crossings, byN, positions, lastN, problems, torn, unplaced }
-//   crossing: { n, f, x, z|null, after|null, id|null, seq, line, form: 'whole'|'started',
-//               outN|null, outSeq|null, outLine|null, raw, rawOut|null }
+// → { version, header, entries, handles, crossings, byN, positions, lastN, problems, torn, unplaced }
+//   version is 1 for a log of version 1, of which nothing else is read, and else 2.
+//   crossing: { n, f, x, z|null, after|null, id|null, session|null, delivery|null, base|null,
+//               seq, line, form: 'whole'|'started', outN|null, outSeq|null, outLine|null, raw, rawOut|null }
 //   A started crossing with outN null has no output recorded, and stays that way.
+//   unplaced has what an intact line holds and the graph cannot, as it was written.
 function parse(text) {
   const out = {
-    header: null, entries: [], handles: new Map(), crossings: [], byN: new Map(),
+    version: 2, header: null, entries: [], handles: new Map(), crossings: [], byN: new Map(),
     positions: new Map(), // n → the crossing it belongs to, for n of outputs too
     lastN: 0, problems: [], torn: null, unplaced: [],
   };
   const problem = (kind, line, message, more) => out.problems.push({ kind, line, message, ...more });
+
+  if (/^skai3-log-v1\r?(\n|$)/.test(text)) return Object.assign(out, { version: 1, header: 'skai3-log-v1' });
 
   const lines = text.split('\n');
   const tail = lines.pop();
@@ -100,8 +104,8 @@ function parse(text) {
     return out;
   }
   out.header = lines[0];
-  if (lines[0] !== 'skai3-log-v1') {
-    problem('damaged', 1, 'The first line is not skai3-log-v1. The rest is read as if it were.', { text: lines[0] });
+  if (lines[0] !== 'skai3-log-v2') {
+    problem('damaged', 1, 'The first line is not skai3-log-v2. The rest is read as if it were.', { text: lines[0] });
   }
 
   let seq = 0, n = 0;
@@ -203,11 +207,10 @@ function parse(text) {
       if (has(c, 'after') && !out.byN.has(c.after)) {
         problem('broken', line, `Crossing ${c.n} says it follows from ${c.after}, which is not a crossing recorded before it.`, { n: c.n });
       }
-      if (has(c, 'after') && has(c, 'id')) problem('broken', line, `Crossing ${c.n} has a request id and is not an act.`, { n: c.n });
-      const whole = has(c, 'z');
+      const whole = has(c, 'z'), field = k => has(c, k) ? c[k] : null;
       const crossing = {
-        n: c.n, f: c.f, x: c.x, z: whole ? c.z : null,
-        after: has(c, 'after') ? c.after : null, id: has(c, 'id') ? c.id : null,
+        n: c.n, f: c.f, x: c.x, z: field('z'), after: field('after'), id: field('id'),
+        session: field('session'), delivery: field('delivery'), base: field('base'),
         seq, line, form: whole ? 'whole' : 'started',
         outN: whole ? c.n : null, outSeq: whole ? seq : null, outLine: whole ? line : null,
         raw: c, rawOut: null,
@@ -221,16 +224,21 @@ function parse(text) {
   return out;
 }
 
+const FORMS = {
+  whole: ['n', 'f', 'x', 'z', 'after', 'id', 'session', 'delivery', 'base'],
+  started: ['n', 'f', 'x', 'after', 'session'],
+  output: ['n', 'of', 'z'],
+};
+
 function badCrossing(c) {
   if (!isObject(c)) return 'not an object';
   if (!isCount(c.n)) return 'n is not a whole number above 0';
-  const allowed = has(c, 'of') ? ['n', 'of', 'z'] : ['n', 'f', 'x', 'z', 'after', 'id'];
-  for (const k of Object.keys(c)) if (!allowed.includes(k)) return `it has ${JSON.stringify(k)}`;
-  for (const k of has(c, 'of') ? ['z'] : ['f', 'x']) if (typeof c[k] !== 'string') return `${k} is not a name`;
-  if (has(c, 'z') && typeof c.z !== 'string') return 'z is not a name';
-  for (const k of ['of', 'after']) if (has(c, k) && !isCount(c[k])) return `${k} is not the number of a crossing`;
-  if (has(c, 'id') && typeof c.id !== 'string') return 'id is not text';
-  if (!has(c, 'of') && !has(c, 'z') && !has(c, 'after')) return 'it has no output and does not say what it follows from';
+  const form = has(c, 'of') ? 'output' : has(c, 'z') ? 'whole' : 'started';
+  for (const k of Object.keys(c)) if (!FORMS[form].includes(k)) return `it has ${JSON.stringify(k)}${form === 'started' ? ' and no output' : ''}`;
+  for (const k of form === 'output' ? ['z'] : ['f', 'x']) if (typeof c[k] !== 'string') return `${k} is not a name`;
+  if (form === 'whole' && typeof c.z !== 'string') return 'z is not a name';
+  for (const k of ['of', 'after', 'delivery', 'base']) if (has(c, k) && !isCount(c[k])) return `${k} is not the number of a crossing`;
+  for (const k of ['id', 'session']) if (has(c, k) && typeof c[k] !== 'string') return `${k} is not text`;
   return null;
 }
 

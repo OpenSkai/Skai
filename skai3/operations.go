@@ -11,30 +11,36 @@ import (
 
 var errInput = errors.New("this is not what the operation is given")
 
-// run gives x to f, which must be able to repeat itself. The last handle is what came
-// out. Those before it are new parts of it.
-func (l *Log) run(f, x *Handle, programs *Programs) ([]*Handle, error) {
-	var z *Handle
-	var err error
+// run gives x to f, one of the supervisor's own operations that repeat themselves.
+func (l *Log) run(f, x *Handle) (z *Handle, err error) {
 	switch kind(f) {
-	case "core":
-		return programs.run(f, l.opened(x)), nil
+	case "session":
+		z = actor(x.str("to"))
 	case "look":
 		z, err = l.look(x)
 	case "read":
 		z, err = l.read(x)
+	case "seen":
+		z, err = l.seen(x)
 	case "change":
 		z, err = l.change(x)
 	case "put":
 		z, err = l.put(x)
+	case "authority":
+		z, err = l.authority(x)
 	default:
 		err = errors.New("it cannot be run again")
 	}
-	return []*Handle{z}, err
+	return z, err
+}
+
+// viewInput is what look is given: whom to show a state.
+func viewInput(to string, follow bool, states ...string) *Handle {
+	return handle(object{"to": to, "version": 1.0, "follow": follow}, states...)
 }
 
 func (l *Log) look(x *Handle) (*Handle, error) {
-	if len(x.Parts) != 1 || x.str("to") == "" {
+	if len(x.Parts) == 0 {
 		return nil, errInput
 	}
 	return l.handles[x.Parts[0]], nil
@@ -51,9 +57,12 @@ func (l *Log) asked(x *Handle) (state State, request *Handle, ok bool) {
 	return state, l.handles[x.Parts[1]], ok
 }
 
-func readRequest(h *Handle) ([]string, bool) {
+func readRequest(h *Handle) ([]string, bool) { return placesIn(h, "read") }
+func seenRequest(h *Handle) ([]string, bool) { return placesIn(h, "seen") }
+
+func placesIn(h *Handle, key string) ([]string, bool) {
 	o, _ := h.Value.(object)
-	places, ok := names(o["read"])
+	places, ok := names(o[key])
 	return places, ok && len(o) == 1
 }
 
@@ -63,7 +72,7 @@ func changeRequest(h *Handle) (int, bool) {
 	return n, ok && len(o) == 1
 }
 
-// read says what places hold.
+// read says what places hold now.
 func (l *Log) read(x *Handle) (*Handle, error) {
 	state, request, ok := l.asked(x)
 	if !ok {
@@ -73,15 +82,34 @@ func (l *Log) read(x *Handle) (*Handle, error) {
 	if !ok {
 		return nil, errInput
 	}
+	return state.answer(places), nil
+}
+
+// seen says what places held in the scene of an act.
+func (l *Log) seen(x *Handle) (*Handle, error) {
+	if len(x.Parts) != 2 {
+		return nil, errInput
+	}
+	scene, err := readScene(l.handles[x.Parts[0]])
+	state, isState := l.states[scene.state]
+	places, ok := seenRequest(l.handles[x.Parts[1]])
+	if err != nil || !isState || !ok {
+		return nil, errInput
+	}
+	return state.answer(places), nil
+}
+
+// answer says what these places hold in this state.
+func (s State) answer(places []string) *Handle {
 	held := map[string]Held{}
 	for _, place := range places {
-		held[place] = state.holds(place)
+		held[place] = s.holds(place)
 	}
 	value, parts := object{}, contents{}
 	for _, place := range keys(held) {
 		value[place] = parts.written(held[place])
 	}
-	return handle(value, parts.names...), nil
+	return handle(value, parts.names...)
 }
 
 // change finds the state that an act made.
@@ -100,6 +128,71 @@ func (l *Log) change(x *Handle) (*Handle, error) {
 		}
 	}
 	return nothing, nil
+}
+
+// authority decides what an actor may do, by the configuration it is given.
+func (l *Log) authority(x *Handle) (*Handle, error) {
+	if len(x.Parts) < 2 || l.configs[x.Parts[0]] == nil {
+		return nil, errInput
+	}
+	config, by := l.configs[x.Parts[0]], x.str("actor")
+	if core := x.str("edit"); core != "" {
+		n, ok := whole(x.field("act"))
+		state, isState := l.states[x.Parts[1]]
+		if len(x.Parts) != 3 || !ok || !isState {
+			return nil, errInput
+		}
+		out, err := readOutput(l.handles[x.Parts[2]])
+		if err != nil {
+			return nil, err
+		}
+		theirs := state.others(out, n, by)
+		if !config.edits[grant{by, core}] {
+			return failed(fmt.Sprintf("%s was not granted to change what others left in %s: %.200s", by, core, strings.Join(theirs, ", "))), nil
+		}
+		return handle(object{"granted": texts(theirs)}), nil
+	}
+	name, isName := x.field("asked").(string)
+	ask, isNumber := whole(x.field("ask"))
+	command := config.commands[grant{by, name}]
+	switch {
+	case !isName || !isNumber || len(x.Parts) != 2:
+		return nil, errInput
+	case ask > maxAsks:
+		return failed(fmt.Sprintf("it asked more than %d times", maxAsks)), nil
+	case operations[name]:
+		return handle(object{"denied": "this makes no sense to " + name}), nil
+	case command == "":
+		return handle(object{"denied": fmt.Sprintf("%s was not granted %s", by, name)}), nil
+	}
+	return handle(object{"granted": name}, command), nil
+}
+
+// place is the name of a place that act n puts, from the name that a core gives it.
+func place(given string, n int) string { return strings.ReplaceAll(given, "*", at(n)) }
+
+// at is what * stands for in what act n puts.
+func at(n int) string { return fmt.Sprintf("#%d", n) }
+
+// puts is what a place is to hold after act n.
+func (p Put) puts(n int) Held {
+	if p.act != nil {
+		return Held{p.handle, *p.act}
+	}
+	return Held{p.handle, n}
+}
+
+// others lists the places that would change after act n by somebody, and that somebody
+// else's act left as they are, in key order.
+func (s State) others(out Output, n int, by string) []string {
+	theirs := map[string]bool{}
+	for given, p := range out.put {
+		held := s.holds(place(given, n))
+		if held != p.puts(n) && held.act != 0 && s.actors[held.act] != by {
+			theirs[place(given, n)] = true
+		}
+	}
+	return keys(theirs)
 }
 
 // put makes the next state, or says why there is none. It is given the present
@@ -137,14 +230,10 @@ func (l *Log) put(x *Handle) (*Handle, error) {
 
 	next := map[string]Held{}
 	for _, given := range keys(out.put) {
-		held := Held{out.put[given].handle, n}
-		if earlier := out.put[given].act; earlier != nil {
-			held.act = *earlier
+		held, place := out.put[given].puts(n), place(given, n)
+		if held.act != n && !state.everHeld(place, held) {
+			return failed(fmt.Sprintf("act %d did not leave %s so", held.act, given)), nil
 		}
-		if held.act < 0 || held.act > n {
-			return failed(fmt.Sprintf("%s cannot be as act %d left it", given, held.act)), nil
-		}
-		place := strings.ReplaceAll(given, "*", fmt.Sprintf("#%d", n))
 		if _, twice := next[place]; twice {
 			return failed("two places come out as " + place), nil
 		}

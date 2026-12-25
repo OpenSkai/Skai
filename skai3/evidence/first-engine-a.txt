@@ -1,0 +1,8 @@
+✖ Text that is not valid Unicode, a number that a binary64 cannot give back, and values nested more than 1,000 deep, have no canonical form: an error from the host [no-canonical-form] (15039.685042ms)
+✖ 17, 34. A log whose recorded core output was altered, or whose step was told of another act, or a decision, a configuration, a session or a view changed, with checksums made right: verify reports each [verify-altered] (1402.963625ms)
+ℹ tests 99
+ℹ pass 97
+ℹ fail 2
+✖ failing tests:
+✖ Text that is not valid Unicode, a number that a binary64 cannot give back, and values nested more than 1,000 deep, have no canonical form: an error from the host [no-canonical-form] (15039.685042ms)
+✖ 17, 34. A log whose recorded core output was altered, or whose step was told of another act, or a decision, a configuration, a session or a view changed, with checksums made right: verify reports each [verify-altered] (1402.963625ms)

@@ -14,8 +14,8 @@ import (
 
 const maxSteps = 1_000_000
 
-// Programs keeps compiled cores by handle. It never keeps what came out of one.
-type Programs struct{ byHandle map[string]Program }
+// Programs keeps compiled cores by name and source. It never keeps what came out of one.
+type Programs struct{ compiled map[string]Program }
 
 // Program is a core's run(input).
 type Program func(input starlark.Value) (starlark.Value, error)
@@ -34,37 +34,61 @@ func (l *Log) opened(x *Handle) Opened {
 	return o
 }
 
-func (o Opened) starlark() starlark.Value {
-	parts := list{}
-	for _, h := range o.parts {
-		parts = append(parts, object{"handle": h.Name, "value": h.Value, "parts": texts(h.Parts)})
+// task is the line that has a worker run a core on this.
+func (o Opened) task(core *Handle) []byte {
+	b := fmt.Appendf(nil, `{"core":%s,"input":{"parts":[`, core.text)
+	for i, h := range o.parts {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		b = fmt.Appendf(b, `{"handle":"%s",%s`, h.Name, h.text[1:])
 	}
-	return toStarlark(object{"value": o.x.Value, "parts": parts})
+	value, err := encode(o.x.Value)
+	if err != nil {
+		panic(err) // it is in a handle
+	}
+	return fmt.Appendf(b, `],"value":%s}}`+"\n", value)
 }
 
+// names are what a core can name: what is in its input, at either level.
 func (o Opened) names() map[string]bool {
-	names := map[string]bool{}
+	known := map[string]bool{}
 	for _, h := range o.parts {
-		names[h.Name] = true
+		known[h.Name] = true
 		for _, name := range h.Parts {
-			names[name] = true
+			known[name] = true
 		}
 	}
-	return names
+	return known
+}
+
+// namesIn are the same, of an input that came to a worker.
+func namesIn(input object) map[string]bool {
+	known := map[string]bool{}
+	for _, part := range input["parts"].(list) {
+		h := part.(object)
+		known[h["handle"].(string)] = true
+		parts, _ := names(h["parts"])
+		for _, name := range parts {
+			known[name] = true
+		}
+	}
+	return known
 }
 
 // run gives a core its input. Whatever it does, a handle comes out: the last one, after
 // its new parts.
-func (p *Programs) run(core *Handle, input Opened) []*Handle {
-	program := p.byHandle[core.Name]
+func (p *Programs) run(name, source string, input object) []*Handle {
+	key := name + "\n" + source
+	program := p.compiled[key]
 	if program == nil {
-		program = compile(core.str("core"), core.str("source"))
-		if p.byHandle == nil {
-			p.byHandle = map[string]Program{}
+		program = compile(name, source)
+		if p.compiled == nil {
+			p.compiled = map[string]Program{}
 		}
-		p.byHandle[core.Name] = program
+		p.compiled[key] = program
 	}
-	returned, err := program(input.starlark())
+	returned, err := program(toStarlark(input))
 	if err != nil {
 		return []*Handle{failed(clean(err.Error()))}
 	}
@@ -72,7 +96,7 @@ func (p *Programs) run(core *Handle, input Opened) []*Handle {
 	err = notJSON
 	if err == nil {
 		var made []*Handle
-		if made, err = build(value, input.names()); err == nil {
+		if made, err = build(value, namesIn(input)); err == nil {
 			var out Output
 			out, err = readOutput(made[len(made)-1])
 			if err == nil && !out.failed {
@@ -179,8 +203,8 @@ func toStarlark(v any) starlark.Value {
 
 // fromStarlark makes JSON of a value, if that loses nothing.
 func fromStarlark(v starlark.Value, depth int) (any, error) {
-	if depth > maxDepth {
-		return nil, fmt.Errorf("it is nested more than %d levels deep", maxDepth)
+	if depth > 2*maxDepth { // what a handle can have is checked when it is made
+		return nil, errors.New("it is nested too deep")
 	}
 	switch v := v.(type) {
 	case starlark.NoneType:

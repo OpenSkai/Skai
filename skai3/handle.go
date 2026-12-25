@@ -30,8 +30,11 @@ func handle(value any, parts ...string) *Handle {
 	return h
 }
 
-// field is one entry of a value that is an object, else nil.
+// field is one entry of a value that is an object, else nil. Of no handle it is nil too.
 func (h *Handle) field(key string) any {
+	if h == nil {
+		return nil
+	}
 	o, _ := h.Value.(object)
 	return o[key]
 }
@@ -44,6 +47,7 @@ func (h *Handle) str(key string) string {
 var nothing = handle(nil)
 
 func actor(name string) *Handle      { return handle(object{"actor": name}) }
+func page(actor string) *Handle      { return handle(object{"page": actor}) }
 func firstState(core string) *Handle { return handle(object{"state": core}) }
 
 func coreHandle(name, source string) (*Handle, error) {
@@ -54,18 +58,30 @@ func commandHandle(name string, command []string) (*Handle, error) {
 	return newHandle(object{"command": texts(command), "name": name})
 }
 
+func studioHandle(command []string) (*Handle, error) {
+	return newHandle(object{"studio": texts(command)})
+}
+
 // The supervisor's own operations are functions too.
 var (
 	look      = handle(object{"supervisor": "look"})
 	read      = handle(object{"supervisor": "read"})
+	seen      = handle(object{"supervisor": "seen"})
 	change    = handle(object{"supervisor": "change"})
 	put       = handle(object{"supervisor": "put"})
 	authority = handle(object{"supervisor": "authority"})
+	session   = handle(object{"supervisor": "session"})
+	boot      = handle(object{"supervisor": "boot"})
+	watch     = handle(object{"supervisor": "watch"})
+	terminate = handle(object{"supervisor": "terminate"})
 )
 
 // kind says what sort of function acted. Only the f of a crossing is ever asked.
 func kind(f *Handle) string {
-	for _, k := range []string{"actor", "core", "command"} {
+	if f == nil { // a crossing that only says what came out
+		return ""
+	}
+	for _, k := range []string{"actor", "core", "command", "studio", "page"} {
 		if f.field(k) != nil {
 			return k
 		}

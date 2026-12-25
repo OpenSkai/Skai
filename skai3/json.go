@@ -30,8 +30,11 @@ const maxDepth = 1000
 func encode(v any) ([]byte, error) { return appendJSON(nil, v, 0) }
 
 func appendJSON(b []byte, v any, depth int) (_ []byte, err error) {
-	if depth > maxDepth {
-		return nil, fmt.Errorf("nested more than %d levels deep", maxDepth)
+	switch v.(type) {
+	case list, object:
+		if depth > maxDepth {
+			return nil, fmt.Errorf("nested more than %d levels deep", maxDepth)
+		}
 	}
 	switch v := v.(type) {
 	case raw:

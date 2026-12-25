@@ -586,8 +586,7 @@ paper.onpointerdown=e=>{
   paper.setPointerCapture(e.pointerId)
   drag={x,y,pan:clickTool||e.button!==0||e.altKey}
   if(!drag.pan){
-    const a=(x-X)/scale,b=(y-Y)/scale
-    beginMark({color,size,points:[[a,b],[a+.1,b]]})
+    beginMark((x-X)/scale,(y-Y)/scale)
   }
   refresh()
 }
@@ -605,7 +604,7 @@ paper.onpointermove=e=>{
     return
   }
   if(drag.pan){X+=x-drag.x;Y+=y-drag.y;drag.x=x;drag.y=y}
-  else marks.at(-1)?.points.push([(x-X)/scale,(y-Y)/scale])
+  else moveMark((x-X)/scale,(y-Y)/scale)
   refresh()
 }
 paper.onpointerup=e=>{

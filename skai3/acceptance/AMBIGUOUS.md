@@ -1,36 +1,23 @@
-# Sentences with more than one reading
+# Sentences with more than one reading, and what is accepted
 
-What each check accepts. "Noted" means the run prints which reading was met and does not fail.
-
-| Sentence in SPEC.md | Smallest example | Accepted |
+| Sentence in SPEC.md | For example | Accepted |
 |---|---|---|
-| "a number that is not exactly a binary64 [has] no canonical form" | `0.1` is not exactly a binary64, yet strokes need it | `0.1`, `1e23`, `4.35` must be taken. `1e400` and whole numbers no binary64 equals (`9007199254740993`) must be errors. `0.10000000000000000555…`, `1e-400`: either, noted |
-| the same | `18446744073709552000` is how canonical JSON writes 2^64, and is not exactly 2^64 | either, noted. `18446744073709551616` must be taken |
-| a command's `output` is "JSON if stdout is JSON, else text" | stdout `1e400`, `9007199254740993`, `"\\ud800"`, bytes that are not UTF-8 | text or `unrun`, noted. Never another number |
-| "`parts` never repeats one", against combine's `"parts":[what was there]` | two equal strokes combined | `[A, A]` or `[A]` |
-| `"by": the actor` in what `lost/*` gets | | the name, or `{"actor": name}`. Everywhere else (`to`, `by`, `actor`) only the name |
-| "what is there now…, in the order named" | an undo names an act, not places | for an undo, any order. For erase and combine, the order named |
-| "a place that was read no longer holds what the last read of it said" | read says `[A, 3]`, now it is `[A, 9]` | `put` fails or lands, noted. `[A, 3]` again must land, another handle must fail |
-| "`*` stands for `#` and `n` … No other new place may have `#`" | a new place `x#*` | either in the reader; not tried |
-| "two names come out the same" | `a*` and `a#17` in act 17 | fails, but also because `a#17` is badly named. No case was found that only this clause forbids |
-| "`-lose-unsynced` first cuts the file to what was synced" | a kill while opening, before the first sync of this run | the last entry that was found may go, no earlier one |
-| "a torn line is moved to `FILE.cut`", with the above | a kill before it is moved, losing what was not synced | no `FILE.cut` if the torn line went with the cut |
-| "A command cannot be called `read` or `change`" | a grant with that name | does not start, or the grant has no effect. Noted |
-| "A core that throws …" | a file that does not parse, uses `load`, or has no `run` | does not start, an error, or `failed`. Nothing put |
-| "Any other damage … is an error" at opening | a core output altered, checksums right | opens or not, noted. The file is unchanged either way |
-| `checked`, `differ`, `broken` | | numbers, or lists of that length. `checked` lies between the crossings that can be run again and all crossings |
-| `stats`: `bytes`, `entries`, `crossings` | after a restart: of the file, or of this run? | only differences, and totals on a log begun in the same run |
-| "Any … `error`" | a line that is not JSON, or has no usable `id` | one answer with `error`, whatever its `id` |
-| "`handles` … stops at a state" | a place holds a state | that state may be listed or not. Nothing under it |
-
-# Read strictly
-
-- A retry while the command runs is answered at once with `unresolved`; the first request is answered once, when it ends. Both have the same `id`, so only the order of arrival tells them apart.
-- `frame` in an answer is as of the act. Being shown the earlier state afterwards does not change a retry's answer.
-- "First ever filled": a place an act left empty has not been filled.
-- `changed nothing` includes an act that is a look, does not exist, is another core's, or was refused.
-
-## Changed by the orchestrator after the first run on the real build
-
-- `failing-cores`: "left out if nothing was returned". The check took a core returning `None` as
-  nothing, the build as `"returned": null`. The spec was unclear. It now says "if the core did not get to return", and the check follows.
+| "a number that a binary64 cannot give back (`0.1` it can, `9007199254740993` it cannot)" | `0.1000000000000000055511151231257827`, `1e-400`, `18446744073709551616` | taken, or an error |
+| "values nested more than 1,000 deep" | exactly 1,000 or 1,001 brackets | taken, or an error |
+| "output is JSON if stdout is JSON that a handle can hold, else text" | stdout that is not UTF-8 | text, or `unrun` |
+| "A command cannot be called `read`, `seen` or `change`" | a grant with that name | the start is an error, or the grant has no effect |
+| "A core that throws, runs too long, or returns anything else" | a file that does not parse, uses `load`, or has no `run` | the start is an error, the act is an error, or its output is `failed` |
+| "`returned` is JSON if it can be" and "stopped" for a core that is both slow and large | the heavy cores of situation 28 that use up their steps | `failed` by its steps, or `stopped` |
+| the parts of the configuration, its commands and its edits | their order | any order |
+| "`{"lost": why, "by": the actor}`" | `by` | the name, or `{"actor": name}` |
+| "what is there now…, in the order named" | an undo, which names an act and no places | any order |
+| "`*` … No other new place may have `#` in it" | a new place `x#*` | `put` lands, or fails |
+| "when a report arrives and the state had moved on meanwhile, in an entry of its own", and "at the end of the entry that ends an action" | an act that starts a command and names the outstanding view, when the state had moved on | the view at once, alone; or at the end of the entry that ends a later action |
+| "`handles` has everything under what `places` names, but stops at a state. In a patch the page may have some of it already" | a handle that the page has; a place that holds a state | left out or listed; that state listed or not |
+| "Any other damage … is an error" | a core output altered, checksums made right | opens, or an error |
+| "`-lose-unsynced` first cuts the file to what was synced" | a kill while opening, before the first sync of this run | the last entry found is there or not, and no earlier one is gone; no `FILE.cut` if the torn line went with the cut |
+| "`{"checked","differ","broken","stopped","inconclusive","open"}`" | `checked`, `differ`, `broken`, `stopped`, `inconclusive` | numbers, or lists of that length |
+| "While they do, one more request of this actor is answered with the error `busy`" | a look, an `open`, or a retry, while 64 acts of this actor wait for commands | `busy`, or answered as at any other time |
+| "`{"signal": name}`" | the name of a signal | any text |
+| "anything it cannot do: `{"id","error": why}`", and "A line that is not JSON … is answered with `id` `null` too" | JSON that is not an object, or has no usable `id`; a line with bytes that are not UTF-8 | any `id` |
+| "`{"id","syncs","bytes","entries","crossings","open"}`" | after a restart | counted over the file, or over this run |

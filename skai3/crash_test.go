@@ -2,44 +2,52 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
 
-// story is everything a log can hold: looks, acts that end each way, and a command.
-// It stops when the supervisor is gone, and gives the answers there were.
+// story is everything a log can hold: sessions, views, reports, acts that end each way, and
+// a command. It stops when the supervisor is gone, and gives the answers there were.
 func story(w *world) (asked []object, answered map[string]object) {
 	answered = map[string]object{}
 	do := func(q object) object {
 		if len(asked) != len(answered) {
-			return nil
+			return object{}
 		}
 		q["id"] = fmt.Sprintf("q%d", len(asked))
 		asked = append(asked, q)
 		w.ask(q)
 		a := w.next()
-		if a != nil {
-			answered[q["id"].(string)] = a
+		if a == nil {
+			return object{}
 		}
+		answered[q["id"].(string)] = a
 		return a
 	}
-	text := func(o object, key string) string { s, _ := o[key].(string); return s }
 	number := func(o object) int { f, _ := o["act"].(float64); return int(f) }
-	look := func(by, core string) string {
-		return text(do(object{"op": "look", "by": by, "core": core}), "state")
+	look := func(session any, core string, follow bool) view {
+		v := view{Core: core}
+		b, _ := json.Marshal(do(object{"op": "look", "session": session, "core": core, "follow": follow}))
+		w.must(json.Unmarshal(b, &v))
+		return v
 	}
-	h, ai, out := look("human", "canvas"), look("ai", "canvas"), look("human", "outbox")
+	human := do(object{"op": "open", "by": "human"})["session"]
+	ai := do(object{"op": "open", "by": "ai"})["session"]
+	h, a, out := look(human, "canvas", true), look(ai, "canvas", false), look(human, "outbox", false)
 	mark := stroke(1, 1, 2, 2)
-	a := do(act("human", "canvas", h, mark))
-	ai = look("ai", "canvas")
-	do(act("human", "canvas", text(a, "frame"), erase(at(number(a))), nameOf(mark)))
-	b := do(act("human", "outbox", out, object{"send": "x", "to": "post"}))
-	lost := do(act("ai", "canvas", ai, erase(at(number(a))), nameOf(mark)))
-	do(act("ai", "canvas", ai, undo(number(lost))))
-	do(act("ai", "canvas", ai, undo(1)))
-	do(act("human", "outbox", text(b, "frame"), object{"send": "y", "to": "nobody"}))
+	first := number(do(act("human", h, mark)))
+	h, a = look(human, "canvas", false), look(ai, "canvas", true)
+	w.raw(fmt.Sprintf(`{"op":"installed","session":"%v","view":%d}`, ai, a.View))
+	do(act("human", h, erase(at(first)), nameOf(mark)))
+	do(act("human", out, object{"send": "x", "to": "post"}))
+	lost := number(do(act("ai", a, erase(at(first)), nameOf(mark))))
+	do(act("ai", a, undo(lost)))
+	do(act("ai", a, undo(1)))
+	do(act("human", out, object{"send": "y", "to": "nobody"}))
 	return asked, answered
 }
 
@@ -52,7 +60,7 @@ func TestS13KilledAtEveryStep(t *testing.T) {
 	full := whole.verifies()
 	same(t, "open", len(full.Open), 0)
 
-	const enough = 100 // the story is over before this step
+	const enough = 160 // the story is over before this step
 	for _, lose := range []bool{false, true} {
 		var survived atomic.Int32
 		t.Run(fmt.Sprintf("lose=%v", lose), func(t *testing.T) {
@@ -62,7 +70,7 @@ func TestS13KilledAtEveryStep(t *testing.T) {
 				}
 			})
 		})
-		if n := survived.Load(); n == 0 || n > 60 {
+		if n := survived.Load(); n == 0 || n > 70 {
 			t.Fatalf("%d of %d steps were never reached", n, enough)
 		} else {
 			t.Logf("lose=%v: killed at each of %d steps", lose, enough-n)
@@ -82,6 +90,7 @@ func killedAt(t *testing.T, step int, lose bool) bool {
 	if lose {
 		more = append(more, "-lose-unsynced")
 	}
+	w.quiet = true
 	w.start(more...)
 	asked, answered := story(w)
 	if code := w.ends(); code == 0 {
@@ -91,14 +100,22 @@ func killedAt(t *testing.T, step int, lose bool) bool {
 	}
 	w.start()
 	open := w.stats()["open"].([]any)
+	l := logOf(t, w.data())
+	retries := object{}
 	for _, q := range asked {
 		id := q["id"].(string)
-		if q["op"] == "look" {
-			if a := answered[id]; a != nil && w.do(act(q["by"].(string), q["core"].(string), a["state"].(string), nil))["error"] != nil {
-				t.Fatalf("step %d: an answered look is gone", step)
+		a := answered[id]
+		if q["op"] != "act" {
+			if a == nil {
+				continue
+			}
+			view, _ := a["view"].(float64)
+			if l.sessions[a["session"].(string)] == nil || q["op"] == "look" && l.views[int(view)] == nil {
+				t.Fatalf("step %d: what was answered is gone: %v", step, a)
 			}
 			continue
 		}
+		w.session(q["by"].(string))
 		retried := w.do(q)
 		if a := answered[id]; a != nil {
 			same(t, fmt.Sprintf("step %d, a retry of %s", step, id), retried, a)
@@ -108,13 +125,18 @@ func killedAt(t *testing.T, step int, lose bool) bool {
 			t.Fatalf("step %d: %v", step, retried)
 		}
 		same(t, "a retry of the retry", w.do(q), retried)
+		retries[id] = retried
 	}
+	w.quiet = false
+	w.wrote("a story, killed at a step, opened again, and each act sent again", object{"step": step, "lose what was not synced": lose, "asked": asked},
+		object{"answered before": answered, "open after": open, "answered to a retry": retries, "the command ran": count()})
+	w.quiet = true
 	if count() > 1 {
 		t.Fatalf("step %d: the command ran %d times", step, count())
 	}
 	before := w.look("human")
 	w.restart()
-	same(t, "after another restart", w.look("human"), before)
+	same(t, "after another restart", w.look("human").shows(), before.shows())
 	w.stop()
 	if v := w.verifies(); len(v.Open) != len(open) {
 		t.Fatalf("step %d: open %v, then %v", step, open, v.Open)
@@ -129,7 +151,7 @@ func TestKilledWhileOpening(t *testing.T) {
 	w.stop()
 	good := w.data()
 	for _, lose := range []bool{false, true} {
-		for step := 1; step <= 6; step++ {
+		for step := 1; step <= 10; step++ {
 			w.must(os.WriteFile(w.path, append(bytes.Clone(good), "torn"...), 0o600))
 			os.Remove(w.path + ".cut")
 			w.start("-crash-at", fmt.Sprint(step), fmt.Sprintf("-lose-unsynced=%v", lose))
@@ -138,7 +160,9 @@ func TestKilledWhileOpening(t *testing.T) {
 			w.stop()
 			cut, _ := os.ReadFile(w.path + ".cut")
 			same(t, fmt.Sprintf("step %d: cut", step), string(cut), "torn")
-			same(t, "log", string(w.data()), string(good))
+			if !bytes.HasPrefix(w.data(), good) || len(entriesOf(t, w.data())) < len(entriesOf(t, good))+1 {
+				t.Fatalf("step %d: what was good changed", step)
+			}
 		}
 	}
 }
@@ -151,24 +175,30 @@ func TestFailedDisk(t *testing.T) {
 			w.fail = fmt.Sprintf("%s:%d", op, left)
 			w.start()
 			var states []string
-			frame := ""
-			for i := range 8 {
-				q := object{"op": "look", "by": "human", "core": "canvas"}
-				if i > 0 {
-					q = act("human", "canvas", frame, stroke(0, 0, 1, float64(i)))
-				}
+			answers := 0
+			ask := func(q object) object {
 				w.ask(q)
 				a := w.next()
-				if a == nil {
-					break
+				if a != nil {
+					answers++
 				}
-				frame = a["state"].(string)
-				states = append(states, frame)
+				return a
 			}
-			if code := w.ends(); code != 1 || !bytes.Contains(w.stderr.Bytes(), []byte("injected")) {
+			if a := ask(object{"op": "open", "by": "human"}); a != nil {
+				if a = ask(object{"op": "look", "session": a["session"], "core": "canvas"}); a != nil {
+					v := viewOf(t, a)
+					for i := range 8 {
+						if a = ask(act("human", v, stroke(0, 0, 1, float64(i)))); a == nil {
+							break
+						}
+						states = append(states, a["state"].(string))
+					}
+				}
+			}
+			if code := w.ends(); code != 1 || !strings.Contains(w.stderr.String(), "injected") {
 				t.Fatalf("exit %d: %s", code, w.stderr)
 			}
-			same(t, "answers", len(states), max(0, left-1))
+			same(t, "answers", answers, max(0, left-2)) // after the header and the boot
 			w.fail = ""
 			w.start()
 			for _, s := range states {

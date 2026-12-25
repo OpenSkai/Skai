@@ -4,6 +4,8 @@ def out(done, put=None, parts=[]):
         v["put"] = put
     return {"value": v, "parts": parts}
 
+NUMBER = ("int", "float")
+
 def isnum(n):
     return type(n) == "int" or type(n) == "float"
 
@@ -12,7 +14,10 @@ def mark(v):
     if type(p) != "list" or len(p) < 2 or type(c) != "string" or not isnum(s) or s <= 0:
         return False
     for q in p:
-        if type(q) != "list" or len(q) != 2 or not isnum(q[0]) or not isnum(q[1]):
+        if type(q) != "list" or len(q) != 2:
+            return False
+        a, b = q
+        if type(a) not in NUMBER or type(b) not in NUMBER:
             return False
     if len(c) != 7 or c[0] != "#":
         return False
@@ -55,7 +60,7 @@ def first(f, x, z):
                 return no
             seen[p] = 1
         mem["names"] = l
-        return ask("read", {"read": l}, mem, [z["handle"]] + z["parts"])
+        return ask("seen", {"seen": l}, mem, [z["handle"]] + z["parts"])
     return no
 
 def run(input):
@@ -63,23 +68,29 @@ def run(input):
     mem = memory["value"]
     if mem == None:
         return first(f, x, z)
-    made = memory["parts"][0]
+    made, named = memory["parts"][0], memory["parts"][1:]
     v = mem["made"]
     if f["value"]["supervisor"] == "change":
         s = z["value"]
-        if s == None or s["by"] != mem["by"]: # UNDO-ANY
+        if s == None or s["by"] != mem["by"]:
             return out({"refused": "not yours, or it changed nothing"})
         mem2 = {"by": mem["by"], "made": v, "put": s["put"]}
         return ask("read", {"read": sorted(s["put"].keys())}, mem2, [made] + z["parts"])
+    if f["value"]["supervisor"] == "seen":
+        for k in range(len(mem["names"])):
+            i = z["value"][mem["names"][k]][0]
+            if i == None or z["parts"][i] != named[k]: # SEEN
+                return out({"refused": "it was not there in the scene"})
+        return ask("read", {"read": mem["names"]}, mem, memory["parts"])
     if "put" in mem:
-        put, state = mem["put"], memory["parts"][1:]
+        put, state = mem["put"], named
         parts, back = [], {}
         for p in sorted(put.keys()):
             was, now = put[p]
             i, act = z["value"][p]
             here = None if i == None else z["parts"][i]
             left = None if now[0] == None else state[now[0]]
-            if here != left or act != now[1]: # UNDO-LEFT
+            if here != left or act != now[1]:
                 return lost("changed since", mem, made, z, sorted(put.keys()))
             if was[0] == None:
                 back[p] = [None, was[1]]
@@ -90,7 +101,7 @@ def run(input):
     names, held = mem["names"], []
     for k in range(len(names)):
         i = z["value"][names[k]][0]
-        if i == None or z["parts"][i] != memory["parts"][1 + k]: # RACE
+        if i == None or z["parts"][i] != named[k]: # RACE
             return lost("it changed", mem, made, z, names)
         held.append(z["parts"][i])
     put = {p: None for p in names}

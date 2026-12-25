@@ -132,6 +132,24 @@ func write(b *strings.Builder, v any) {
 }
 func canon(v any) string { var b strings.Builder; write(&b, v); return b.String() }
 
+// How deep lists and objects are in each other.
+func deep(v any) int {
+	d := 0
+	switch v := v.(type) {
+	case []any:
+		for _, x := range v {
+			d = max(d, deep(x))
+		}
+	case map[string]any:
+		for _, x := range v {
+			d = max(d, deep(x))
+		}
+	default:
+		return 0
+	}
+	return d + 1
+}
+
 type parser struct {
 	s string
 	i int

@@ -1,61 +1,40 @@
-# Skai 3
+# Skai 3, version 4 of the work
 
-One recorded relation, `R(function, input, output)`, a log of them, and what follows from it.
-[SPEC.md](SPEC.md) is the contract, [LEARNED.md](LEARNED.md) what building it showed,
-[SEAMS.md](SEAMS.md) what is wrong with it, [DECISIONS.md](DECISIONS.md) what was kept from
-earlier versions and why.
+One recorded relation, `R(function, input, output)`, a log of them, and what follows from it. A supervisor owns the log, starts Studio and a worker for the
+cores, and prepares what each page is shown.
 
-## Build and check
-
-Go 1.25, Node and Xcode. Nothing here needs the network once Go's modules are there.
-
-```sh
-cd skai3
-./check.sh            # build, vet, Go tests, 72 independent checks, 11 reserved ones, the viewer's; 45 s
-./check.sh race       # the Go tests with the race detector; about 3 min
-./check.sh measure    # the numbers in LEARNED.md; 20 to 45 s
-```
-
-`check.sh` also puts the logs of all those tests in the viewer. Ten are over 400 kB and stay in
-`logs/`, to open by hand, unless `SKAI3_ALL=1`.
+[SPEC.md](SPEC.md) is the engine's contract and [STUDIO.md](STUDIO.md) the page's. [LEARNED.md](LEARNED.md) is what building it showed, [SEAMS.md](SEAMS.md) what is
+wrong with it, [DIRECTIONS.md](DIRECTIONS.md) what the workers were told, [DECISIONS.md](DECISIONS.md) what version 3 kept from earlier ones.
 
 ## Studio
 
 ```sh
-studio/build.sh                                                   # from the repository's root
-"build/Skai Pencils.app/Contents/MacOS/Studio" -Skai3 YES          # strokes are kept by skai3
-scripts/skai3-studio.sh /tmp/skai3-studio                          # the check: draw, reopen, undo, reopen
+studio/build.sh                      # from the repository's root
+open "build/Skai Pencils.app"
 ```
 
-Without `-Skai3 YES` nothing changes. The log is `~/Library/Application Support/Skai Studio/Skai3/canvas.log`,
-or `-Skai3Log PATH`. Undo is Command-Z or `/undo`. To keep it on: `defaults write local.skai.pencils Skai3 -bool YES`.
+In the app, strokes are always kept by skai3. `Studio` run by itself keeps nothing. The log is `~/Library/Application Support/Skai Studio/Skai3/canvas-v2.log`, with `recovery.json` beside it if something had no answer when Studio
+ended. Logs of version 1 are left alone and not opened.
 
-The check opens a real window four times, for a few seconds each, with a copy of the app and a
-log of its own.
+## Check
+
+Go 1.25, Node and Xcode.
+
+```sh
+skai3/check.sh                       # what opens no window: engine, suites, viewer, page
+skai3/check.sh race A                # Go tests with the race detector, in two halves, A and B. 13 of 89 are in neither: check.sh says why
+scripts/skai4-studio.sh              # the real window, a minute. Keep the mouse still
+scripts/skai4-launcher.sh            # through `open` and directly: one Dock icon, Cmd-Q, crashes
+node skai3/measure/measure.js OLD NEW OUT        # against version 3, about 6 minutes
+```
+
+The two window checks work on a copy of the app with its own name, log and recovery file. `tests/recovery.sh` and `tests/limit.test.sh` are run by hand. `check.sh` keeps each run in `logs/`, and never deletes one.
 
 ## See what happened
 
-Open `skai3/viewer/index.html` in a browser. No server is needed.
-
-- **Recorded executions**: choose a test, or open any `.log` file, Studio's too. Left and right
-  step through it. Everything shown is worked out from that log.
-- **Architecture map**: drawn by hand, with links to the source. It explains and proves nothing.
-
-A link can open one: `viewer/index.html#case=studio-strokes`, `#case=accept-erase-race&n=12`, `#view=map`.
-Good ones to start with: `studio-strokes`, `accept-erase-race`,
-`reserved-combine-across-actors-then-undo`, `accept-put-after-command`,
-`reserved-killed-in-a-command`, `built-s13-the-whole-story`.
+Open `skai3/viewer/index.html` in a browser, and choose a log there. Select an act to see what became of it.
 
 ```sh
-skai3/skai3 verify FILE.log     # run again all that can be, and compare
-skai3/skai3 index FILE.log      # each function and input, and what was observed of it
+skai3/skai3 verify FILE.log          # run again all that can be, and compare
+skai3/skai3 index FILE.log           # each function and input, and what was observed of it
 ```
-
-## By hand
-
-```sh
-printf '%s\n' '{"id":"1","op":"look","by":"human","core":"canvas"}' | skai3/skai3 -log /tmp/a.log
-```
-
-The answer has a `state`. An act sends it back as its `frame`:
-`{"id":"2","op":"act","by":"human","core":"canvas","frame":"h/…","made":{"value":{"points":[[1,2],[3,4]],"color":"#2159b3","size":4}}}`.
