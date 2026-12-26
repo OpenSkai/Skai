@@ -25,7 +25,7 @@ skai3/check.sh                       # what opens no window: engine, suites, vie
 skai3/check.sh race A                # Go tests with the race detector, in two halves, A and B. 13 of 89 are in neither: check.sh says why
 scripts/skai4-studio.sh              # the real window, a minute. Keep the mouse still
 scripts/skai4-launcher.sh            # through `open` and directly: one Dock icon, Cmd-Q, crashes
-node skai3/measure/measure.js OLD NEW OUT        # against version 3, about 6 minutes
+node skai3/measure/measure.js OLD NEW OUT        # against version 3, about 6 minutes. HISTORY.md says how to build OLD
 ```
 
 The two window checks work on a copy of the app with its own name, log and recovery file. `tests/recovery.sh` and `tests/limit.test.sh` are run by hand. `check.sh` keeps each run in `logs/`, and never deletes one.

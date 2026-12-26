@@ -1,6 +1,6 @@
 # Measuring version 1 and version 2 alike
 
-`measure.js` (Node, no packages) compares two builds of skai3 over their pipes. `OLD` is the program of SPEC-v1.md, `NEW` that of SPEC.md. It checks nothing and
+`measure.js` (Node, no packages) compares two builds of skai3 over their pipes. `OLD` is the engine of version 1, which [HISTORY.md](../../HISTORY.md) says how to build, `NEW` that of SPEC.md. It checks nothing and
 decides nothing: it prints numbers, the raw samples go to a file, and it says what it did.
 
 The same trace for both: a canvas of 2,000 strokes, then ordinary strokes of 60 points each, one actor, sent one at a time by a page that keeps up. The points are the

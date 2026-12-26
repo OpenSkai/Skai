@@ -16,7 +16,7 @@ cd "$here" || exit 1
 usage() { echo "usage: check.sh [race A|B]" >&2; exit 2; }
 half=
 case ${1:-} in
-'') [ $# = 0 ] || usage; parts='build format vet v1 go-1 go-2 accept reserved viewer page tests' ;;
+'') [ $# = 0 ] || usage; parts='build format vet old-log go-1 go-2 accept reserved viewer page tests' ;;
 race) half=${2:-A}; [ $# -le 2 ] || usage; case $half in A | B) ;; *) usage ;; esac; parts="race-build race-$half" ;;
 *) usage ;;
 esac
@@ -105,7 +105,7 @@ what_failed() {
 		grep -E '^ *--- FAIL|^panic|^FAIL|WARNING: DATA RACE' "$file" | sort -u | head -40
 		grep -E -A6 '^ *[a-z0-9_]+_test\.go:' "$file" | head -60
 		;;
-	build | format | vet | v1 | race-build) head -40 "$file" ;;
+	build | format | vet | old-log | race-build) head -40 "$file" ;;
 	*) empty "$1"; if grep -qE '^ *(not ok|✖)' "$file"; then grep -E '^ *(not ok|✖)' "$file" | sort -u | head -40; else tail -15 "$file"; fi ;;
 	esac | cut -c1-400 | sed 's/^/    /'
 }
@@ -118,7 +118,7 @@ report() {
 			read -r code took most late <"$logs/$part/ended"
 			[ "$code" = 0 ] && state=ok || state=FAILED
 			case $part in
-			build | format | vet | v1 | race-build) ;;
+			build | format | vet | old-log | race-build) ;;
 			*)
 				pass=$(count "$part" pass) fail=$(count "$part" fail) skipped=$(count "$part" skip)
 				counts="$pass passed, $fail failed, $skipped skipped, "
@@ -158,16 +158,13 @@ format() {
 	list=$("$gofmt" -l .) || return 1
 	[ -z "$list" ] || { echo "not formatted:"; echo "$list"; return 1; }
 }
-vet() { "$go" vet . && (cd v1 && "$go" vet .); }
-# The frozen version reads its own logs, and this one does not.
-v1() {
-	local d=$logs/v1
-	(cd v1 && "$go" build -o "$d/skai3-v1" .) || return 1
-	printf '{"id":"a","op":"look","by":"human","core":"canvas"}\n' | "$d/skai3-v1" -log "$d/old.log" >"$d/answer" || return 1
-	[ -s "$d/answer" ] && "$d/skai3-v1" verify "$d/old.log" || return 1
-	cp "$d/old.log" "$d/before"
+vet() { "$go" vet .; }
+# A real log of version 1 is refused, and left as it is.
+old_log() {
+	local d=$logs/old-log before=$here/viewer/studio/studio-strokes.log
+	[ "$(head -1 "$before")" = skai3-log-v1 ] && cp "$before" "$d/old.log" || return 1
 	if "$here/skai3" -log "$d/old.log" </dev/null; then echo "a log of version 1 was opened"; return 1; fi
-	cmp "$d/before" "$d/old.log"
+	cmp "$before" "$d/old.log"
 }
 # gotest PART ARGUMENTS…: its own limit is before ours, for it says where it was.
 gotest() {
@@ -219,7 +216,7 @@ fi
 together 'build 300 build'
 together 'format 60 format' 'vet 180 vet'
 if ended_well build; then
-	together 'v1 180 v1'
+	together 'old-log 180 old_log'
 	together "go-1 180 gotest go-1 -test.run $slow" "go-2 180 gotest go-2 -test.skip $slow"
 	# The suite runs two files at a time itself, and measures how long some things take: nothing beside it.
 	together 'accept 420 accept'
@@ -236,7 +233,7 @@ if ended_well build; then
 		together 'page 300 page' 'tests 180 tests'
 	fi
 else
-	for part in v1 go-1 go-2 accept reserved viewer page tests; do skip $part 'skai3 was not built'; done
+	for part in old-log go-1 go-2 accept reserved viewer page tests; do skip $part 'skai3 was not built'; done
 fi
 report
 exit

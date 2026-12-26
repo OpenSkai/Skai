@@ -1,7 +1,7 @@
 # Skai 3, log v2
 
 This is the whole contract. Words in *italics* are defined here. It is step 0 of
-`merge-plan-revision-1.md`. [SPEC-v1.md](SPEC-v1.md) is what it grew from. Where the two differ, this holds.
+`merge-plan-revision-1.md`. It grew from the spec of version 1, which is in git: `git show 3ae1a227:skai3/SPEC-v1.md`. Where the two differ, this holds.
 
 ## The model
 
@@ -355,7 +355,7 @@ command, start and answer), and `-lose-unsynced` first cuts the file to what was
   included, if a page told the truth, if a step was really stopped, or if the end of the log is missing.
 - `skai3 index LOG` prints, for each function and input, the occurrences and their outputs:
   `{"f","x","observed":[{"n","z"}]}`, `z` being `null` if none is known. It is worked out and never kept.
-- A log of version 1 is not opened. The frozen `skai3-v1` reads it.
+- A log of version 1 is not opened. The engine of version 1 reads it, and is in git: see [HISTORY.md](../HISTORY.md).
 
 ## The canvas
 

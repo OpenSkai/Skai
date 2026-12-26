@@ -2,7 +2,7 @@
 
 Written by the orchestrator, who wrote the spec and the glue between the parts, and judged. Isolated workers attacked the spec, built the engine and
 Studio's side, and wrote a suite for each without seeing the build (the engine's began from version 3's suite). [DIRECTIONS.md](DIRECTIONS.md) has what they were told. What version 3 showed is in
-[LEARNED-v3.md](LEARNED-v3.md); `v1/` is its engine, unchanged.
+[LEARNED-v3.md](LEARNED-v3.md); its engine is in git: see [HISTORY.md](../HISTORY.md).
 
 ## Does it do what the spec says?
 
