@@ -1,0 +1,12 @@
+build       ok       exit 0, 1 s
+format      ok       exit 0, 0 s
+vet         ok       exit 0, 1 s
+v1          ok       exit 0, 0 s
+go-1        ok       8 passed, 0 failed, 0 skipped, exit 0, 59 s
+go-2        ok       81 passed, 0 failed, 3 skipped, exit 0, 65 s
+accept      ok       147 passed, 0 failed, 0 skipped, exit 0, 86 s
+reserved    ok       11 passed, 0 failed, 0 skipped, exit 0, 3 s
+viewer      ok       28 passed, 0 failed, 0 skipped, exit 0, 27 s
+page        ok       302 passed, 0 failed, 0 skipped, exit 0, 55 s
+tests       ok       3 passed, 0 failed, 0 skipped, 3 of them a whole file that names no tests, exit 0, 3 s
+exit 0

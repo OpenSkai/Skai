@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skai log viewer</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fbfbfa; --panel: #f3f3f1; --raised: #fff; --line: #d9d9d5; --soft: #e8e8e4;
+  --ink: #1c1d1f; --quiet: #62656a; --accent: #0b5cad; --accent-bg: #dfecf9;
+  --hit: #8a5a00; --hit-bg: #fdf0cd; --flow: #0f766e;
+  --bad: #b3261e; --bad-bg: #fbe5e3; --warn: #8a4b00; --warn-bg: #fdebd3; --open-bg: #fff;
+  --map: #f1f4f6; --map-line: #9aa7b1; --paper: #fff;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17181a; --panel: #1e2022; --raised: #26282b; --line: #3a3d41; --soft: #2c2f32;
+    --ink: #e7e8ea; --quiet: #a0a4aa; --accent: #7db7f2; --accent-bg: #1f364d;
+    --hit: #f0c766; --hit-bg: #443813; --flow: #5cc4b8;
+    --bad: #ff9b92; --bad-bg: #3a2220; --warn: #f3b56b; --warn-bg: #45301a; --open-bg: #17181a;
+    --map: #1a1f23; --map-line: #5d6a74; --paper: #f7f7f4;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 13px/1.4 -apple-system, system-ui, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg);
+  display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+button, select, input { font: inherit; color: inherit; }
+button { background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 2px 8px; cursor: pointer; }
+button:hover { border-color: var(--quiet); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+h2 { font-size: 12px; font-weight: 600; margin: 14px 0 5px; }
+h2:first-child { margin-top: 0; }
+p { margin: 0 0 7px; }
+.quiet { color: var(--quiet); }
+.small { font-size: 11.5px; }
+.mono { font-family: var(--mono); font-size: 11.5px; unicode-bidi: isolate; }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+[hidden] { display: none !important; }
+
+header { display: flex; gap: 12px; align-items: center; padding: 7px 12px; border-bottom: 1px solid var(--line); }
+header h1 { font-size: 13px; margin: 0; font-weight: 600; }
+.switch { display: flex; }
+.switch button { border-radius: 0; margin-left: -1px; }
+.switch button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+.switch button:last-child { border-radius: 0 5px 5px 0; }
+.switch [aria-pressed=true], .switch [aria-selected=true] { background: var(--accent-bg); border-color: var(--accent); position: relative; }
+#what { flex: 1; }
+#stamp { font-size: 11.5px; padding: 2px 8px; border-radius: 3px; }
+#stamp.recorded { border: 1px solid var(--line); }
+#stamp.drawn { border: 1px dashed var(--map-line); background: var(--map); }
+
+/* Recorded */
+#dynamic { display: grid; grid-template-columns: 200px minmax(0, 1fr) 410px; min-height: 0; }
+#old { padding: 24px; grid-column: 2 / 4; margin: 0; }
+/* A log of version 1 has one sentence, and nothing else is shown of it. */
+body.old #main, body.old #panel, body.old .of-log, body.old #stamp { display: none; }
+#side, #panel { background: var(--panel); overflow: auto; padding: 10px; min-height: 0; }
+#side { border-right: 1px solid var(--line); }
+#panel { border-left: 1px solid var(--line); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+#tabs { padding: 8px 10px; border-bottom: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
+#tab { overflow: auto; padding: 10px; flex: 1; min-height: 0; }
+#main { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.item { display: block; width: 100%; text-align: left; border-color: transparent; background: none; padding: 3px 6px; margin-bottom: 1px; }
+.item[aria-pressed=true], .item[aria-current=true] { background: var(--accent-bg); border-color: var(--accent); }
+.item .count { float: right; color: var(--quiet); margin-left: 6px; }
+.drop { border: 1px dashed var(--line); border-radius: 5px; padding: 7px; margin: 7px 0; }
+body.dropping #dynamic { outline: 3px solid var(--accent); outline-offset: -3px; }
+#side input[type=search] { width: 100%; border: 1px solid var(--line); border-radius: 5px; background: var(--raised); padding: 3px 7px; }
+
+#step { display: flex; gap: 7px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+#step input { flex: 1; min-width: 60px; accent-color: var(--accent); }
+#step output { min-width: 120px; font-variant-numeric: tabular-nums; }
+#problems { border-bottom: 1px solid var(--line); background: var(--bad-bg); max-height: 190px; overflow: auto; padding: 5px 10px; }
+#problems summary { cursor: pointer; color: var(--bad); font-weight: 600; }
+#problems li { margin: 3px 0; overflow-wrap: anywhere; }
+#problems ul { margin: 5px 0; padding-left: 18px; }
+#head { padding: 5px 10px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; min-height: 32px; flex-wrap: wrap; white-space: nowrap; }
+#head .legend { flex-basis: 100%; order: 1; }
+#head .grow { flex: 1; }
+.key { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--quiet); vertical-align: middle; margin-right: 4px; }
+.key.flow { border-top: 2px dashed var(--flow); }
+
+#scroll { overflow: auto; position: relative; }
+#canvas { position: relative; }
+#edges { position: absolute; left: 0; pointer-events: none; z-index: 1; }
+.row { position: absolute; left: 0; right: 0; height: 44px; display: grid; align-items: center; column-gap: 6px;
+  grid-template-columns: 26px 36px minmax(80px, .8fr) minmax(90px, 1fr) 10px minmax(90px, 1fr) 62px minmax(96px, .9fr); padding: 0 8px;
+  border-bottom: 1px solid var(--soft); cursor: default; }
+.row > * { min-width: 0; }
+.row.selected { background: var(--accent-bg); }
+.row.now::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--accent); }
+.row.later { opacity: .38; }
+.row .n { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+.row.group { grid-template-columns: 20px minmax(0, 1fr) auto; background: var(--panel); height: 34px; font-weight: 500; border-bottom-color: var(--line); }
+.row.group.selected { background: var(--accent-bg); }
+.row.open { background: repeating-linear-gradient(135deg, transparent 0 7px, var(--warn-bg) 7px 9px); }
+.row.output { color: var(--quiet); }
+.row.loose { grid-template-columns: 20px minmax(0, 1fr) auto; height: 34px; background: var(--bad-bg); }
+.chip { font-family: var(--mono); font-size: 11.5px; padding: 0 5px; border-radius: 4px; max-width: 100%; unicode-bidi: isolate;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 18px; vertical-align: bottom; }
+.chip.whole { background: var(--hit-bg); border-color: var(--hit); box-shadow: 0 0 0 1px var(--hit); }
+.chip.part { border: 1px dashed var(--hit); background: var(--hit-bg); }
+.chip.missing { border-color: var(--bad); color: var(--bad); }
+.kind { font-size: 11px; color: var(--quiet); }
+.none { border: 2px dashed var(--warn); color: var(--warn); background: var(--open-bg); border-radius: 4px; padding: 1px 5px; font-weight: 600; font-size: 11.5px; }
+.badge { display: inline-block; font-size: 11px; line-height: 16px; padding: 0 5px; border-radius: 3px; border: 1px solid var(--warn); color: var(--warn); background: var(--warn-bg); font-weight: 600; white-space: nowrap; }
+.badge.failed, .badge.stopped, .badge.error, .badge.missing, .badge.unrun, .badge.exit, .badge.signal { border-color: var(--bad); color: var(--bad); background: var(--bad-bg); }
+.badge.open { border: 2px dashed var(--warn); background: var(--open-bg); }
+.badge.plain, .badge.saw { border-color: var(--line); color: var(--quiet); background: none; font-weight: 400; }
+
+.facts { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 4px 8px; margin: 0 0 8px; }
+.facts dt { color: var(--quiet); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+pre { font: 11.5px/1.45 var(--mono); background: var(--raised); border: 1px solid var(--line); border-radius: 5px; padding: 7px; margin: 0 0 8px;
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 300px; overflow: auto; unicode-bidi: isolate; }
+.picture { display: block; background: var(--paper); border: 1px solid var(--line); border-radius: 5px; width: 100%; height: 120px; margin-bottom: 8px; }
+.picture.tall { height: 260px; }
+.thumb { background: var(--paper); border: 1px solid var(--line); border-radius: 3px; width: 44px; height: 26px; flex: none; }
+.list { list-style: none; margin: 0 0 8px; padding: 0; }
+.list li { display: flex; gap: 6px; align-items: center; padding: 2px 0; min-width: 0; }
+.link { background: none; border-color: transparent; color: var(--accent); padding: 0 3px; font-variant-numeric: tabular-nums; text-align: left; }
+.row .link { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.note { border-left: 3px solid var(--line); padding-left: 8px; color: var(--quiet); font-size: 11.5px; }
+.note.bad { border-color: var(--bad); color: var(--bad); }
+.card { border: 1px solid var(--line); border-radius: 5px; background: var(--raised); padding: 7px; margin-bottom: 7px; }
+
+/* Drawn by hand */
+#static { display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0; background-color: var(--map);
+  background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 18px 18px; }
+#map { overflow: auto; padding: 12px; }
+#claim { background: var(--map); border: 1px dashed var(--map-line); border-radius: 5px; padding: 6px 10px; margin-bottom: 10px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+#plan { position: relative; }
+#plan svg { position: absolute; inset: 0; pointer-events: none; }
+.region { position: absolute; border: 1.5px dashed var(--map-line); border-radius: 8px; }
+.region span { position: absolute; top: 3px; left: 9px; font-size: 11.5px; color: var(--quiet); }
+.part-card { position: absolute; border: 1px dashed var(--map-line); border-radius: 5px; background: var(--map); padding: 6px 8px; overflow: hidden; cursor: pointer; }
+.part-card strong { display: block; font-weight: 600; }
+.part-card .small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--quiet); }
+.part-card.acted { background: var(--raised); border: 1.5px solid var(--ink); }
+.part-card.chosen { outline: 2px solid var(--accent); outline-offset: 2px; }
+.part-card .seen { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+.part-card .seen button { font-size: 11px; padding: 0 5px; }
+.side-0 { box-shadow: inset 5px 0 0 var(--accent); } .side-1 { box-shadow: inset 5px 0 0 var(--hit); } .side-2 { box-shadow: inset 5px 0 0 var(--bad); }
+.part-card.side-0, .part-card.side-1, .part-card.side-2 { padding-left: 13px; }
+.swatch { display: inline-block; padding: 0 6px 0 11px; margin-right: 8px; }
+.outside-lens { opacity: .45; }
+#part { border-left: 1px dashed var(--map-line); background: var(--map); overflow: auto; padding: 12px; }
+#part a { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Skai log viewer</h1>
+  <div class="switch" role="group" aria-label="View">
+    <button id="to-dynamic" aria-pressed="true">Recorded executions</button>
+    <button id="to-static" aria-pressed="false">Architecture map</button>
+  </div>
+  <div id="what" class="cut quiet"></div>
+  <span id="stamp" class="recorded"></span>
+</header>
+
+<main id="dynamic">
+  <nav id="side" aria-label="Logs and functions">
+    <h2>Open any other log</h2>
+    <div class="drop small"><label>Choose a .log file <input id="file" type="file" accept=".log,text/plain" style="width:100%"></label>
+      <span class="quiet">or drop one anywhere on this page. It is read here and sent nowhere. The one of Skai Pencils is canvas-v2.log in ~/Library/Application Support/Skai Studio/Skai3.</span></div>
+    <h2>Some logs of tests</h2>
+    <div id="cases"></div>
+    <div class="of-log">
+      <h2><label for="search">Find</label></h2>
+      <input id="search" type="search" placeholder="function, handle, id, s2, #4, n" autocomplete="off" spellcheck="false">
+      <h2>Functions that acted</h2>
+      <div id="functions"></div>
+    </div>
+  </nav>
+
+  <p id="old" hidden></p>
+
+  <section id="main" aria-label="Crossings">
+    <div id="step">
+      <button id="back-step" aria-label="One position back">‹</button>
+      <input id="slider" type="range" min="0" value="0" aria-label="Position in the log">
+      <button id="next-step" aria-label="One position on">›</button>
+      <output id="position"></output>
+    </div>
+    <div id="problems" hidden></div>
+    <div id="head" class="small"></div>
+    <div id="scroll" tabindex="0" role="listbox" aria-label="Crossings. Up and down select, left and right step through the log, Enter opens an action."><div id="canvas"></div></div>
+  </section>
+
+  <aside id="panel" aria-label="Details">
+    <div id="tabs">
+      <button id="back" title="Back (B)">Back</button>
+      <div class="switch" role="tablist">
+        <button role="tab" id="tab-inspect" aria-selected="true">Selected</button>
+        <button role="tab" id="tab-who" aria-selected="false">Who</button>
+        <button role="tab" id="tab-paper" aria-selected="false">Paper</button>
+        <button role="tab" id="tab-unknown" aria-selected="false">Not known</button>
+        <button role="tab" id="tab-index" aria-selected="false">Index</button>
+      </div>
+    </div>
+    <div id="tab" role="tabpanel"></div>
+  </aside>
+</main>
+
+<main id="static" hidden>
+  <div id="map"></div>
+  <aside id="part" aria-label="Component"></aside>
+</main>
+
+<script src="log.js"></script>
+<script src="graph.js"></script>
+<script src="architecture.js"></script>
+<script src="logs.js"></script>
+<script src="view.js"></script>
+</body>
+</html>

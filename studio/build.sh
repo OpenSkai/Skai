@@ -25,8 +25,12 @@ cp Pencils/*.html Pencils/*.js ../website/doodles.js ../website/assets/wordmark.
 (cd ../system && go build -o "$app/MacOS/skai-project" ./cmd/project)
 (cd ../system && go build -o "$app/MacOS/skai-supervisor" ./cmd/supervisor)
 (cd ../system && go build -o "$app/MacOS/skai-node" ./cmd/studio)
+(cd ../skai3 && go build -o "$app/MacOS/skai3" .)
 swift build -c release
-cp .build/release/Studio "$app/MacOS/Studio"
+# One file with two names: see Launcher.swift.
+cp .build/release/Studio "$app/MacOS/$name"
+ln -sf "$name" "$app/MacOS/Studio"
+cp grants.json "$app/Resources/"
 cp -R Sample "$app/Resources/"
 swift Icon/make-icon.swift "$base/Studio.iconset"
 iconutil -c icns "$base/Studio.iconset" -o "$app/Resources/Studio.icns"
@@ -35,7 +39,8 @@ cat > "$app/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>$name</string>
 <key>CFBundleIdentifier</key><string>$identifier</string>
-<key>CFBundleExecutable</key><string>Studio</string>
+<key>CFBundleExecutable</key><string>$name</string>
+<key>LSUIElement</key><true/>
 <key>CFBundleIconFile</key><string>Studio</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>

@@ -1,0 +1,31 @@
+  4.5 ok     without a supervisor: draws, undoes and quits by itself 
+  8.0 ok     descriptors 3 and 4 are close-on-exec 
+  8.1 ok     a tap has two points 
+  8.2 ok     a canceled gesture leaves nothing 
+  8.7 ok     twenty fast strokes: each is there all the time, once 
+Milliseconds {"strokes":24,"penUpToAnswer":{"median":6,"p95":8},"penUpToInstalled":{"median":6,"p95":8},"frameWhileDrawing":{"frames":115,"median":10,"p95":11}}
+  9.2 ok     draw, undo and draw, draw, undo, undo at once: nothing is left 
+  9.3 ok     another actor draws: it appears 
+  9.6 ok     and under the mark that is being drawn 
+  9.8 ok     quit: status 0, nothing runs any more 
+  9.8 ok     quit: no recovery file 
+ 12.6 ok     situation 1: the same marks 
+ 12.6 ok     situation 1: the same pixels 
+ 12.7 ok     two undos take away this actor's last marks 
+ 15.2 ok     situation 5: it is in the recovery file, and the person was told 
+ 17.9 ok     situation 5: it is there once, and the file is gone 
+ 20.4 ok     situation 6: it is in the recovery file, and the person was told 
+ 23.1 ok     situation 6: the same marks 
+ 23.1 ok     situation 6: the same pixels 
+ 25.7 ok     Studio is killed: it is started again with the same marks 
+ 28.6 ok     situation 14: the page dies, and the stroke is there once 
+ 28.9 ok     quit while drawing: status 0 
+ 31.5 ok     situation 9: the mark is there once 
+ 38.9 ok     situation 10: the person is told, and the status is 1 
+ 46.9 ok     situation 16: it ends with 0, is not started again, and the stroke is in the file 
+ 49.6 ok     situation 16: the stroke is there once 
+ 54.5 ok     a file of another log: it is in the recovery file, and the person was told 
+ 57.0 ok     a file of another log is left alone 
+ 57.1 ok     the window is closed: status 0 
+ 57.1 ok     skai3 verify 
+All passed in 57 seconds. See /private/tmp/claude-502/s/864213948708/scratchpad/real/still-1798174999

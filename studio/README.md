@@ -122,7 +122,7 @@ use `/pin $6` and `/unpin $6`. A red pin marks the fixed entry. Pins keep
 their position within the conversation until released or the window closes.
 Moving the entire conversation still moves the paper underneath it.
 History replays the original message coordinates and placement requests.
-Freehand marks and local inspection cards last only for this window.
+Local inspection cards last only for this window. Freehand marks are saved.
 
 ## Moving around the page
 
@@ -143,8 +143,8 @@ colored pencil to return to hover placement and sketching.
 
 Pick a pencil and drag to sketch. The minus and plus controls or `/size 6`
 set the pencil width from 2 to 14. Scroll or Option-drag to pan. Pinch or
-Command-scroll to zoom. Drawings, session numbers and local command output last until you
-close the window.
+Command-scroll to zoom. Session numbers and local command output last until you
+close the window. Drawings are saved, and `/undo` works on earlier ones too.
 
 ## Plan
 
@@ -181,6 +181,13 @@ They hold file contents unencrypted. Quit Studio before removing one.
 Reopening replays the journal without calling the model. An interrupted
 model call repeats in a fresh session. An interrupted write asks whether
 to keep the file, retry or abandon.
+
+Freehand marks are in `~/Library/Application Support/Skai Studio/Skai3/canvas-v2.log`.
+The app starts `skai3`, which owns that log and starts Studio. What Studio could not get
+an answer for when it ended is in `recovery.json` beside it, and is sent at the next
+start. `skai3.stderr` has what the last `skai3` had to say. `Contents/MacOS/Studio`, run
+by itself, has no log, and its marks last until you close the window. `scripts/skai4-launcher.sh`
+and `scripts/skai4-studio.sh` check all of this on a copy of the built app.
 
 ## Smoke test
 

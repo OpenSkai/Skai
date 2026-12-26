@@ -405,7 +405,7 @@ function command(raw){
       if(+arg>=2 && +arg<=14) localStorage.width=size=+arg
       else add('Pencil','Choose /size 2 through /size 14.',red)
       break
-    case 'undo':marks.pop();break
+    case 'undo':dropMark();break
     case 'home':scale=1;home();break
     case 'help':case '':add('Sketchbook',help,ink);break
     default:add('Unknown command',raw+'   Try /help.',red)
@@ -586,8 +586,7 @@ paper.onpointerdown=e=>{
   paper.setPointerCapture(e.pointerId)
   drag={x,y,pan:clickTool||e.button!==0||e.altKey}
   if(!drag.pan){
-    const a=(x-X)/scale,b=(y-Y)/scale
-    marks.push({color,size,points:[[a,b],[a+.1,b]]})
+    beginMark((x-X)/scale,(y-Y)/scale)
   }
   refresh()
 }
@@ -605,12 +604,13 @@ paper.onpointermove=e=>{
     return
   }
   if(drag.pan){X+=x-drag.x;Y+=y-drag.y;drag.x=x;drag.y=y}
-  else marks.at(-1)?.points.push([(x-X)/scale,(y-Y)/scale])
+  else moveMark((x-X)/scale,(y-Y)/scale)
   refresh()
 }
 paper.onpointerup=e=>{
   const d=drag
   drag=null
+  finishMark()
   if(!d?.target)return
   transformSession(d,e.clientX,e.clientY)
   finishResize(d)
@@ -618,7 +618,7 @@ paper.onpointerup=e=>{
   paper.style.cursor='grab'
   refresh()
 }
-paper.onlostpointercapture=paper.onpointercancel=()=>{finishResize(drag);drag=null}
+paper.onlostpointercapture=paper.onpointercancel=()=>{finishResize(drag);drag=null;cancelMark()}
 function zoom(x,y,next){
   next=Math.max(.18,Math.min(5,next))
   X=x-(x-X)*next/scale;Y=y-(y-Y)*next/scale;scale=next

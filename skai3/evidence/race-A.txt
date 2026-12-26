@@ -1,0 +1,2 @@
+race-build  ok       exit 0, 2 s
+race-A      ok       43 passed, 0 failed, 0 skipped, exit 0, 110 s

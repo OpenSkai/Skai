@@ -56,12 +56,14 @@ struct PencilCanvas: NSViewRepresentable {
   let book: PencilBook
   let present: (String) -> Void
 
-  func makeCoordinator() -> Bridge { Bridge(self) }
+  func makeCoordinator() -> Bridge { Ink.supervised ? InkBridge(self) : Bridge(self) }
   func makeNSView(context: Context) -> WKWebView {
     let config = WKWebViewConfiguration()
     let bridge = context.coordinator
     config.userContentController.add(bridge, name: "studio")
+    Ink.shared?.configure(config)
     let web = WKWebView(frame: .zero, configuration: config)
+    Ink.shared?.attach(web)
     web.underPageBackgroundColor = NSColor(white: 0.98, alpha: 1)
     web.navigationDelegate = bridge
     bridge.web = web
@@ -77,7 +79,7 @@ struct PencilCanvas: NSViewRepresentable {
     web.configuration.userContentController.removeScriptMessageHandler(forName: "studio")
   }
 
-  @MainActor final class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+  @MainActor class Bridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     var view: PencilCanvas
     weak var web: WKWebView?
     var ready = false
@@ -93,6 +95,7 @@ struct PencilCanvas: NSViewRepresentable {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
       ready = true
+      InkCheck.start(webView)
       webView.window?.makeFirstResponder(webView)
       sync()
       if CommandLine.arguments.contains("--smoke") || CommandLine.arguments.contains("--check-cover") {

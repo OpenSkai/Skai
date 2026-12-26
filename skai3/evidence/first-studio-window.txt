@@ -1,0 +1,3 @@
+  4.2 ok     without a supervisor: draws, undoes and quits by itself 
+FAILED Waited in vain: inkRules && inkRules.saved() && active && inkStatus
+1 failed in 20 seconds. See /private/tmp/claude-502/s/864213948708/scratchpad/real/studio-1798169927

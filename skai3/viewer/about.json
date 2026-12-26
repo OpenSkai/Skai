@@ -1,0 +1,4 @@
+{
+  "studio-situations": "The real Studio window, started several times: strokes and undos, another actor on stdin, and kills of the supervisor and of Studio.",
+  "studio-launcher": "The real Studio window, started and ended again and again, with kills. Nothing is drawn."
+}

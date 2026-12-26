@@ -1,0 +1,16 @@
+✖ One that is `unresolved` is told, and is not forgotten (0.553542ms)
+✖ Situation 13: a stroke fails while three made after it are on their way: unresolved (0.935167ms)
+✖ Situation 16: quitting while a command runs (0.409084ms)
+✖ Wrong if 1: not saved and not told: unresolved (0.706167ms)
+✖ `pending` in a scene after an `unresolved` (0.61325ms)
+✖ saved() after an `unresolved` (0.313625ms)
+ℹ tests 116
+ℹ pass 110
+ℹ fail 6
+✖ failing tests:
+✖ One that is `unresolved` is told, and is not forgotten (0.553542ms)
+✖ Situation 13: a stroke fails while three made after it are on their way: unresolved (0.935167ms)
+✖ Situation 16: quitting while a command runs (0.409084ms)
+✖ Wrong if 1: not saved and not told: unresolved (0.706167ms)
+✖ `pending` in a scene after an `unresolved` (0.61325ms)
+✖ saved() after an `unresolved` (0.313625ms)

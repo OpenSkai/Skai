@@ -1,0 +1,2 @@
+FAILED Waited in vain: three processes
+1 failed in 16 seconds. See /private/tmp/claude-502/s/864213948708/scratchpad/real/launch-1798170045

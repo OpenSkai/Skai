@@ -17,3 +17,4 @@ node_modules/
 # Generated reports and experimental output
 /ideas/checks/skai-check-*.json
 /ideas/design/blender/artifacts/
+/runs.jsonl
